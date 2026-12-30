@@ -567,6 +567,11 @@ window.addEventListener('keydown', (e) => {
     const res = sim.useMedkit();
     sound.playUI(res.ok ? 'loot' : 'warn');
   } else if (e.code === 'KeyF') {
+    if (currentInteractTarget?.kind === 'construct') {
+      sim.activeBuildModuleId = currentInteractTarget.module.id;
+      sound.playConstructTick();
+      return;
+    }
     const nearHullDist = Math.max(sim.crawler.cols, sim.crawler.rows) * 18 + 26;
     if (!sim.player.onCrawler && sim.player.distanceFromCrawler > nearHullDist) {
       sim.pushNotification('Get closer to your Crawler to weld hull plates.', 'warn');
@@ -611,6 +616,14 @@ function handleInteract(): void {
     player.yaw = sim.crawler.yaw;
     player.pitch = -0.08;
     sound.playUI('loot');
+  } else if (target.kind === 'construct') {
+    if (sim.activeBuildModuleId === target.module.id) {
+      sim.activeBuildModuleId = null;
+      sound.playUI('loot');
+    } else {
+      sim.activeBuildModuleId = target.module.id;
+      sound.playConstructTick();
+    }
   } else if (target.kind === 'plot') {
     buildCol = target.col;
     buildRow = target.row;
@@ -680,10 +693,14 @@ const combatCallbacks = {
     hud.triggerDamageFlash();
     sound.playUI('warn');
   },
+  onPOICleared() {
+    sound.playVictoryFanfare();
+  },
 };
 
 let lastTime = performance.now();
 let hudAccum = 0;
+let constructFxTimer = 0;
 
 function tick(now: number): void {
   requestAnimationFrame(tick);
@@ -717,6 +734,41 @@ function tick(now: number): void {
   }
 
   player.update(dt, sim, crawlerVisuals, mode, delta, combatAI.enemies);
+
+  // Active Timed Building Construction (~60s welding/riveting on deck scaffolds!)
+  if (sim.activeBuildModuleId) {
+    const buildMod = sim.crawler.modules.find((m) => m.id === sim.activeBuildModuleId);
+    if (!buildMod || mode !== 'foot' || !sim.player.onCrawler) {
+      sim.activeBuildModuleId = null;
+    } else {
+      const tile = sim.getTileLocalCenter(buildMod.col, buildMod.row);
+      const tileW = sim.localToWorld(tile.lx, tile.ly, tile.lz);
+      const dist = Math.hypot(player.pos.x - tileW.x, player.pos.z - tileW.z);
+      if (dist > 18.5) {
+        sim.activeBuildModuleId = null;
+        sim.pushNotification('Moved away from scaffold — construction paused (progress saved).', 'info', 3.0);
+      } else {
+        const res = sim.advanceModuleConstruction(buildMod.id, dt);
+        constructFxTimer += dt;
+        if (constructFxTimer >= 0.65) {
+          constructFxTimer = 0;
+          sound.playConstructTick();
+          const ang = Math.random() * Math.PI * 2;
+          entitiesVisuals.spawnExplosion(
+            tileW.x + Math.cos(ang) * 5.2,
+            tileW.y + 1.5 + Math.random() * 5.5,
+            tileW.z + Math.sin(ang) * 5.2,
+            0.55,
+            0xffc145,
+          );
+        }
+        if (res.completed) {
+          sound.playVictoryFanfare();
+          entitiesVisuals.spawnExplosion(tileW.x, tileW.y + 4.5, tileW.z, 3.6, 0x38e2b5);
+        }
+      }
+    }
+  }
 
   if (player.firing && player.pointerLocked) {
     if (mode === 'foot' && !player.isReloading()) {

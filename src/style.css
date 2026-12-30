@@ -965,3 +965,216 @@ body,
   align-items: center;
   gap: 8px;
 }
+
+/* Timed Building Construction Progress Bar & Top-Left Tracker */
+.construct-bar-wrap {
+  position: fixed;
+  bottom: 138px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, 84vw);
+  padding: 12px 16px;
+  background: rgba(16, 13, 10, 0.92);
+  border: 1px solid rgba(56, 226, 181, 0.72);
+  border-radius: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.construct-bar-wrap.paused {
+  border-color: rgba(244, 196, 48, 0.72);
+}
+
+.construct-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  color: #dffef4;
+  letter-spacing: 0.05em;
+}
+
+.construct-track {
+  width: 100%;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.construct-fill {
+  height: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    #38e2b5 0px,
+    #38e2b5 10px,
+    #24b891 10px,
+    #24b891 20px
+  );
+  transition: width 0.08s linear;
+}
+
+.construct-fill.paused {
+  background: repeating-linear-gradient(
+    -45deg,
+    #f4c430 0px,
+    #f4c430 10px,
+    #c7991e 10px,
+    #c7991e 20px
+  );
+}
+
+.construct-sub {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.construct-tracker-card {
+  padding: 8px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-color: rgba(56, 226, 181, 0.55);
+}
+
+/* Celebratory Banner Alert (Construction Complete / POI Conquered / Discovered) */
+.banner-alert {
+  position: fixed;
+  top: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: min(480px, 84vw);
+  padding: 13px 22px;
+  border-radius: 6px;
+  text-align: center;
+  background: rgba(18, 13, 9, 0.94);
+  border: 1.5px solid var(--accent-amber);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.65);
+  z-index: 25;
+}
+
+.banner-alert.victory {
+  border-color: #ffd75e;
+  box-shadow: 0 0 28px rgba(255, 215, 94, 0.28), 0 10px 34px rgba(0, 0, 0, 0.65);
+}
+
+.banner-alert.build {
+  border-color: #38e2b5;
+  box-shadow: 0 0 24px rgba(56, 226, 181, 0.24), 0 10px 34px rgba(0, 0, 0, 0.65);
+}
+
+.banner-alert-title {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #ffe8a3;
+}
+
+.banner-alert.build .banner-alert-title {
+  color: #66ffd9;
+}
+
+.banner-alert-sub {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #e6d6bc;
+  margin-top: 4px;
+}
+
+/* Active POI Location Zone Card & Boss Health Bar */
+.poi-zone-card {
+  position: fixed;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(480px, 78vw);
+  padding: 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-color: rgba(240, 164, 59, 0.48);
+}
+
+.poi-zone-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff0d4;
+}
+
+.poi-zone-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.poi-threat-pill {
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.poi-threat-safe { background: rgba(56, 226, 181, 0.2); color: #8dffdf; }
+.poi-threat-contested { background: rgba(244, 196, 48, 0.22); color: #ffe285; }
+.poi-threat-hostile { background: rgba(255, 112, 67, 0.24); color: #ffb39b; }
+.poi-threat-extreme { background: rgba(255, 59, 47, 0.28); color: #ff9c94; }
+.poi-threat-cleared { background: rgba(56, 226, 181, 0.28); color: #66ffd9; }
+
+.boss-bar-wrap {
+  position: fixed;
+  top: 152px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, 74vw);
+  padding: 8px 13px;
+  background: rgba(24, 10, 8, 0.9);
+  border: 1px solid rgba(255, 78, 56, 0.72);
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.boss-bar-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffc58f;
+  letter-spacing: 0.06em;
+}
+
+.boss-bar-track {
+  width: 100%;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.boss-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ff3b2f, #ffb703);
+  transition: width 0.08s linear;
+}
+

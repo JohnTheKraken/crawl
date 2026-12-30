@@ -222,4 +222,42 @@ export class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.26);
   }
+
+  playConstructTick(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Metallic rivet/hammer strike + brief welding sizzle
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    const base = 310 + Math.random() * 90;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.48, now + 0.09);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  playVictoryFanfare(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const notes = [330, 415.3, 493.88, 659.25];
+    notes.forEach((freq, i) => {
+      const t = now + i * 0.11;
+      const osc = this.ctx!.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      const gain = this.ctx!.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.58);
+    });
+  }
 }

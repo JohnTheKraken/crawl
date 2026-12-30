@@ -15,6 +15,7 @@ import {
   EnemyState,
   getDeckHalfLength,
   getDeckHalfWidth,
+  isModuleComplete,
   MODULE_DEFS,
   PlacedModule,
   POI,
@@ -29,6 +30,7 @@ export type InteractTarget =
   | { kind: 'backpack'; packId: string; label: string }
   | { kind: 'cargo_locker'; label: string }
   | { kind: 'helm'; label: string }
+  | { kind: 'construct'; module: PlacedModule; label: string }
   | { kind: 'module'; module: PlacedModule; label: string }
   | { kind: 'plot'; col: number; row: number; label: string }
   | { kind: 'node'; nodeId: string; label: string }
@@ -583,10 +585,38 @@ export class PlayerController {
         return { kind: 'cargo_locker', label: '[E] Crawler Cargo Locker — Offload Backpack' };
       }
 
-      // 2. Interactive Deck Buildings (Cannon, House, Armory, Smithy, Medbay, Condenser, Refinery, Cargo Silo)
+      // 2a. Nearby Under-Construction Deck Scaffolding (press [E] to start/pause timed ~60s construction!)
+      let bestBuildMod: PlacedModule | null = null;
+      let bestBuildDist = 16.5;
+      for (const mod of sim.crawler.modules) {
+        if (isModuleComplete(mod)) continue;
+        const tile = sim.getTileLocalCenter(mod.col, mod.row);
+        const w = sim.localToWorld(tile.lx, tile.ly, tile.lz);
+        const d = Math.hypot(this.pos.x - w.x, this.pos.z - w.z);
+        if (d < bestBuildDist) {
+          bestBuildDist = d;
+          bestBuildMod = mod;
+        }
+      }
+      if (bestBuildMod) {
+        const def = MODULE_DEFS[bestBuildMod.type];
+        const pct = Math.round((bestBuildMod.buildProgress / Math.max(1, bestBuildMod.buildDuration)) * 100);
+        const rem = Math.ceil(Math.max(0, bestBuildMod.buildDuration - bestBuildMod.buildProgress));
+        const active = sim.activeBuildModuleId === bestBuildMod.id;
+        return {
+          kind: 'construct',
+          module: bestBuildMod,
+          label: active
+            ? `[E] Pause Constructing ${def.name} (${pct}% · ${rem}s left)`
+            : `[E] Construct ${def.name} (${pct}% · ${rem}s left) — Start Welding`,
+        };
+      }
+
+      // 2b. Completed Interactive Deck Buildings (Cannon, House, Armory, Smithy, Medbay, Condenser, Refinery, Cargo Silo)
       let bestMod: PlacedModule | null = null;
       let bestModDist = 14.5;
       for (const mod of sim.crawler.modules) {
+        if (!isModuleComplete(mod)) continue;
         const def = MODULE_DEFS[mod.type];
         if (!def.interactPrompt && mod.type !== 'cargo') continue;
         const tile = sim.getTileLocalCenter(mod.col, mod.row);

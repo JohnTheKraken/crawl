@@ -23,6 +23,7 @@ import {
   getDeckHalfLength,
   getDeckHalfWidth,
   HarvestNode,
+  isModuleComplete,
   MaterialCost,
   MODULE_DEFS,
   ModuleType,
@@ -45,6 +46,13 @@ import {
 export interface SimActionResult {
   ok: boolean;
   message: string;
+}
+
+export interface BannerAlert {
+  title: string;
+  subtitle: string;
+  kind: 'victory' | 'build' | 'explore';
+  ttl: number;
 }
 
 export function formatMaterialCost(cost: MaterialCost): string {
@@ -175,6 +183,8 @@ export class GameSimulation {
   quests: Quest[];
   stats: GameStats;
   notifications: NotificationEntry[] = [];
+  bannerAlert: BannerAlert | null = null;
+  activeBuildModuleId: string | null = null;
   timeOfDay = 0.28; // 0..1 (0.28 = crisp golden desert morning)
   private nextModuleSeq = 1;
   private nextNotifId = 1;
@@ -205,29 +215,29 @@ export class GameSimulation {
     // Spawn 4 abandoned desert backpacks at major 7.2 km POIs (Caravan, Bandit Camp, Ironspire Free City, Citadel!)
     this.deployedBackpacks = [];
     this.spawnAbandonedPack('scavenger', "Caravan Scout's Pack", -252, -272, [
-      ['fuel', 16],
+      ['fuel', 18],
       ['food', 24],
       ['alloy', 10],
       ['medkit', 1],
     ]);
-    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", -1112, 1952, [
-      ['fuel', 24],
-      ['alloy', 16],
+    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", -1172, 2012, [
+      ['fuel', 26],
+      ['alloy', 18],
       ['cloth', 16],
       ['ammo', 24],
       ['relic', 1],
     ]);
-    this.spawnAbandonedPack('hauler', "Ironspire Merchant's Pack", 1442, -532, [
-      ['fuel', 20],
+    this.spawnAbandonedPack('hauler', "Ironspire Merchant's Pack", 1502, -572, [
+      ['fuel', 22],
       ['food', 28],
-      ['alloy', 14],
+      ['alloy', 16],
       ['cloth', 18],
       ['medkit', 1],
     ]);
-    this.spawnAbandonedPack('expedition', 'Citadel Expedition Pack', -1472, -2130, [
+    this.spawnAbandonedPack('expedition', 'Citadel Expedition Pack', -1532, -2190, [
       ['relic', 1],
-      ['fuel', 28],
-      ['alloy', 22],
+      ['fuel', 30],
+      ['alloy', 24],
       ['food', 30],
       ['water', 30],
       ['medkit', 2],
@@ -237,6 +247,7 @@ export class GameSimulation {
       distanceCrawled: 0,
       nodesHarvested: 0,
       enemiesDefeated: 0,
+      poisCleared: 0,
       tradesCompleted: 0,
       modulesBuilt: 0,
       itemsCrafted: 0,
@@ -293,7 +304,7 @@ export class GameSimulation {
       modules: [],
     };
 
-    // Starter Moisture Condenser on plot (0, 0) leaving 3 plots open on the 2x2 platform
+    // Starter Moisture Condenser on plot (0, 0) arrives pre-built, leaving 3 plots open on the 2x2 platform
     this.crawler.modules.push({
       id: `mod_${this.nextModuleSeq++}`,
       type: 'condenser',
@@ -303,6 +314,8 @@ export class GameSimulation {
       hp: MODULE_DEFS.condenser.maxHp,
       maxHp: MODULE_DEFS.condenser.maxHp,
       cooldown: 0,
+      buildProgress: MODULE_DEFS.condenser.buildTime,
+      buildDuration: MODULE_DEFS.condenser.buildTime,
     });
     this.recomputeCrawlerCapacities(true);
 
@@ -391,6 +404,7 @@ export class GameSimulation {
     let solarCount = 0;
 
     for (const mod of this.crawler.modules) {
+      if (!isModuleComplete(mod)) continue;
       const def = MODULE_DEFS[mod.type];
       maxHull += def.hullBonus;
       maxFuel += def.fuelCapBonus;
@@ -496,29 +510,82 @@ export class GameSimulation {
     return this.canAfford(MODULE_DEFS[type].cost);
   }
 
-  placeModule(type: ModuleType, col: number, row: number, rotation = 0): SimActionResult {
+  placeModule(type: ModuleType, col: number, row: number, rotation = 0, instant = false): SimActionResult {
     const check = this.canPlaceModule(type, col, row);
     if (!check.ok) return check;
 
     const def = MODULE_DEFS[type];
     this.spendCost(def.cost);
 
+    const startHp = instant ? def.maxHp : Math.max(25, Math.round(def.maxHp * 0.25));
     const placed: PlacedModule = {
       id: `mod_${this.nextModuleSeq++}`,
       type,
       col,
       row,
       rotation: ((rotation % 4) + 4) % 4,
-      hp: def.maxHp,
+      hp: startHp,
       maxHp: def.maxHp,
       cooldown: 0,
+      buildProgress: instant ? def.buildTime : 0,
+      buildDuration: def.buildTime,
     };
     this.crawler.modules.push(placed);
-    this.stats.modulesBuilt += 1;
-    this.recomputeCrawlerCapacities(false);
-    this.advanceQuest('first_crawl', 1);
-    this.pushNotification(`Constructed ${def.name} on Plot [${col + 1},${row + 1}]`, 'good');
-    return { ok: true, message: `Built ${def.name}.` };
+    if (instant) {
+      this.stats.modulesBuilt += 1;
+      this.recomputeCrawlerCapacities(false);
+      this.advanceQuest('first_crawl', 1);
+      this.pushNotification(`Constructed ${def.name} on Plot [${col + 1},${row + 1}]`, 'good');
+      return { ok: true, message: `Built ${def.name}.` };
+    }
+    this.pushNotification(
+      `BLUEPRINT LAID: ${def.name} on Plot [${col + 1},${row + 1}] — Walk to scaffold & press [E] to construct (${def.buildTime}s)`,
+      'info',
+      6.5,
+    );
+    return { ok: true, message: `Blueprint laid for ${def.name} (${def.buildTime}s build time).` };
+  }
+
+  advanceModuleConstruction(
+    moduleId: string,
+    dt: number,
+  ): { ok: boolean; completed: boolean; progressPct: number; remainingSec: number } {
+    const mod = this.crawler.modules.find((m) => m.id === moduleId);
+    if (!mod || isModuleComplete(mod)) {
+      if (this.activeBuildModuleId === moduleId) this.activeBuildModuleId = null;
+      return { ok: false, completed: false, progressPct: 100, remainingSec: 0 };
+    }
+    const safeDt = Math.max(0, dt);
+    const prevFrac = mod.buildDuration > 0 ? mod.buildProgress / mod.buildDuration : 1;
+    mod.buildProgress = Math.min(mod.buildDuration, mod.buildProgress + safeDt);
+    const frac = mod.buildDuration > 0 ? mod.buildProgress / mod.buildDuration : 1;
+    const hpGain = Math.max(0, (frac - prevFrac) * mod.maxHp * 0.75);
+    mod.hp = Math.min(mod.maxHp, mod.hp + hpGain);
+
+    if (isModuleComplete(mod)) {
+      mod.buildProgress = mod.buildDuration;
+      mod.hp = mod.maxHp;
+      if (this.activeBuildModuleId === moduleId) this.activeBuildModuleId = null;
+      const def = MODULE_DEFS[mod.type];
+      this.stats.modulesBuilt += 1;
+      this.recomputeCrawlerCapacities(false);
+      this.advanceQuest('first_crawl', 1);
+      this.bannerAlert = {
+        title: `CONSTRUCTION COMPLETE`,
+        subtitle: `${def.name} on Plot [${mod.col + 1},${mod.row + 1}] is now ONLINE!`,
+        kind: 'build',
+        ttl: 5.0,
+      };
+      this.pushNotification(`★ COMPLETED ${def.name} on Plot [${mod.col + 1},${mod.row + 1}]!`, 'good', 6.0);
+      return { ok: true, completed: true, progressPct: 100, remainingSec: 0 };
+    }
+
+    return {
+      ok: true,
+      completed: false,
+      progressPct: Math.round(frac * 100),
+      remainingSec: Math.max(0, mod.buildDuration - mod.buildProgress),
+    };
   }
 
   dismantleModule(col: number, row: number): SimActionResult {
@@ -526,12 +593,18 @@ export class GameSimulation {
     if (idx === -1) return { ok: false, message: 'No building on that plot.' };
     const mod = this.crawler.modules[idx];
     const def = MODULE_DEFS[mod.type];
+    const complete = isModuleComplete(mod);
+    if (this.activeBuildModuleId === mod.id) {
+      this.activeBuildModuleId = null;
+    }
     this.crawler.modules.splice(idx, 1);
 
-    const refundScrap = Math.round((def.cost.scrap ?? 0) * 0.65);
-    const refundTimber = Math.round((def.cost.timber ?? 0) * 0.65);
-    const refundAlloy = Math.round((def.cost.alloy ?? 0) * 0.65);
-    const refundCloth = Math.round((def.cost.cloth ?? 0) * 0.65);
+    // 100% refund when canceling an unfinished blueprint, 65% when dismantling a finished building
+    const refundRate = complete ? 0.65 : 1.0;
+    const refundScrap = Math.round((def.cost.scrap ?? 0) * refundRate);
+    const refundTimber = Math.round((def.cost.timber ?? 0) * refundRate);
+    const refundAlloy = Math.round((def.cost.alloy ?? 0) * refundRate);
+    const refundCloth = Math.round((def.cost.cloth ?? 0) * refundRate);
 
     this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + refundScrap);
     this.crawler.timber += refundTimber;
@@ -539,21 +612,30 @@ export class GameSimulation {
     this.crawler.cloth += refundCloth;
 
     this.recomputeCrawlerCapacities(true);
-    this.pushNotification(`Dismantled ${def.name} (65% materials recovered)`, 'info');
-    return { ok: true, message: `Recovered materials from ${def.name}.` };
+    this.pushNotification(
+      complete
+        ? `Dismantled ${def.name} (65% materials recovered)`
+        : `Canceled ${def.name} blueprint (100% materials refunded)`,
+      'info',
+    );
+    return {
+      ok: true,
+      message: complete ? `Recovered materials from ${def.name}.` : `Refunded 100% materials for ${def.name}.`,
+    };
   }
 
   damageModule(moduleId: string, amount: number): { destroyed: boolean; wasWall: boolean } {
     const idx = this.crawler.modules.findIndex((m) => m.id === moduleId);
     if (idx === -1 || amount <= 0) return { destroyed: false, wasWall: false };
     const mod = this.crawler.modules[idx];
-    const wasWall = mod.type === 'wall';
+    const wasWall = mod.type === 'wall' && isModuleComplete(mod);
     if (wasWall) {
       this.stats.shotsBlockedByWalls += 1;
     }
     mod.hp = Math.max(0, mod.hp - amount);
     if (mod.hp <= 0) {
       const def = MODULE_DEFS[mod.type];
+      if (this.activeBuildModuleId === mod.id) this.activeBuildModuleId = null;
       this.crawler.modules.splice(idx, 1);
       this.recomputeCrawlerCapacities(true);
       this.pushNotification(`${def.name} on Plot [${mod.col + 1},${mod.row + 1}] was DESTROYED!`, 'danger', 6.0);
@@ -565,10 +647,11 @@ export class GameSimulation {
   repairAllModules(): SimActionResult {
     let missingHp = 0;
     for (const mod of this.crawler.modules) {
+      if (!isModuleComplete(mod)) continue;
       missingHp += Math.max(0, mod.maxHp - mod.hp);
     }
     if (missingHp <= 0.5) {
-      return { ok: false, message: 'All deck buildings and walls are at 100% integrity.' };
+      return { ok: false, message: 'All completed deck buildings and walls are at 100% integrity.' };
     }
     const scrapCost = Math.max(5, Math.ceil(missingHp / 18));
     if (this.crawler.scrap < scrapCost) {
@@ -576,7 +659,7 @@ export class GameSimulation {
     }
     this.crawler.scrap -= scrapCost;
     for (const mod of this.crawler.modules) {
-      mod.hp = mod.maxHp;
+      if (isModuleComplete(mod)) mod.hp = mod.maxHp;
     }
     this.pushNotification(`Repaired all deck walls & buildings (-${scrapCost} Scrap)`, 'good');
     return { ok: true, message: 'All structures repaired.' };
@@ -703,7 +786,10 @@ export class GameSimulation {
   }
 
   getSolarPanelCount(): number {
-    return this.crawler.modules.reduce((acc, m) => acc + MODULE_DEFS[m.type].solarWatts, 0);
+    return this.crawler.modules.reduce(
+      (acc, m) => acc + (isModuleComplete(m) ? MODULE_DEFS[m.type].solarWatts : 0),
+      0,
+    );
   }
 
   getSunlightFactor(): number {
@@ -914,6 +1000,13 @@ export class GameSimulation {
   }
 
   interactWithModule(mod: PlacedModule): SimActionResult {
+    if (!isModuleComplete(mod)) {
+      const pct = Math.round((mod.buildProgress / Math.max(1, mod.buildDuration)) * 100);
+      return {
+        ok: false,
+        message: `${MODULE_DEFS[mod.type].name} is still under construction (${pct}%). Finish welding it first!`,
+      };
+    }
     if (mod.type === 'solar') {
       return this.setFuelMode('solar');
     }
@@ -1098,7 +1191,7 @@ export class GameSimulation {
 
     let container = this.nodeContainers.get(nodeId);
     if (!container) {
-      const cargoCount = this.crawler.modules.filter((m) => m.type === 'cargo').length;
+      const cargoCount = this.crawler.modules.filter((m) => m.type === 'cargo' && isModuleComplete(m)).length;
       const bonusMult = 1 + cargoCount * 0.25;
       const names: Record<HarvestNode['kind'], string> = {
         scrap: 'Salvage Steel Pile',
@@ -1159,6 +1252,9 @@ export class GameSimulation {
       this.stats.nodesHarvested += 1;
       this.advanceQuest('scavenge_wrecks', 1);
       this.pushNotification(`Cleared ${container.name}!`, 'good', 3.2);
+      if (node.poiId) {
+        this.checkPOIExplorationComplete(node.poiId);
+      }
     }
   }
 
@@ -1315,7 +1411,7 @@ export class GameSimulation {
     node.harvested = true;
     node.respawnTimer = 600;
 
-    const cargoCount = this.crawler.modules.filter((m) => m.type === 'cargo').length;
+    const cargoCount = this.crawler.modules.filter((m) => m.type === 'cargo' && isModuleComplete(m)).length;
     const bonusMult = 1 + cargoCount * 0.25;
 
     let label = '';
@@ -1354,6 +1450,9 @@ export class GameSimulation {
     this.stats.nodesHarvested += 1;
     this.advanceQuest('scavenge_wrecks', 1);
     this.pushNotification(`Scavenged ${label}`, 'good', 3.5);
+    if (node.poiId) {
+      this.checkPOIExplorationComplete(node.poiId);
+    }
     return { ok: true, message: `Scavenged ${label}` };
   }
 
@@ -1463,29 +1562,112 @@ export class GameSimulation {
     return { ok: true, message: 'Quest reward claimed!' };
   }
 
-  registerEnemyDefeated(kind: 'raider' | 'skiff' | 'stalker' | 'wurm'): void {
+  registerEnemyDefeated(kind: 'raider' | 'skiff' | 'stalker' | 'wurm', isBoss = false, bossTitle?: string): void {
     this.stats.enemiesDefeated += 1;
-    const rewards = {
-      raider: { credits: 22, scrap: 14, alloy: 3, cloth: 6, food: 6, ammo: 6, relic: 0 },
-      skiff: { credits: 45, scrap: 32, alloy: 10, cloth: 4, food: 0, ammo: 10, relic: 0 },
-      stalker: { credits: 28, scrap: 14, alloy: 4, cloth: 6, food: 14, ammo: 0, relic: 0 },
-      wurm: { credits: 110, scrap: 55, alloy: 24, cloth: 12, food: 35, ammo: 0, relic: 1 },
+    const base = {
+      raider: { credits: 22, scrap: 14, alloy: 3, cloth: 6, food: 6, ammo: 6, fuel: 0, relic: 0 },
+      skiff: { credits: 45, scrap: 32, alloy: 10, cloth: 4, food: 0, ammo: 10, fuel: 6, relic: 0 },
+      stalker: { credits: 28, scrap: 14, alloy: 4, cloth: 6, food: 14, ammo: 0, fuel: 0, relic: 0 },
+      wurm: { credits: 110, scrap: 55, alloy: 24, cloth: 12, food: 35, ammo: 0, fuel: 0, relic: 1 },
     }[kind];
-    this.crawler.credits += rewards.credits;
-    this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + rewards.scrap);
-    this.crawler.alloy += rewards.alloy;
-    this.crawler.cloth += rewards.cloth;
-    if (rewards.food > 0) {
-      this.crawler.foodReserve = Math.min(this.crawler.maxFoodReserve, this.crawler.foodReserve + rewards.food);
+    const mult = isBoss ? 2.2 : 1.0;
+    const credits = Math.round(base.credits * mult);
+    const scrap = Math.round(base.scrap * mult);
+    const alloy = Math.round(base.alloy * mult) + (isBoss ? 8 : 0);
+    const cloth = Math.round(base.cloth * mult);
+    const food = Math.round(base.food * mult);
+    const ammo = Math.round(base.ammo * mult) + (isBoss ? 12 : 0);
+    const fuel = base.fuel + (isBoss ? 12 : 0);
+    const relic = base.relic;
+
+    this.crawler.credits += credits;
+    this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + scrap);
+    this.crawler.alloy += alloy;
+    this.crawler.cloth += cloth;
+    if (food > 0) {
+      this.crawler.foodReserve = Math.min(this.crawler.maxFoodReserve, this.crawler.foodReserve + food);
     }
-    this.player.ammo += rewards.ammo;
-    this.crawler.relics += rewards.relic;
+    if (fuel > 0) {
+      this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + fuel);
+    }
+    this.player.ammo += ammo;
+    this.crawler.relics += relic;
+    if (isBoss && this.player.medkits < 5) {
+      this.player.medkits += 1;
+    }
     this.advanceQuest('hunt_threats', 1);
+    const label = isBoss && bossTitle ? `CHAMPION SLAIN: ${bossTitle}!` : 'Target Defeated!';
     this.pushNotification(
-      `Target Defeated! +${rewards.credits} Cr, +${rewards.scrap} Scrap${rewards.food ? `, +${rewards.food} Food` : ''}${rewards.relic ? ', +1 Relic' : ''}`,
+      `${label} +${credits} Cr, +${scrap} Scrap${fuel ? `, +${fuel}L Gas` : ''}${food ? `, +${food} Food` : ''}${relic ? ', +1 Relic' : ''}`,
       'good',
-      3.8,
+      isBoss ? 5.5 : 3.8,
     );
+  }
+
+  markPOICleared(poiId: string): boolean {
+    const poi = this.pois.find((p) => p.id === poiId);
+    if (!poi || poi.cleared) return false;
+    poi.cleared = true;
+    poi.discovered = true;
+    this.stats.poisCleared += 1;
+
+    const r = poi.clearReward;
+    this.crawler.credits += r.credits;
+    this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + r.fuel);
+    this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + r.scrap);
+    this.crawler.relics += r.relics;
+
+    // Spawn a high-value Conqueror's Vault Backpack at cleared hostile strongholds!
+    if (
+      poi.hostileSite &&
+      (poi.kind === 'fortress' || poi.kind === 'raider_camp' || poi.kind === 'raid_site' || poi.kind === 'wreck')
+    ) {
+      const packTier = poi.kind === 'fortress' ? 'expedition' : 'hauler';
+      const loot: Array<[GridItemKind, number]> = [
+        ['fuel', poi.kind === 'fortress' ? 32 : 22],
+        ['alloy', poi.kind === 'fortress' ? 24 : 16],
+        ['food', 26],
+        ['ammo', 24],
+        ['medkit', 1],
+      ];
+      if (poi.kind === 'fortress') {
+        loot.push(['relic', 1]);
+      }
+      this.spawnAbandonedPack(packTier, `${poi.name} Vault Pack`, poi.x + 6, poi.z + 6, loot);
+    }
+
+    const rewardSummary = `+${r.credits} Cr · +${r.fuel}L Gas · +${r.scrap} Scrap${r.relics > 0 ? ` · +${r.relics} Relic${r.relics > 1 ? 's' : ''}` : ''}`;
+    this.bannerAlert = {
+      title: `★ ${r.headline}`,
+      subtitle: `${poi.name} — ${rewardSummary}`,
+      kind: 'victory',
+      ttl: 6.5,
+    };
+    this.pushNotification(`★ ${poi.name} CLEARED! ${rewardSummary}`, 'good', 7.0);
+    return true;
+  }
+
+  checkPOIExplorationComplete(poiId: string): boolean {
+    const poi = this.pois.find((p) => p.id === poiId);
+    if (!poi || poi.exploredBonusAwarded) return false;
+    const poiNodes = this.nodes.filter((n) => n.poiId === poiId);
+    if (poiNodes.length === 0 || poiNodes.some((n) => !n.harvested)) return false;
+
+    poi.exploredBonusAwarded = true;
+    if (!poi.hostileSite && !poi.cleared) {
+      return this.markPOICleared(poiId);
+    }
+
+    this.crawler.credits += 45;
+    this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + 25);
+    this.bannerAlert = {
+      title: '★ SITE FULLY SCAVENGED',
+      subtitle: `${poi.name} — All caches looted (+45 Cr · +25 Scrap)`,
+      kind: 'explore',
+      ttl: 5.0,
+    };
+    this.pushNotification(`★ Fully scavenged ${poi.name}! (+45 Cr, +25 Scrap)`, 'good', 5.5);
+    return true;
   }
 
   damageCrawlerHull(amount: number): void {
@@ -1518,6 +1700,13 @@ export class GameSimulation {
       this.notifications[i].ttl -= safeDt;
       if (this.notifications[i].ttl <= 0) {
         this.notifications.splice(i, 1);
+      }
+    }
+
+    if (this.bannerAlert) {
+      this.bannerAlert.ttl -= safeDt;
+      if (this.bannerAlert.ttl <= 0) {
+        this.bannerAlert = null;
       }
     }
 
@@ -1702,13 +1891,14 @@ export class GameSimulation {
       dp.yaw = this.crawler.yaw + dp.localYaw;
     }
 
-    // Passive Module Production & Shelter Detection
+    // Passive Module Production & Shelter Detection (completed buildings only!)
     const stormWaterMult = this.weather.phase === 'storm' ? 2.0 : 1.0;
     let shelterModuleCount = 0;
     let wallCount = 0;
     let houseCount = 0;
 
     for (const mod of this.crawler.modules) {
+      if (!isModuleComplete(mod)) continue;
       const def = MODULE_DEFS[mod.type];
       if (def.waterPerMin > 0) {
         this.crawler.waterReserve = Math.min(
@@ -1748,15 +1938,21 @@ export class GameSimulation {
         Math.hypot(playerWorldX - p.x, playerWorldZ - p.z) < p.radius + 8,
     );
 
-    // Horizon skyline discovery range across the 7.2 km expanse (Major Towns spot from 420m, Fortresses 320m!)
+    // Horizon skyline discovery range across the 7.2 km expanse (Major Towns spot from 450m, Fortresses 350m!)
     for (const poi of this.pois) {
       if (!poi.discovered) {
         const dPlayer = Math.hypot(playerWorldX - poi.x, playerWorldZ - poi.z);
         const dCrawler = Math.hypot(this.crawler.x - poi.x, this.crawler.z - poi.z);
-        const discoverDist = poi.kind === 'town' ? 420 : poi.kind === 'fortress' ? 320 : 250;
+        const discoverDist = poi.kind === 'town' ? 450 : poi.kind === 'fortress' ? 350 : 270;
         if (Math.min(dPlayer, dCrawler) < discoverDist) {
           poi.discovered = true;
-          this.pushNotification(`Discovered ${poi.name}`, 'info', 4.5);
+          this.bannerAlert = {
+            title: `DISCOVERED: ${poi.name.toUpperCase()}`,
+            subtitle: `${poi.subtitle} — ${poi.hostileSite ? `Guarded by ${poi.bossName ?? 'Hostiles'}` : 'Safe Trade & Exploration'}`,
+            kind: 'explore',
+            ttl: 5.5,
+          };
+          this.pushNotification(`Discovered ${poi.name}: ${poi.loreNote}`, 'info', 7.5);
         }
       }
     }

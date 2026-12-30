@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hitTestDeckModules } from '../engine/combatAI';
+import { CombatAISystem, hitTestDeckModules } from '../engine/combatAI';
 import {
   PLAYER_RADIUS,
   pointHitsStaticCollider,
@@ -9,16 +9,17 @@ import {
 import { canPlaceGridItem, moveItemToPosition, quickTransferItem } from './inventory';
 import { GameSimulation } from './simulation';
 import { getTerrainHeight } from './terrain';
-import { ARMOR_SPECS, DECK_HEIGHT, MODULE_DEFS, MODULE_SCALE, WEAPON_SPECS } from './types';
+import { ARMOR_SPECS, DECK_HEIGHT, isModuleComplete, MODULE_DEFS, MODULE_SCALE, WEAPON_SPECS } from './types';
 
-describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
-  it('starts on a 2x2 Mk I chassis with scavenged starter materials and Moisture Condenser', () => {
+describe('Crawl v0.7 — Timed Construction, 9-POI Sparse Basin & Conquest', () => {
+  it('starts on a 2x2 Mk I chassis with scavenged starter materials and pre-built Moisture Condenser', () => {
     const sim = new GameSimulation();
     expect(sim.crawler.tier).toBe(1);
     expect(sim.crawler.cols).toBe(2);
     expect(sim.crawler.rows).toBe(2);
     expect(sim.crawler.modules.length).toBe(1);
     expect(sim.crawler.modules[0].type).toBe('condenser');
+    expect(isModuleComplete(sim.crawler.modules[0])).toBe(true);
     expect(sim.canPlaceModule('cannon', 1, 0).ok).toBe(true);
     expect(sim.canPlaceModule('wall', 1, 0).ok).toBe(true);
     expect(sim.canPlaceModule('house', 1, 0).ok).toBe(true);
@@ -26,7 +27,7 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.canPlaceModule('smithy', 1, 0).ok).toBe(true);
   });
 
-  it('builds and dismantles deck plot structures using scavenged Scrap, Timber, Alloy, and Cloth', () => {
+  it('requires ~50-70s timed construction with progress bar, gates bonuses until 100%, and refunds 100% if canceled early vs 65% once built', () => {
     const sim = new GameSimulation();
     const initialHullMax = sim.crawler.maxHull;
     const initialScrap = sim.crawler.scrap;
@@ -35,15 +36,42 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     // Cannot overwrite occupied (0,0)
     expect(sim.placeModule('cannon', 0, 0).ok).toBe(false);
 
-    // Build Bulwark Wall on (1,0)
-    const built = sim.placeModule('wall', 1, 0, 1);
-    expect(built.ok).toBe(true);
+    // Lay Bulwark Wall blueprint on (1,0) -> starts at 0% (50s build time), hull bonus not granted yet!
+    const laid = sim.placeModule('wall', 1, 0, 1);
+    expect(laid.ok).toBe(true);
+    const wallMod = sim.getModuleAt(1, 0)!;
+    expect(wallMod.buildDuration).toBe(MODULE_DEFS.wall.buildTime);
+    expect(wallMod.buildDuration).toBeGreaterThanOrEqual(50);
+    expect(wallMod.buildProgress).toBe(0);
+    expect(isModuleComplete(wallMod)).toBe(false);
     expect(sim.crawler.scrap).toBe(initialScrap - (MODULE_DEFS.wall.cost.scrap ?? 0));
     expect(sim.crawler.timber).toBe(initialTimber - (MODULE_DEFS.wall.cost.timber ?? 0));
+    expect(sim.crawler.maxHull).toBe(initialHullMax); // Not online until 100%!
+    expect(sim.quests.find((q) => q.id === 'first_crawl')?.completed).toBe(false);
+
+    // Partial construction (25s / 50s -> 50%) still preserves unfinished state
+    const mid = sim.advanceModuleConstruction(wallMod.id, 25);
+    expect(mid.ok).toBe(true);
+    expect(mid.completed).toBe(false);
+    expect(mid.progressPct).toBe(50);
+    expect(isModuleComplete(wallMod)).toBe(false);
+
+    // Canceling an unfinished blueprint refunds 100% of materials!
+    expect(sim.dismantleModule(1, 0).ok).toBe(true);
+    expect(sim.crawler.scrap).toBe(initialScrap);
+    expect(sim.crawler.timber).toBe(initialTimber);
+
+    // Lay again and construct all the way to 100% -> unlocks hull bonus, quest, and banner!
+    expect(sim.placeModule('wall', 1, 0, 1).ok).toBe(true);
+    const wallMod2 = sim.getModuleAt(1, 0)!;
+    const fin = sim.advanceModuleConstruction(wallMod2.id, wallMod2.buildDuration);
+    expect(fin.completed).toBe(true);
+    expect(isModuleComplete(wallMod2)).toBe(true);
     expect(sim.crawler.maxHull).toBe(initialHullMax + MODULE_DEFS.wall.hullBonus);
     expect(sim.quests.find((q) => q.id === 'first_crawl')?.completed).toBe(true);
+    expect(sim.bannerAlert?.kind).toBe('build');
 
-    // Dismantle recovers 65% of Scrap & Timber
+    // Dismantling a completed building recovers 65% of Scrap & Timber
     const beforeScrap = sim.crawler.scrap;
     const beforeTimber = sim.crawler.timber;
     const dis = sim.dismantleModule(1, 0);
@@ -53,9 +81,9 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.crawler.maxHull).toBe(initialHullMax);
   });
 
-  it('physically intercepts enemy projectiles with Bulwark Walls to shield players and buildings behind them', () => {
+  it('physically intercepts enemy projectiles with completed Bulwark Walls to shield players and buildings behind them', () => {
     const sim = new GameSimulation();
-    expect(sim.placeModule('wall', 1, 0, 0).ok).toBe(true);
+    expect(sim.placeModule('wall', 1, 0, 0, true).ok).toBe(true);
     const wallMod = sim.getModuleAt(1, 0)!;
     const tile = sim.getTileLocalCenter(1, 0);
 
@@ -81,10 +109,15 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(wallMod.hp).toBe(wallMod.maxHp);
   });
 
-  it('grants Crew House recovery bonuses and Well-Rested passive regen', () => {
+  it('grants Crew House recovery bonuses and Well-Rested passive regen once completed', () => {
     const sim = new GameSimulation();
     expect(sim.placeModule('house', 1, 0).ok).toBe(true);
     const house = sim.getModuleAt(1, 0)!;
+    // Unfinished Crew House cannot be rested in yet!
+    expect(sim.interactWithModule(house).ok).toBe(false);
+
+    // Complete construction -> Crew House works!
+    sim.advanceModuleConstruction(house.id, house.buildDuration);
 
     sim.player.health = 40;
     sim.player.hydration = 50;
@@ -113,7 +146,7 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     sim.crawler.cloth = 120;
 
     // Build Armory & craft Dune Scattergun
-    expect(sim.placeModule('armory', 1, 0).ok).toBe(true);
+    expect(sim.placeModule('armory', 1, 0, 0, true).ok).toBe(true);
     const wCraft = sim.craftWeapon('scattergun');
     expect(wCraft.ok).toBe(true);
     expect(sim.player.equippedWeapon).toBe('scattergun');
@@ -121,7 +154,7 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.quests.find((q) => q.id === 'forge_gear')?.completed).toBe(true);
 
     // Build Smithy & forge Sand-Steel Cuirass
-    expect(sim.placeModule('smithy', 1, 1).ok).toBe(true);
+    expect(sim.placeModule('smithy', 1, 1, 0, true).ok).toBe(true);
     const aCraft = sim.craftArmor('sand_cuirass');
     expect(aCraft.ok).toBe(true);
     expect(sim.player.equippedArmor).toBe('sand_cuirass');
@@ -171,7 +204,7 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
 
   it('supports multi-material scavenging with Cargo Silo bonus, outpost trading, and sandstorm shelter', () => {
     const sim = new GameSimulation();
-    sim.placeModule('cargo', 1, 0);
+    sim.placeModule('cargo', 1, 0, 0, true);
     const alloyNode = sim.nodes.find((n) => n.kind === 'alloy')!;
     const beforeAlloy = sim.crawler.alloy;
     const res = sim.harvestNode(alloyNode.id);
@@ -201,8 +234,8 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
 
   it('enforces solid deck building colliders while keeping Crew House doorways and rear ramp gateway walkable', () => {
     const sim = new GameSimulation();
-    // Place Crew House on (1, 0)
-    expect(sim.placeModule('house', 1, 0, 0).ok).toBe(true);
+    // Place completed Crew House on (1, 0)
+    expect(sim.placeModule('house', 1, 0, 0, true).ok).toBe(true);
     const tile = sim.getTileLocalCenter(1, 0);
 
     // Pushing into the Crew House solid side wall should collide and push outward
@@ -345,13 +378,18 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.wornBackpack!.items.some((i) => i.kind === 'ammo')).toBe(true);
   });
 
-  it('starts on scarce Gasoline, unlocks Solar Drive on Level 1 Solar Panel for zero-gasoline CREEP speed, and adapts to Bio-Fuel', () => {
+  it('starts on scarce Gasoline, unlocks Solar Drive on completed Level 1 Solar Panel for zero-gasoline CREEP speed, and adapts to Bio-Fuel', () => {
     const sim = new GameSimulation();
     expect(sim.crawler.fuelMode).toBe('gasoline');
     expect(sim.crawler.fuel).toBeLessThanOrEqual(70); // Scarce starting gasoline
 
-    // 1. Build 1 Solar Panel Array -> automatically unlocks Solar Drive & caps speed at Level 1 (CREEP = 1)
+    // 1. Lay Solar Panel Array blueprint -> solar drive NOT unlocked until construction reaches 100%!
     expect(sim.placeModule('solar', 1, 0).ok).toBe(true);
+    expect(sim.getSolarPanelCount()).toBe(0);
+    expect(sim.crawler.unlockedFuelModes).not.toContain('solar');
+
+    const solarMod = sim.getModuleAt(1, 0)!;
+    sim.advanceModuleConstruction(solarMod.id, solarMod.buildDuration);
     expect(sim.getSolarPanelCount()).toBe(1);
     expect(sim.crawler.unlockedFuelModes).toContain('solar');
     expect(sim.getMaxAllowedThrottle('solar')).toBe(1);
@@ -370,10 +408,10 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.crawler.z).toBeLessThan(zBefore - 1.5);
     expect(sim.crawler.fuel).toBe(gasBefore); // Zero gasoline consumed!
 
-    // 2. Building a 2nd Solar Panel Array unlocks CRUISE (throttle 2)
+    // 2. Completing a 2nd Solar Panel Array unlocks CRUISE (throttle 2)
     sim.crawler.scrap += 60;
     sim.crawler.alloy += 30;
-    expect(sim.placeModule('solar', 1, 1).ok).toBe(true);
+    expect(sim.placeModule('solar', 1, 1, 0, true).ok).toBe(true);
     expect(sim.getMaxAllowedThrottle('solar')).toBe(2);
 
     // 3. Craft Gasoline + Install Bio-Fuel Adapter + Brew Bio-Fuel
@@ -394,8 +432,10 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.setFuelMode('biofuel').ok).toBe(true);
   });
 
-  it('populates a vast 7.2 km desert with sprawling Major Desert Towns, massive Fortresses, Caravans, Caves, and enforces Food survival & Town/Cave shelter', () => {
+  it('populates a 25%-sparser 9-POI 7.2 km rolling-dune desert with named Champions, Conquest Bounties, Exploration Bonuses, Food survival & Shelter', () => {
     const sim = new GameSimulation();
+    const combat = new CombatAISystem(sim);
+
     const kinds = new Set(sim.pois.map((p) => p.kind));
     expect(kinds.has('town')).toBe(true);
     expect(kinds.has('caravan')).toBe(true);
@@ -405,16 +445,44 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(kinds.has('raider_camp')).toBe(true);
     expect(kinds.has('oasis')).toBe(true);
     expect(kinds.has('outpost')).toBe(true);
+    expect(kinds.has('wreck')).toBe(true);
 
-    // 50% sparser 7.2 km desert (12 POIs) while preserving 2 sprawling Major Desert Towns & all 9 archetypes!
-    expect(sim.pois.length).toBe(12);
+    // 25% sparser 7.2 km desert (12 -> 9 unique landmarks!)
+    expect(sim.pois.length).toBe(9);
     const towns = sim.pois.filter((p) => p.kind === 'town');
-    expect(towns.length).toBe(2);
-    const ironspire = towns.find((t) => t.id === 'town_ironspire')!;
+    expect(towns.length).toBe(1);
+    const ironspire = towns[0];
+    expect(ironspire.id).toBe('town_ironspire');
     const townCaches = sim.nodes.filter((n) => n.poiId === ironspire.id);
     expect(townCaches.length).toBeGreaterThanOrEqual(7);
     expect(sim.worldColliders.some((c) => c.tag === 'town_hall')).toBe(true);
     expect(sim.worldColliders.some((c) => c.tag === 'town_wall')).toBe(true);
+
+    // Hostile POI garrisons include named Boss Champions & clearing awards Conquest Bounty + Vault Pack!
+    const citadelGarrison = combat.getPOIGarrisonCounts('fortress_irongate');
+    expect(citadelGarrison.total).toBeGreaterThanOrEqual(4);
+    expect(citadelGarrison.boss?.isBoss).toBe(true);
+    expect(citadelGarrison.boss?.bossTitle).toContain('Warlord Korr');
+
+    const crBefore = sim.crawler.credits;
+    const relicsBefore = sim.crawler.relics;
+    const packsBefore = sim.deployedBackpacks.length;
+    expect(sim.markPOICleared('fortress_irongate')).toBe(true);
+    expect(sim.pois.find((p) => p.id === 'fortress_irongate')?.cleared).toBe(true);
+    expect(sim.stats.poisCleared).toBe(1);
+    expect(sim.crawler.credits).toBeGreaterThan(crBefore + 150);
+    expect(sim.crawler.relics).toBe(relicsBefore + 2);
+    expect(sim.deployedBackpacks.length).toBe(packsBefore + 1); // Vault Pack spawned!
+    expect(sim.bannerAlert?.kind).toBe('victory');
+
+    // Scavenging all caches in a safe exploration POI (Rustgate Waystation) marks it cleared with bonus!
+    const rustNodes = sim.nodes.filter((n) => n.poiId === 'outpost_rustgate');
+    expect(rustNodes.length).toBeGreaterThanOrEqual(2);
+    for (const rn of rustNodes) {
+      sim.harvestNode(rn.id);
+    }
+    expect(sim.pois.find((p) => p.id === 'outpost_rustgate')?.cleared).toBe(true);
+    expect(sim.stats.poisCleared).toBe(2);
 
     // Dramatic rolling sand dunes & sculpted desert floor relief (>45m elevation swing across basin)
     let minH = Infinity;
@@ -445,7 +513,7 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.player.nutrition).toBeGreaterThan(70);
     expect(sim.crawler.foodReserve).toBeLessThan(foodBefore);
 
-    // Major Desert Towns AND Caves both shelter the player on foot from haboob sandstorms!
+    // Major Desert Town AND Cave both shelter the player on foot from haboob sandstorms!
     sim.player.onCrawler = false;
     sim.weather.phase = 'storm';
     sim.weather.intensity = 1.0;

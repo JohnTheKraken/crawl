@@ -17,6 +17,7 @@ import {
   EnemyState,
   FUEL_MODE_SPECS,
   FuelMode,
+  isModuleComplete,
   MODULE_DEFS,
   MODULE_ORDER,
   ModuleType,
@@ -144,7 +145,10 @@ export class GameHUD {
         Math.floor(sim.crawler.hull),
         sim.crawler.relics,
         sim.crawler.tier,
-        sim.crawler.modules.map((m) => `${m.id}:${Math.floor(m.hp)}`).join(','),
+        sim.crawler.modules
+          .map((m) => `${m.id}:${Math.floor(m.hp)}:${Math.floor(m.buildProgress)}`)
+          .join(','),
+        sim.pois.map((p) => `${p.id}:${p.discovered ? 1 : 0}:${p.cleared ? 1 : 0}`).join(','),
         sim.player.equippedWeapon,
         sim.player.unlockedWeapons.join(','),
         sim.player.equippedArmor,
@@ -214,23 +218,23 @@ export class GameHUD {
     this.root.innerHTML = `
       <div class="title-overlay">
         <div>
-          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.6</span>
+          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.7</span>
         </div>
         <div class="title-hero">
           <div class="title-logo">CRAWL</div>
           <p class="title-sub">
-            Command a megalithic, 300%-scale tracked landship crawling across sweeping, rolling desert dunes.
-            Landmarks are scarce across the 7.2 km basin—chart long expeditions between rare walled Desert Cities,
-            Fortresses, Dead Caravans, Raid Sites, and Caves for fuel, food, and water, or build Solar Panel Arrays to creep on sunlight alone.
+            Command a megalithic, 300%-scale tracked landship crawling across rolling desert dunes.
+            Construct monumental deck structures over timed ~60-second builds with live scaffolding and welding,
+            and venture across a sparse 7.2 km basin to explore and conquer 9 rare landmarks guarded by named Champions.
           </p>
           <div class="title-pillars">
             <div class="pillar-card">
-              <strong>300% MEGALITHIC PLATFORM</strong>
-              Towering 16.5m-high, 86m–158m tracked landship with 14m steel avenues between colossal deck buildings and wide outer boulevards.
+              <strong>TIMED DECK CONSTRUCTION (~60s)</strong>
+              Lay blueprints on 86m–158m deck plots, then weld rising 3D scaffolding with a live progress bar—progress saves if you pause to fight.
             </div>
             <div class="pillar-card">
-              <strong>ROLLING DUNES &amp; RARE LANDMARKS</strong>
-              Traverse dramatic sculpted dunes, high ridges, and deep desert valleys with 50% sparser POIs making every discovery count.
+              <strong>9 RARE HIGH-STAKES LANDMARKS</strong>
+              25% sparser POIs across rolling dunes—each with unique lore, named Champions &amp; Bosses, zone objectives, and Conqueror Vault rewards.
             </div>
             <div class="pillar-card">
               <strong>MULTI-FUEL &amp; SOLAR PANELS</strong>
@@ -244,7 +248,7 @@ export class GameHUD {
           <button id="btn-start-crawl" class="btn-primary">BOARD THE CRAWLER</button>
         </div>
         <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);">
-          WASD Move · G Deploy Backpack · I Rig/Pack · E Search/Build · V Switch Fuel · Q Drink · C Eat · TAB 7.2 km Radar &amp; Engine Bay
+          WASD Move · E Weld/Interact · B Deck Blueprints · G Deploy Pack · I Rig · V Fuel · Q Drink · C Eat · TAB 7.2 km Radar
         </div>
       </div>
     `;
@@ -259,9 +263,10 @@ export class GameHUD {
     playerYaw: number;
     pointerLocked: boolean;
     interactTarget: InteractTarget | null;
+    enemies: EnemyState[];
     muted: boolean;
   }): void {
-    const { sim, mode, playerX, playerZ, playerYaw, interactTarget, pointerLocked } = opts;
+    const { sim, mode, playerX, playerZ, playerYaw, interactTarget, pointerLocked, enemies } = opts;
     const c = sim.crawler;
     const p = sim.player;
     const w = sim.weather;
@@ -303,26 +308,28 @@ export class GameHUD {
       if (!poi.discovered) continue;
       const dist = Math.hypot(poi.x - playerX, poi.z - playerZ);
       const ang = Math.atan2(-(poi.x - playerX), -(poi.z - playerZ));
+      const clearedTag = poi.cleared ? ' ✓' : '';
       const tag =
         poi.kind === 'town'
-          ? `★ ${poi.name.split(' ')[0]} City ${Math.round(dist)}m`
+          ? `★ ${poi.name.split(' ')[0]} City ${Math.round(dist)}m${clearedTag}`
           : poi.kind === 'outpost'
-            ? `◆ ${poi.name.split(' ')[0]} ${Math.round(dist)}m`
+            ? `◆ ${poi.name.split(' ')[0]} ${Math.round(dist)}m${clearedTag}`
             : poi.kind === 'caravan'
-              ? `◈ Caravan ${Math.round(dist)}m`
+              ? `◈ Caravan ${Math.round(dist)}m${clearedTag}`
               : poi.kind === 'raid_site'
-                ? `✕ Raid ${Math.round(dist)}m`
+                ? `✕ Raid ${Math.round(dist)}m${clearedTag}`
                 : poi.kind === 'fortress'
-                  ? `♜ Fortress ${Math.round(dist)}m`
+                  ? `♜ Fortress ${Math.round(dist)}m${clearedTag}`
                   : poi.kind === 'cave'
-                    ? `⌂ Cave ${Math.round(dist)}m`
+                    ? `⌂ Cave ${Math.round(dist)}m${clearedTag}`
                     : poi.kind === 'wreck'
-                      ? `✦ Wreck ${Math.round(dist)}m`
+                      ? `✦ Wreck ${Math.round(dist)}m${clearedTag}`
                       : poi.kind === 'oasis'
-                        ? `● Oasis ${Math.round(dist)}m`
-                        : `☠ Camp ${Math.round(dist)}m`;
-      const color =
-        poi.kind === 'town'
+                        ? `● Oasis ${Math.round(dist)}m${clearedTag}`
+                        : `☠ Camp ${Math.round(dist)}m${clearedTag}`;
+      const color = poi.cleared
+        ? '#66ffd9'
+        : poi.kind === 'town'
           ? '#ffe066'
           : poi.kind === 'outpost'
             ? '#38e2b5'
@@ -406,6 +413,143 @@ export class GameHUD {
           <span>+5% AGILITY</span>
         </div>`;
 
+    // Active / Unfinished Deck Construction Sites Tracker (Top-Left) + Main Center-Bottom Construction Progress Bar
+    const unfinishedMods = c.modules.filter((m) => !isModuleComplete(m));
+    const constructionTrackerHtml =
+      unfinishedMods.length > 0
+        ? `
+          <div class="construct-tracker-card hud-box">
+            <div style="font-family:var(--font-mono);font-size:10.5px;font-weight:800;color:#66ffd9;letter-spacing:0.06em;">
+              ⚙ DECK CONSTRUCTION (${unfinishedMods.length})
+            </div>
+            ${unfinishedMods
+              .map((m) => {
+                const def = MODULE_DEFS[m.type];
+                const pct = Math.round((m.buildProgress / Math.max(1, m.buildDuration)) * 100);
+                const rem = Math.ceil(Math.max(0, m.buildDuration - m.buildProgress));
+                const isWelding = sim.activeBuildModuleId === m.id;
+                return `
+                  <div style="display:flex;flex-direction:column;gap:3px;">
+                    <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10.5px;">
+                      <span style="color:${isWelding ? '#66ffd9' : '#ffe285'};">${def.shortName} [${m.col + 1},${m.row + 1}]</span>
+                      <span>${pct}% · ${rem}s</span>
+                    </div>
+                    <div class="vital-track" style="height:6px;">
+                      <div class="vital-fill" style="width:${pct}%;background:${isWelding ? '#38e2b5' : '#f4c430'};"></div>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+        : '';
+
+    const activeBuildMod = sim.activeBuildModuleId
+      ? c.modules.find((m) => m.id === sim.activeBuildModuleId && !isModuleComplete(m)) ?? null
+      : interactTarget?.kind === 'construct'
+        ? interactTarget.module
+        : null;
+
+    let constructBarHtml = '';
+    if (activeBuildMod && mode === 'foot') {
+      const def = MODULE_DEFS[activeBuildMod.type];
+      const pct = Math.min(
+        100,
+        Math.round((activeBuildMod.buildProgress / Math.max(1, activeBuildMod.buildDuration)) * 100),
+      );
+      const remSec = Math.ceil(Math.max(0, activeBuildMod.buildDuration - activeBuildMod.buildProgress));
+      const mm = Math.floor(remSec / 60);
+      const ss = String(remSec % 60).padStart(2, '0');
+      const isWelding = sim.activeBuildModuleId === activeBuildMod.id;
+      constructBarHtml = `
+        <div class="construct-bar-wrap ${isWelding ? '' : 'paused'}">
+          <div class="construct-bar-head">
+            <span>${isWelding ? `⚙ CONSTRUCTING ${def.name.toUpperCase()}` : `⏸ BLUEPRINT: ${def.name.toUpperCase()}`} · PLOT [${activeBuildMod.col + 1},${activeBuildMod.row + 1}]</span>
+            <span style="color:${isWelding ? '#66ffd9' : '#ffe285'};">${pct}% · ${mm}:${ss} LEFT</span>
+          </div>
+          <div class="construct-track">
+            <div class="construct-fill ${isWelding ? '' : 'paused'}" style="width:${pct}%;"></div>
+          </div>
+          <div class="construct-sub">
+            <span>${isWelding ? 'Welding structure — stay near scaffold (progress saved if you step away)' : 'Press [E] or [F] to weld & construct (~1 min build)'}</span>
+            <span>${Math.floor(activeBuildMod.buildProgress)}/${activeBuildMod.buildDuration}s</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // Active POI Zone Card (when inside a landmark's perimeter!) & Nearby Boss Health Bar
+    const activeZonePoi =
+      sim.pois.find((poi) => Math.hypot(playerX - poi.x, playerZ - poi.z) < poi.radius + 70) ?? null;
+
+    let poiZoneHtml = '';
+    if (activeZonePoi && !sim.bannerAlert) {
+      const poiNodes = sim.nodes.filter((n) => n.poiId === activeZonePoi.id);
+      const lootedCount = poiNodes.filter((n) => n.harvested).length;
+      const garrisonTotal = enemies.filter((e) => e.poiId === activeZonePoi.id).length;
+      const garrisonAlive = enemies.filter((e) => e.poiId === activeZonePoi.id && e.state !== 'dead').length;
+      const pillClass = activeZonePoi.cleared ? 'poi-threat-cleared' : `poi-threat-${activeZonePoi.threatLevel}`;
+      const pillLabel = activeZonePoi.cleared
+        ? '✓ CLEARED'
+        : activeZonePoi.threatLevel === 'safe'
+          ? 'SAFE HAVEN'
+          : activeZonePoi.threatLevel.toUpperCase();
+      poiZoneHtml = `
+        <div class="poi-zone-card hud-box">
+          <div class="poi-zone-head">
+            <span>${activeZonePoi.name.toUpperCase()} <span style="font-weight:500;color:var(--text-dim);font-size:10.5px;">· ${activeZonePoi.subtitle}</span></span>
+            <span class="poi-threat-pill ${pillClass}">${pillLabel}</span>
+          </div>
+          <div class="poi-zone-meta">
+            <span>${
+              activeZonePoi.hostileSite
+                ? garrisonAlive > 0
+                  ? `☠ HOSTILES: <strong style="color:#ff9b8a">${garrisonAlive}/${garrisonTotal}</strong>${activeZonePoi.bossName ? ` (${activeZonePoi.bossName})` : ''}`
+                  : `<strong style="color:#66ffd9">★ GARRISON CONQUERED</strong>`
+                : `◆ TRADE &amp; EXPLORATION ZONE`
+            }</span>
+            <span>CACHES: <strong style="color:#ffe082">${lootedCount}/${poiNodes.length}</strong></span>
+          </div>
+        </div>
+      `;
+    }
+
+    // Nearest active Boss/Champion within 135m -> Boss Health Bar!
+    let activeBoss: EnemyState | null = null;
+    let activeBossDist = 135;
+    for (const e of enemies) {
+      if (e.state === 'dead' || !e.isBoss) continue;
+      const d = Math.hypot(e.x - playerX, e.z - playerZ);
+      if (d < activeBossDist) {
+        activeBossDist = d;
+        activeBoss = e;
+      }
+    }
+    const bossBarHtml =
+      activeBoss && !sim.bannerAlert
+        ? `
+          <div class="boss-bar-wrap">
+            <div class="boss-bar-head">
+              <span>☠ ${(activeBoss.bossTitle ?? 'DESERT CHAMPION').toUpperCase()}</span>
+              <span>${Math.ceil(activeBoss.hp)} / ${activeBoss.maxHp} HP</span>
+            </div>
+            <div class="boss-bar-track">
+              <div class="boss-bar-fill" style="width:${Math.max(2, Math.round((activeBoss.hp / activeBoss.maxHp) * 100))}%;"></div>
+            </div>
+          </div>
+        `
+        : '';
+
+    const bannerAlertHtml = sim.bannerAlert
+      ? `
+        <div class="banner-alert ${sim.bannerAlert.kind}">
+          <div class="banner-alert-title">${sim.bannerAlert.title}</div>
+          <div class="banner-alert-sub">${sim.bannerAlert.subtitle}</div>
+        </div>
+      `
+      : '';
+
     const lowVitalPulse = p.hydration < 18 || p.nutrition < 18 ? 0.35 : 0;
     const vignetteAlpha = Math.max(this.damageFlashTimer * 1.4, lowVitalPulse);
     const stormEdge = w.intensity * 0.45;
@@ -444,12 +588,17 @@ export class GameHUD {
           </div>
         </div>
 
+        ${bannerAlertHtml}
+        ${poiZoneHtml}
+        ${bossBarHtml}
+
         <div class="top-left-hud">
           <div class="weather-card hud-box">
             <span class="weather-pill ${weatherClass}">${weatherLabel}</span>
             <span>${p.sheltered ? 'SHELTERED' : 'EXPOSED'}</span>
           </div>
           ${packHudHtml}
+          ${constructionTrackerHtml}
           ${
             p.restedBonusTimer > 0
               ? `<div class="weather-card hud-box" style="border-color:rgba(232,185,106,0.65);color:#ffe4a3;">
@@ -486,7 +635,7 @@ export class GameHUD {
           </div>
         </div>
 
-        <div class="notif-feed">${notifsHtml}</div>
+        <div class="notif-feed" style="${poiZoneHtml || bannerAlertHtml ? 'top:196px;' : ''}">${notifsHtml}</div>
 
         <div class="reticle ${mode === 'cannon' ? 'cannon-mode' : ''} ${this.hitFlashTimer > 0 ? 'hit' : ''}"></div>
 
@@ -496,6 +645,7 @@ export class GameHUD {
             : ''
         }
 
+        ${constructBarHtml}
         ${stationBanner}
 
         <div class="bottom-left-hud hud-box">
@@ -567,16 +717,27 @@ export class GameHUD {
     const prevScrollTop = this.root.querySelector<HTMLElement>('.module-list')?.scrollTop ?? 0;
     const c = sim.crawler;
     const occupied = sim.getModuleAt(selCol, selRow);
+    const occupiedComplete = occupied ? isModuleComplete(occupied) : false;
     const canBuild = sim.canPlaceModule(selType, selCol, selRow);
-    const anyDamaged = c.modules.some((m) => m.hp < m.maxHp - 0.5);
+    const anyDamaged = c.modules.some((m) => isModuleComplete(m) && m.hp < m.maxHp - 0.5);
 
     let gridButtons = '';
     for (let r = 0; r < c.rows; r++) {
       for (let col = 0; col < c.cols; col++) {
         const mod = sim.getModuleAt(col, r);
         const isSel = col === selCol && r === selRow;
-        const hpTag = mod ? `<br><span style="font-size:9.5px;color:var(--text-dim)">${Math.ceil(mod.hp)}/${mod.maxHp} HP</span>` : '';
-        const label = mod ? `${MODULE_DEFS[mod.type].shortName}${hpTag}` : `PLOT ${col + 1},${r + 1}<br><span style="font-size:9.5px;color:var(--accent-teal)">OPEN</span>`;
+        let statusTag = '';
+        if (mod) {
+          if (isModuleComplete(mod)) {
+            statusTag = `<br><span style="font-size:9.5px;color:var(--text-dim)">${Math.ceil(mod.hp)}/${mod.maxHp} HP</span>`;
+          } else {
+            const pct = Math.round((mod.buildProgress / Math.max(1, mod.buildDuration)) * 100);
+            statusTag = `<br><span style="font-size:9.5px;color:#66ffd9">⚙ ${pct}% BUILT</span>`;
+          }
+        }
+        const label = mod
+          ? `${MODULE_DEFS[mod.type].shortName}${statusTag}`
+          : `PLOT ${col + 1},${r + 1}<br><span style="font-size:9.5px;color:var(--accent-teal)">OPEN</span>`;
         gridButtons += `
           <button
             class="deck-slot-btn ${isSel ? 'selected' : ''} ${mod ? 'occupied' : ''}"
@@ -594,13 +755,35 @@ export class GameHUD {
       return `
         <div class="module-card ${active ? 'selected' : ''}" data-mod-type="${type}">
           <div class="module-card-top">
-            <span style="color:${def.accentHex}">${def.name}</span>
+            <span style="color:${def.accentHex}">${def.name} <span style="font-size:10px;color:var(--text-dim);">⏱ ${def.buildTime}s</span></span>
             <span style="color:${affordable ? '#d5f7e8' : '#ff9c8f'};font-size:11px;">${formatMaterialCost(def.cost)}</span>
           </div>
           <div class="module-card-desc">${def.description}</div>
         </div>
       `;
     }).join('');
+
+    const underBuildCardHtml =
+      occupied && !occupiedComplete
+        ? (() => {
+            const pct = Math.round((occupied.buildProgress / Math.max(1, occupied.buildDuration)) * 100);
+            const rem = Math.ceil(Math.max(0, occupied.buildDuration - occupied.buildProgress));
+            return `
+              <div style="padding:9px 11px;border:1px solid rgba(56,226,181,0.55);border-radius:4px;background:rgba(16,32,28,0.6);display:flex;flex-direction:column;gap:5px;">
+                <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;font-weight:800;color:#66ffd9;">
+                  <span>⚙ UNDER CONSTRUCTION: ${MODULE_DEFS[occupied.type].name.toUpperCase()}</span>
+                  <span>${pct}% · ${rem}s LEFT</span>
+                </div>
+                <div class="construct-track" style="height:9px;">
+                  <div class="construct-fill" style="width:${pct}%;"></div>
+                </div>
+                <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-dim);">
+                  Close [B], walk to this plot's scaffold on deck &amp; press [E] or [F] to weld it to 100%.
+                </div>
+              </div>
+            `;
+          })()
+        : '';
 
     this.root.innerHTML = `
       <div class="build-sidebar-wrap">
@@ -623,11 +806,15 @@ export class GameHUD {
             ${gridButtons}
           </div>
 
+          ${underBuildCardHtml}
+
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${
               occupied
-                ? `<button id="btn-dismantle" class="btn-secondary btn-danger" style="flex:1">DISMANTLE ${MODULE_DEFS[occupied.type].shortName} (+65% LOOT)</button>`
-                : `<button id="btn-construct" class="btn-primary" style="flex:1;padding:10px 14px;font-size:13px;" ${canBuild.ok ? '' : 'disabled'}>BUILD ${MODULE_DEFS[selType].shortName}</button>
+                ? occupiedComplete
+                  ? `<button id="btn-dismantle" class="btn-secondary btn-danger" style="flex:1">DISMANTLE ${MODULE_DEFS[occupied.type].shortName} (+65% LOOT)</button>`
+                  : `<button id="btn-dismantle" class="btn-secondary btn-danger" style="flex:1">CANCEL ${MODULE_DEFS[occupied.type].shortName} BLUEPRINT (100% REFUND)</button>`
+                : `<button id="btn-construct" class="btn-primary" style="flex:1;padding:10px 14px;font-size:13px;" ${canBuild.ok ? '' : 'disabled'}>LAY BLUEPRINT: ${MODULE_DEFS[selType].shortName} (${MODULE_DEFS[selType].buildTime}s)</button>
                    <button id="btn-rotate" class="btn-secondary">ROTATE</button>`
             }
           </div>
@@ -1339,6 +1526,35 @@ export class GameHUD {
                 <span style="color:#5be3ff">⌂ Cave</span> ·
                 <span style="color:#46b6ff">● Oasis</span>
               </div>
+              <div style="width:100%;padding:9px 10px;border:1px solid rgba(240,164,59,0.28);border-radius:5px;background:rgba(0,0,0,0.28);display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;">
+                <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10.5px;font-weight:800;color:var(--accent-amber);">
+                  <span>LANDMARK FIELD LOG</span>
+                  <span style="color:#66ffd9;">CLEARED: ${sim.stats.poisCleared}/${sim.pois.length}</span>
+                </div>
+                ${sim.pois
+                  .filter((poi) => poi.discovered)
+                  .map((poi) => {
+                    const caches = sim.nodes.filter((n) => n.poiId === poi.id);
+                    const looted = caches.filter((n) => n.harvested).length;
+                    const badge = poi.cleared
+                      ? '<span class="poi-threat-pill poi-threat-cleared">✓ CLEARED</span>'
+                      : `<span class="poi-threat-pill poi-threat-${poi.threatLevel}">${poi.threatLevel.toUpperCase()}</span>`;
+                    return `
+                      <div style="padding:6px 7px;border:1px solid rgba(255,255,255,0.08);border-radius:4px;background:rgba(255,255,255,0.03);display:flex;flex-direction:column;gap:3px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-family:var(--font-mono);font-size:10.5px;font-weight:700;color:#fff0d4;">
+                          <span>${poi.name}</span>
+                          ${badge}
+                        </div>
+                        <div style="font-size:10.5px;color:var(--text-dim);line-height:1.35;">${poi.loreNote}</div>
+                        <div style="font-family:var(--font-mono);font-size:9.5px;color:#d6c3a4;display:flex;justify-content:space-between;">
+                          <span>${poi.bossName ? `Champion: ${poi.bossName}` : poi.subtitle}</span>
+                          <span>Caches ${looted}/${caches.length}</span>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
             </div>
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div style="padding:12px;border:1px solid rgba(56,226,255,0.38);border-radius:5px;background:rgba(12,26,34,0.52);">
@@ -1448,38 +1664,40 @@ export class GameHUD {
       const py = cy + poi.z * scale;
       ctx.fillStyle = !poi.discovered
         ? 'rgba(180, 163, 138, 0.26)'
-        : poi.kind === 'town'
-          ? '#ffe066'
-          : poi.kind === 'outpost'
-            ? '#38e2b5'
-            : poi.kind === 'caravan'
-              ? '#e8b44c'
-              : poi.kind === 'raid_site'
-                ? '#ff8b42'
-                : poi.kind === 'fortress'
-                  ? '#ff3b2f'
-                  : poi.kind === 'cave'
-                    ? '#5be3ff'
-                    : poi.kind === 'oasis'
-                      ? '#46b6ff'
-                      : poi.kind === 'raider_camp'
-                        ? '#ff6b57'
-                        : '#f0a43b';
-      const dotR = poi.kind === 'town' ? 5.5 : poi.kind === 'outpost' || poi.kind === 'fortress' ? 4.4 : 3.0;
+        : poi.cleared
+          ? '#66ffd9'
+          : poi.kind === 'town'
+            ? '#ffe066'
+            : poi.kind === 'outpost'
+              ? '#38e2b5'
+              : poi.kind === 'caravan'
+                ? '#e8b44c'
+                : poi.kind === 'raid_site'
+                  ? '#ff8b42'
+                  : poi.kind === 'fortress'
+                    ? '#ff3b2f'
+                    : poi.kind === 'cave'
+                      ? '#5be3ff'
+                      : poi.kind === 'oasis'
+                        ? '#46b6ff'
+                        : poi.kind === 'raider_camp'
+                          ? '#ff6b57'
+                          : '#f0a43b';
+      const dotR = poi.kind === 'town' ? 5.5 : poi.kind === 'outpost' || poi.kind === 'fortress' ? 4.4 : 3.2;
       ctx.beginPath();
       ctx.arc(px, py, dotR, 0, Math.PI * 2);
       ctx.fill();
-      if (poi.discovered && poi.kind === 'town') {
-        ctx.strokeStyle = '#ffe066';
+      if (poi.discovered && (poi.kind === 'town' || poi.cleared)) {
+        ctx.strokeStyle = poi.cleared ? '#66ffd9' : '#ffe066';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(px, py, 8.2, 0, Math.PI * 2);
         ctx.stroke();
       }
       if (poi.discovered) {
-        ctx.fillStyle = poi.kind === 'town' ? '#ffe066' : '#e8d7bc';
+        ctx.fillStyle = poi.cleared ? '#66ffd9' : poi.kind === 'town' ? '#ffe066' : '#e8d7bc';
         ctx.font = poi.kind === 'town' ? 'bold 9px monospace' : '8.5px monospace';
-        ctx.fillText(poi.name.split(' ')[0], px + 7, py + 3);
+        ctx.fillText(`${poi.name.split(' ')[0]}${poi.cleared ? ' ✓' : ''}`, px + 7, py + 3);
       }
     }
 

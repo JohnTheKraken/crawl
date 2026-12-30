@@ -89,6 +89,7 @@ export interface ModuleDefinition {
   category: 'defense' | 'living' | 'crafting' | 'utility';
   description: string;
   cost: MaterialCost;
+  buildTime: number; // seconds to construct (~50–70s)
   maxHp: number;
   hullBonus: number;
   fuelCapBonus: number;
@@ -113,6 +114,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Heavy twin-barrel desert artillery turret. Mount [E] for manual high-explosive shells or leave unmanned for automatic perimeter fire.',
     cost: { scrap: 45, alloy: 12 },
+    buildTime: 60,
     maxHp: 210,
     hullBonus: 35,
     fuelCapBonus: 0,
@@ -135,6 +137,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Tall steel-and-timber defensive rampart. Physically intercepts enemy gunfire to protect you and buildings behind it, plus boosts Hull Armor and storm cover.',
     cost: { scrap: 28, timber: 14 },
+    buildTime: 50,
     maxHp: 380,
     hullBonus: 150,
     fuelCapBonus: 0,
@@ -156,6 +159,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Shaded desert quarters with bunk, lantern, and canopy. Rest [E] to recover Health, Hydration, Food stamina & gain a 3-minute Well-Rested recovery bonus.',
     cost: { timber: 24, cloth: 14, scrap: 20 },
+    buildTime: 55,
     maxHp: 190,
     hullBonus: 25,
     fuelCapBonus: 0,
@@ -178,6 +182,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Weaponsmithing bench and ordnance racks. Open [E] to craft upgraded desert weapons (Scattergun, Rail Lance, Plasma Repeater) and ammo from scavenged loot.',
     cost: { scrap: 40, alloy: 16, timber: 10 },
+    buildTime: 65,
     maxHp: 220,
     hullBonus: 40,
     fuelCapBonus: 0,
@@ -200,6 +205,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Blazing desert anvil and forge. Open [E] to forge personal Armor tiers (damage & storm protection), reinforce Crawler Hull plating, and repair deck buildings.',
     cost: { scrap: 38, alloy: 18, timber: 12 },
+    buildTime: 65,
     maxHp: 240,
     hullBonus: 55,
     fuelCapBonus: 0,
@@ -222,6 +228,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Photovoltaic desert mirror panels & capacitor bank. Unlocks Solar Electric Drive: 1 Array powers lowest speed (CREEP) with zero gasoline in daylight; 2+ unlock CRUISE!',
     cost: { scrap: 36, alloy: 16, cloth: 8 },
+    buildTime: 60,
     maxHp: 145,
     hullBonus: 10,
     fuelCapBonus: 0,
@@ -244,6 +251,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Enclosed desert trauma clinic. Interact [E] to restore full health immediately, craft emergency Field Medkits, and shelter safely from storms.',
     cost: { scrap: 40, cloth: 18, timber: 10 },
+    buildTime: 65,
     maxHp: 175,
     hullBonus: 20,
     fuelCapBonus: 0,
@@ -266,6 +274,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Tall vapor-catching sails and cistern tanks. Passively harvests Water from desert air (2x during sandstorms) and refills your canteen [E].',
     cost: { scrap: 35, cloth: 12, timber: 8 },
+    buildTime: 60,
     maxHp: 150,
     hullBonus: 15,
     fuelCapBonus: 0,
@@ -288,6 +297,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Gasoline & Bio-Fuel cracking still. Expands fuel tanks, lets you craft Gasoline from Scrap+Alloy or Bio-Fuel from Timber+Water [E].',
     cost: { scrap: 45, alloy: 12 },
+    buildTime: 70,
     maxHp: 180,
     hullBonus: 25,
     fuelCapBonus: 80,
@@ -310,6 +320,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     description:
       'Armored salvage bay with gantry crane. Expands storage caps and yields +25% bonus scavenged materials from every desert cache.',
     cost: { scrap: 35, timber: 14 },
+    buildTime: 55,
     maxHp: 220,
     hullBonus: 45,
     fuelCapBonus: 20,
@@ -604,6 +615,12 @@ export interface PlacedModule {
   hp: number;
   maxHp: number;
   cooldown: number;
+  buildProgress: number; // seconds constructed so far
+  buildDuration: number; // total seconds required (0 = pre-built)
+}
+
+export function isModuleComplete(mod: PlacedModule): boolean {
+  return mod.buildDuration <= 0 || mod.buildProgress >= mod.buildDuration - 0.001;
 }
 
 export type WeatherPhase = 'clear' | 'warning' | 'storm' | 'clearing';
@@ -628,15 +645,32 @@ export type POIKind =
   | 'oasis'
   | 'raider_camp';
 
+export type POIThreatLevel = 'safe' | 'contested' | 'hostile' | 'extreme';
+
+export interface POIClearReward {
+  credits: number;
+  fuel: number;
+  scrap: number;
+  relics: number;
+  headline: string;
+}
+
 export interface POI {
   id: string;
   name: string;
+  subtitle: string;
   kind: POIKind;
   x: number;
   z: number;
   radius: number;
   discovered: boolean;
-  cleared?: boolean;
+  hostileSite: boolean;
+  threatLevel: POIThreatLevel;
+  cleared: boolean;
+  exploredBonusAwarded?: boolean;
+  bossName?: string;
+  clearReward: POIClearReward;
+  loreNote: string;
   description: string;
 }
 
@@ -807,6 +841,9 @@ export interface EnemyState {
   homeZ: number;
   hitFlash: number;
   orbitDir: number;
+  poiId?: string;
+  isBoss?: boolean;
+  bossTitle?: string;
 }
 
 export interface CrawlerState {
@@ -896,6 +933,7 @@ export interface GameStats {
   distanceCrawled: number;
   nodesHarvested: number;
   enemiesDefeated: number;
+  poisCleared: number;
   tradesCompleted: number;
   modulesBuilt: number;
   itemsCrafted: number;

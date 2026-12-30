@@ -15,6 +15,7 @@ import {
   EnemyState,
   getDeckHalfLength,
   getDeckHalfWidth,
+  isModuleComplete,
   MODULE_DEFS,
   PlacedModule,
   WEAPON_SPECS,
@@ -29,10 +30,11 @@ export interface CombatCallbacks {
   onWallBlock(): void;
   onHitMarker(): void;
   onPlayerDamaged(): void;
+  onPOICleared?: (poiName: string) => void;
 }
 
 /**
- * Exact geometric test: checks whether a point in Crawler-local space hits a placed deck building or Bulwark Wall.
+ * Exact geometric test: checks whether a point in Crawler-local space hits a completed deck building or Bulwark Wall.
  * Uses the exact same rotated local boxes as physical player collision so visuals and hitboxes align 1:1.
  */
 export function hitTestDeckModules(
@@ -47,6 +49,7 @@ export function hitTestDeckModules(
   // Test Bulwark Walls first so outer ramparts always intercept fire before interior buildings
   for (const pass of ['wall', 'other'] as const) {
     for (const mod of sim.crawler.modules) {
+      if (!isModuleComplete(mod)) continue;
       if (pass === 'wall' && mod.type !== 'wall') continue;
       if (pass === 'other' && (mod.type === 'wall' || !MODULE_DEFS[mod.type].blocksProjectiles)) continue;
 
@@ -89,7 +92,27 @@ export class CombatAISystem {
     this.seedInitialEnemies();
   }
 
-  private spawnEnemy(kind: EnemyKind, x: number, z: number): EnemyState {
+  getPOIGarrisonCounts(poiId: string): { alive: number; total: number; boss: EnemyState | null } {
+    let alive = 0;
+    let total = 0;
+    let boss: EnemyState | null = null;
+    for (const e of this.enemies) {
+      if (e.poiId !== poiId) continue;
+      total += 1;
+      if (e.state !== 'dead') {
+        alive += 1;
+        if (e.isBoss) boss = e;
+      }
+    }
+    return { alive, total, boss };
+  }
+
+  private spawnEnemy(
+    kind: EnemyKind,
+    x: number,
+    z: number,
+    opts?: { poiId?: string; isBoss?: boolean; bossTitle?: string },
+  ): EnemyState {
     const specs: Record<EnemyKind, { hp: number; speed: number }> = {
       raider: { hp: 55, speed: 5.4 },
       skiff: { hp: 135, speed: 12.5 },
@@ -97,6 +120,9 @@ export class CombatAISystem {
       wurm: { hp: 280, speed: 9.2 },
     };
     const spec = specs[kind];
+    const hpMult = opts?.isBoss ? 2.3 : 1.0;
+    const speedMult = opts?.isBoss ? 1.12 : 1.0;
+    const maxHp = Math.round(spec.hp * hpMult);
     const e: EnemyState = {
       id: `enemy_${this.nextEnemySeq++}`,
       kind,
@@ -104,15 +130,18 @@ export class CombatAISystem {
       y: getTerrainHeight(x, z),
       z,
       yaw: Math.random() * Math.PI * 2,
-      hp: spec.hp,
-      maxHp: spec.hp,
-      speed: spec.speed,
+      hp: maxHp,
+      maxHp,
+      speed: spec.speed * speedMult,
       attackCooldown: 1 + Math.random() * 1.5,
       state: 'patrol',
       homeX: x,
       homeZ: z,
       hitFlash: 0,
       orbitDir: Math.random() > 0.5 ? 1 : -1,
+      poiId: opts?.poiId,
+      isBoss: opts?.isBoss,
+      bossTitle: opts?.bossTitle,
     };
     this.enemies.push(e);
     return e;
@@ -121,34 +150,67 @@ export class CombatAISystem {
   private seedInitialEnemies(): void {
     this.enemies = [];
     for (const poi of this.sim.pois) {
-      if (poi.kind === 'wreck') {
-        this.spawnEnemy('raider', poi.x + 15, poi.z - 11);
-        this.spawnEnemy('stalker', poi.x - 16, poi.z + 12);
-      } else if (poi.kind === 'caravan') {
-        this.spawnEnemy('stalker', poi.x + 16, poi.z + 10);
+      if (poi.kind === 'caravan') {
+        this.spawnEnemy('stalker', poi.x + 16, poi.z + 10, { poiId: poi.id });
+        this.spawnEnemy('stalker', poi.x - 14, poi.z - 8, {
+          poiId: poi.id,
+          isBoss: true,
+          bossTitle: poi.bossName ?? 'Dune Stalker Alpha',
+        });
       } else if (poi.kind === 'raid_site') {
-        this.spawnEnemy('raider', poi.x + 10, poi.z - 8);
-        this.spawnEnemy('skiff', poi.x - 24, poi.z + 14);
+        this.spawnEnemy('raider', poi.x + 10, poi.z - 8, { poiId: poi.id });
+        this.spawnEnemy('raider', poi.x - 12, poi.z - 10, { poiId: poi.id });
+        this.spawnEnemy('skiff', poi.x - 24, poi.z + 14, {
+          poiId: poi.id,
+          isBoss: true,
+          bossTitle: poi.bossName ?? '"Jackal" Skiff Gunner',
+        });
       } else if (poi.kind === 'fortress') {
-        this.spawnEnemy('raider', poi.x - 14, poi.z + 14);
-        this.spawnEnemy('raider', poi.x + 14, poi.z + 14);
-        this.spawnEnemy('raider', poi.x, poi.z - 18);
-        this.spawnEnemy('skiff', poi.x + 44, poi.z + 36);
-      } else if (poi.kind === 'cave') {
-        this.spawnEnemy('stalker', poi.x + 4, poi.z + 6);
-        this.spawnEnemy('stalker', poi.x - 5, poi.z - 4);
-      } else if (poi.kind === 'oasis') {
-        this.spawnEnemy('stalker', poi.x + 13, poi.z + 9);
-        this.spawnEnemy('stalker', poi.x - 14, poi.z - 11);
+        this.spawnEnemy('raider', poi.x - 16, poi.z + 14, { poiId: poi.id });
+        this.spawnEnemy('raider', poi.x + 16, poi.z + 14, { poiId: poi.id });
+        this.spawnEnemy('raider', poi.x - 10, poi.z - 16, { poiId: poi.id });
+        this.spawnEnemy('skiff', poi.x + 44, poi.z + 36, { poiId: poi.id });
+        this.spawnEnemy('raider', poi.x, poi.z - 6, {
+          poiId: poi.id,
+          isBoss: true,
+          bossTitle: poi.bossName ?? 'Warlord Korr the Ironclad',
+        });
       } else if (poi.kind === 'raider_camp') {
-        this.spawnEnemy('raider', poi.x + 10, poi.z + 8);
-        this.spawnEnemy('raider', poi.x - 11, poi.z - 6);
-        this.spawnEnemy('skiff', poi.x + 24, poi.z - 14);
+        this.spawnEnemy('raider', poi.x + 10, poi.z + 8, { poiId: poi.id });
+        this.spawnEnemy('raider', poi.x - 11, poi.z - 6, { poiId: poi.id });
+        this.spawnEnemy('skiff', poi.x + 24, poi.z - 14, {
+          poiId: poi.id,
+          isBoss: true,
+          bossTitle: poi.bossName ?? 'Scorch Captain Vex',
+        });
+      } else if (poi.kind === 'cave') {
+        this.spawnEnemy('stalker', poi.x + 5, poi.z + 6, { poiId: poi.id });
+        this.spawnEnemy('stalker', poi.x - 5, poi.z - 4, { poiId: poi.id });
+        this.spawnEnemy('stalker', poi.x, poi.z - 8, {
+          poiId: poi.id,
+          isBoss: true,
+          bossTitle: poi.bossName ?? 'Brood Matriarch Stalker',
+        });
+      } else if (poi.kind === 'wreck') {
+        this.spawnEnemy('raider', poi.x + 15, poi.z - 11, { poiId: poi.id });
+        this.spawnEnemy('stalker', poi.x - 16, poi.z + 12, { poiId: poi.id });
+        this.spawnEnemy('raider', poi.x + 4, poi.z + 14, {
+          poiId: poi.id,
+          isBoss: true,
+          bossTitle: poi.bossName ?? 'Wreck-Baron Scrapper',
+        });
+      } else if (poi.kind === 'oasis') {
+        this.spawnEnemy('stalker', poi.x + 13, poi.z + 9, { poiId: poi.id });
+        this.spawnEnemy('stalker', poi.x - 14, poi.z - 11, {
+          poiId: poi.id,
+          isBoss: true,
+          bossTitle: poi.bossName ?? 'Oasis Dune-Bull Stalker',
+        });
       }
     }
-    // Deep-desert Apex Sand Wurms patrolling outer rolling dune seas (sparser!)
-    this.spawnEnemy('wurm', -960, -1720);
-    this.spawnEnemy('wurm', 1840, -820);
+    // Deep-desert Apex Sand Wurms patrolling outer rolling dune seas
+    this.spawnEnemy('wurm', -960, -1720, { isBoss: true, bossTitle: 'Apex Sand Wurm — North Basin' });
+    this.spawnEnemy('wurm', 1840, -820, { isBoss: true, bossTitle: 'Apex Sand Wurm — East Ridge' });
   }
 
   firePlayerRifle(
@@ -439,9 +501,9 @@ export class CombatAISystem {
       }
     }
 
-    // 3. Autonomous Defense Assist for Unmanned Deck Cannons
+    // 3. Autonomous Defense Assist for Completed Unmanned Deck Cannons
     for (const mod of crawler.modules) {
-      if (mod.type !== 'cannon' || mod.id === mountedCannonId) continue;
+      if (mod.type !== 'cannon' || mod.id === mountedCannonId || !isModuleComplete(mod)) continue;
 
       const tile = this.sim.getTileLocalCenter(mod.col, mod.row);
       const cw = this.sim.localToWorld(tile.lx, tile.ly + 2.5, tile.lz);
@@ -521,7 +583,7 @@ export class CombatAISystem {
       if (!hit && p.fromPlayer) {
         for (const e of this.enemies) {
           if (e.state === 'dead') continue;
-          const hitRadius = ENEMY_COLLISION_RADIUS[e.kind] + 0.55;
+          const hitRadius = ENEMY_COLLISION_RADIUS[e.kind] * (e.isBoss ? 1.3 : 1.0) + 0.55;
           const d = Math.hypot(p.x - e.x, p.y - (e.y + 1.35), p.z - e.z);
           if (d < hitRadius) {
             hit = true;
@@ -590,7 +652,16 @@ export class CombatAISystem {
     cb.onHitMarker();
     if (e.hp <= 0) {
       e.state = 'dead';
-      this.sim.registerEnemyDefeated(e.kind);
+      this.sim.registerEnemyDefeated(e.kind, Boolean(e.isBoss), e.bossTitle);
+      if (e.poiId) {
+        const remaining = this.enemies.filter((other) => other.poiId === e.poiId && other.state !== 'dead').length;
+        if (remaining === 0) {
+          const poi = this.sim.pois.find((p) => p.id === e.poiId);
+          if (poi && this.sim.markPOICleared(poi.id)) {
+            cb.onPOICleared?.(poi.name);
+          }
+        }
+      }
     }
   }
 }

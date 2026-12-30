@@ -366,23 +366,42 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
       g.add(maw);
     }
 
-    // Crisp World-Space Floating HP Bar (shown once enemy takes damage)
-    const barY = enemy.kind === 'wurm' ? 5.2 : enemy.kind === 'skiff' ? 3.8 : 2.55;
-    const barW = enemy.kind === 'wurm' ? 4.2 : enemy.kind === 'skiff' ? 2.8 : 1.6;
+    // Distinct Glowing Warlord/Champion Crest above Boss enemies so POI leaders stand out unmistakably!
+    if (enemy.isBoss) {
+      const crestY = enemy.kind === 'skiff' ? 3.5 : enemy.kind === 'wurm' ? 4.8 : 2.35;
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(enemy.kind === 'skiff' ? 1.15 : 0.62, 0.09, 6, 14),
+        new THREE.MeshBasicMaterial({ color: 0xffc83b }),
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(0, crestY, 0);
+      g.add(halo);
+
+      const diamond = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.42, 0),
+        new THREE.MeshBasicMaterial({ color: 0xff4230 }),
+      );
+      diamond.position.set(0, crestY + 0.55, 0);
+      g.add(diamond);
+    }
+
+    // Crisp World-Space Floating HP Bar (shown once enemy takes damage, always shown for Bosses)
+    const barY = (enemy.kind === 'wurm' ? 5.2 : enemy.kind === 'skiff' ? 3.8 : 2.55) + (enemy.isBoss ? 1.05 : 0);
+    const barW = (enemy.kind === 'wurm' ? 4.2 : enemy.kind === 'skiff' ? 2.8 : 1.6) * (enemy.isBoss ? 1.45 : 1.0);
     const barBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(barW, 0.22),
+      new THREE.PlaneGeometry(barW, enemy.isBoss ? 0.3 : 0.22),
       new THREE.MeshBasicMaterial({ color: 0x1a120d, side: THREE.DoubleSide }),
     );
     barBg.position.set(0, barY, 0);
-    barBg.visible = false;
+    barBg.visible = Boolean(enemy.isBoss);
     g.add(barBg);
 
     const barFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(barW - 0.08, 0.14),
-      new THREE.MeshBasicMaterial({ color: 0xff4d36, side: THREE.DoubleSide }),
+      new THREE.PlaneGeometry(barW - 0.08, enemy.isBoss ? 0.2 : 0.14),
+      new THREE.MeshBasicMaterial({ color: enemy.isBoss ? 0xffb703 : 0xff4d36, side: THREE.DoubleSide }),
     );
     barFill.position.set(0, barY, 0.02);
-    barFill.visible = false;
+    barFill.visible = Boolean(enemy.isBoss);
     g.add(barFill);
 
     hpBars.set(enemy.id, { barBg, barFill });
@@ -521,19 +540,20 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
           mesh.position.y += Math.sin(clock * 3.5) * 0.35;
         }
 
+        const baseScale = e.isBoss ? 1.32 : 1.0;
         if (e.hitFlash > 0) {
-          mesh.scale.setScalar(1.0 + e.hitFlash * 0.12);
+          mesh.scale.setScalar(baseScale * (1.0 + e.hitFlash * 0.12));
         } else {
-          mesh.scale.setScalar(1.0);
+          mesh.scale.setScalar(baseScale);
         }
 
         const bar = hpBars.get(e.id);
         if (bar) {
           const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
-          const damaged = ratio < 0.999;
-          bar.barBg.visible = damaged;
-          bar.barFill.visible = damaged;
-          if (damaged) {
+          const showBar = Boolean(e.isBoss) || ratio < 0.999;
+          bar.barBg.visible = showBar;
+          bar.barFill.visible = showBar;
+          if (showBar) {
             bar.barFill.scale.x = Math.max(0.02, ratio);
           }
         }

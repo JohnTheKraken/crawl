@@ -5,6 +5,7 @@ import {
   DECK_HEIGHT,
   getDeckHalfLength,
   getDeckHalfWidth,
+  isModuleComplete,
   MODULE_DEFS,
   MODULE_SCALE,
   ModuleType,
@@ -825,10 +826,76 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     return g;
   }
 
+  const constructionRefs = new Map<
+    string,
+    { buildingMesh: THREE.Group; strobeMeshes: THREE.Mesh[]; progressBarFill: THREE.Mesh }
+  >();
+
+  function createConstructionScaffold(): {
+    scaffold: THREE.Group;
+    strobes: THREE.Mesh[];
+    progressBarFill: THREE.Mesh;
+  } {
+    const scaffold = new THREE.Group();
+    const strobes: THREE.Mesh[] = [];
+    const postGeo = new THREE.BoxGeometry(0.45, 9.6, 0.45);
+    const beamHGeo = new THREE.BoxGeometry(19.6, 0.36, 0.36);
+    const beamDGeo = new THREE.BoxGeometry(0.36, 0.36, 19.6);
+    const strobeGeo = new THREE.SphereGeometry(0.55, 8, 8);
+    const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffb703 });
+
+    // 4 Corner Industrial Scaffolding Towers
+    for (const sx of [-9.6, 9.6]) {
+      for (const sz of [-9.6, 9.6]) {
+        const post = new THREE.Mesh(postGeo, hazardMat);
+        post.position.set(sx, 4.8, sz);
+        post.castShadow = true;
+        scaffold.add(post);
+
+        const strobe = new THREE.Mesh(strobeGeo, strobeMat.clone());
+        strobe.position.set(sx, 9.9, sz);
+        scaffold.add(strobe);
+        strobes.push(strobe);
+      }
+    }
+
+    // Perimeter Steel Crossbeams at mid & top levels
+    for (const hy of [3.2, 8.8]) {
+      for (const sz of [-9.6, 9.6]) {
+        const b = new THREE.Mesh(beamHGeo, darkSteelMat);
+        b.position.set(0, hy, sz);
+        scaffold.add(b);
+      }
+      for (const sx of [-9.6, 9.6]) {
+        const b = new THREE.Mesh(beamDGeo, darkSteelMat);
+        b.position.set(sx, hy, 0);
+        scaffold.add(b);
+      }
+    }
+
+    // Overhead World-Space Construction Progress Bar floating above the scaffold
+    const barBg = new THREE.Mesh(
+      new THREE.BoxGeometry(14.0, 1.05, 0.35),
+      new THREE.MeshBasicMaterial({ color: 0x111318 }),
+    );
+    barBg.position.set(0, 11.4, 0);
+    scaffold.add(barBg);
+
+    const progressBarFill = new THREE.Mesh(
+      new THREE.BoxGeometry(13.4, 0.7, 0.42),
+      new THREE.MeshBasicMaterial({ color: 0x38e2b5 }),
+    );
+    progressBarFill.position.set(0, 11.4, 0);
+    scaffold.add(progressBarFill);
+
+    return { scaffold, strobes, progressBarFill };
+  }
+
   function rebuildModules(crawler: CrawlerState) {
     clearGroup(modulesGroup);
     cannonRefs.clear();
     hearthMeshes.length = 0;
+    constructionRefs.clear();
 
     const deckW = crawler.cols * TILE_SIZE;
     const deckL = crawler.rows * TILE_SIZE;
@@ -836,11 +903,34 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     for (const mod of crawler.modules) {
       const lx = -deckW / 2 + (mod.col + 0.5) * TILE_SIZE;
       const lz = -deckL / 2 + (mod.row + 0.5) * TILE_SIZE;
-      const mesh = createModuleMesh(mod, false);
-      mesh.position.set(lx, DECK_HEIGHT, lz);
-      mesh.rotation.y = (mod.rotation * Math.PI) / 2;
-      mesh.scale.setScalar(MODULE_SCALE);
-      modulesGroup.add(mesh);
+      const complete = isModuleComplete(mod);
+
+      if (complete) {
+        const mesh = createModuleMesh(mod, false);
+        mesh.position.set(lx, DECK_HEIGHT, lz);
+        mesh.rotation.y = (mod.rotation * Math.PI) / 2;
+        mesh.scale.setScalar(MODULE_SCALE);
+        modulesGroup.add(mesh);
+      } else {
+        // Under-Construction Site: Industrial Scaffolding + Progressively Rising Structure!
+        const siteGroup = new THREE.Group();
+        siteGroup.position.set(lx, DECK_HEIGHT, lz);
+
+        const { scaffold, strobes, progressBarFill } = createConstructionScaffold();
+        siteGroup.add(scaffold);
+
+        const pct = mod.buildDuration > 0 ? Math.max(0, Math.min(1, mod.buildProgress / mod.buildDuration)) : 1;
+        const buildingMesh = createModuleMesh(mod, true);
+        buildingMesh.rotation.y = (mod.rotation * Math.PI) / 2;
+        buildingMesh.scale.set(MODULE_SCALE, MODULE_SCALE * (0.12 + 0.88 * pct), MODULE_SCALE);
+        siteGroup.add(buildingMesh);
+
+        progressBarFill.scale.x = Math.max(0.03, pct);
+        progressBarFill.position.x = -(1 - Math.max(0.03, pct)) * 6.7;
+
+        modulesGroup.add(siteGroup);
+        constructionRefs.set(mod.id, { buildingMesh, strobeMeshes: strobes, progressBarFill });
+      }
     }
     rebuildEmptyPlotPads(crawler);
   }
@@ -863,10 +953,22 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       for (let c = 0; c < crawler.cols; c++) {
         const lx = -deckW / 2 + (c + 0.5) * TILE_SIZE;
         const lz = -deckL / 2 + (r + 0.5) * TILE_SIZE;
-        const occupied = crawler.modules.some((m) => m.col === c && m.row === r);
+        const existingMod = crawler.modules.find((m) => m.col === c && m.row === r);
+        const occupied = Boolean(existingMod);
+        const isUnderBuild = existingMod ? !isModuleComplete(existingMod) : false;
         const isSelected = c === selectedCol && r === selectedRow;
 
-        const color = isSelected ? (occupied ? 0xff5a36 : 0x38ffbe) : occupied ? 0xffa733 : 0x3da9fc;
+        const color = isSelected
+          ? occupied
+            ? isUnderBuild
+              ? 0xf4c430
+              : 0xff5a36
+            : 0x38ffbe
+          : occupied
+            ? isUnderBuild
+              ? 0x38e2b5
+              : 0xffa733
+            : 0x3da9fc;
         const pad = new THREE.Mesh(
           new THREE.PlaneGeometry(TILE_SIZE - 12, TILE_SIZE - 12),
           new THREE.MeshBasicMaterial({
@@ -891,6 +993,8 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
               hp: MODULE_DEFS[previewType].maxHp,
               maxHp: MODULE_DEFS[previewType].maxHp,
               cooldown: 0,
+              buildProgress: 0,
+              buildDuration: 0,
             },
             true,
           );
@@ -926,11 +1030,29 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
         builtModuleSignature = '';
       }
 
-      const modSig = crawler.modules.map((m) => `${m.id}:${m.type}:${m.col},${m.row},${m.rotation}`).join('|');
+      const modSig = crawler.modules
+        .map((m) => `${m.id}:${m.type}:${m.col},${m.row},${m.rotation}:${isModuleComplete(m) ? 1 : 0}`)
+        .join('|');
       if (modSig !== builtModuleSignature) {
         rebuildModules(crawler);
         builtModuleSignature = modSig;
         lastSelKey = '';
+      }
+
+      // Smoothly animate rising structures, world-space progress bars & amber strobes on active construction sites
+      const strobePulse = 0.65 + 0.35 * Math.sin(windPhase * 7.5);
+      for (const mod of crawler.modules) {
+        if (isModuleComplete(mod)) continue;
+        const ref = constructionRefs.get(mod.id);
+        if (!ref) continue;
+        const pct = mod.buildDuration > 0 ? Math.max(0, Math.min(1, mod.buildProgress / mod.buildDuration)) : 1;
+        ref.buildingMesh.scale.set(MODULE_SCALE, MODULE_SCALE * (0.12 + 0.88 * pct), MODULE_SCALE);
+        const fillScale = Math.max(0.03, pct);
+        ref.progressBarFill.scale.x = fillScale;
+        ref.progressBarFill.position.x = -(1 - fillScale) * 6.7;
+        for (const s of ref.strobeMeshes) {
+          s.scale.setScalar(strobePulse);
+        }
       }
 
       const selKey = `${buildMode}:${selectedCol}:${selectedRow}:${previewType}:${previewRotation}`;

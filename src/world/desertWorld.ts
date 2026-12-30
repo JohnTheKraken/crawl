@@ -655,6 +655,54 @@ export function createDesertWorld(
       beaconLights.push(fireBeacon);
     }
 
+    // Subtle Atmospheric Landmark Signal Column & Desert Pennant Banner so each of the 9 rare POIs
+    // draws the eye across the rolling dunes from far away!
+    const signalColor =
+      poi.kind === 'town'
+        ? 0xffe066
+        : poi.kind === 'outpost'
+          ? 0x38e2b5
+          : poi.kind === 'fortress' || poi.kind === 'raider_camp'
+            ? 0xff4532
+            : poi.kind === 'raid_site' || poi.kind === 'wreck'
+              ? 0xff8c2b
+              : poi.kind === 'cave' || poi.kind === 'oasis'
+                ? 0x4de0ff
+                : 0xf4c430;
+    const beamH = poi.kind === 'town' ? 95 : poi.kind === 'fortress' ? 82 : 58;
+    const beamMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 2.2, beamH, 8, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: signalColor,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    beamMesh.position.set(0, beamH * 0.5 + 4, 0);
+    poiGroup.add(beamMesh);
+
+    // Tall Desert Pennant Pole at the POI entrance
+    const bannerOffset = Math.min(poi.radius * 0.55, 24);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 13, 6), steelMat);
+    pole.position.set(bannerOffset, 6.5, bannerOffset * 0.4);
+    pole.castShadow = true;
+    poiGroup.add(pole);
+
+    const pennant = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.6, 2.2),
+      new THREE.MeshStandardMaterial({
+        color: signalColor,
+        emissive: signalColor,
+        emissiveIntensity: 0.22,
+        roughness: 0.85,
+        side: THREE.DoubleSide,
+      }),
+    );
+    pennant.position.set(bannerOffset + 2.3, 11.4, bannerOffset * 0.4);
+    poiGroup.add(pennant);
+
     group.add(poiGroup);
   }
 

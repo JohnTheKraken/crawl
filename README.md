@@ -6,17 +6,18 @@
 
 Command a colossal, building-scale tracked mobile base grinding slowly across a vast, sun-scorched desert basin. Set your Crawler's throttle and heading from the forward Helm, then step off while the rig keeps rolling—leaping down the rear hydraulic ramp to scavenge **Scrap, Desert Timber, Hardened Alloy, Cloth, Fuel, Water, and Relics**, then return aboard to construct defensive walls, artillery cannons, crew quarters, armories, and smithy forges directly on your platform's plots.
 
-## Key Features (v0.6.0)
+## Key Features (v0.7.0)
 
-- **Megalithic 300%-Scale Tracked Platform (`2×2` → `4×4`)**:
-  - Towering `16.5m`-high deck atop colossal `11.5m`-wide caterpillar treads, growing from `86m × 86m` (`2×2` Mk I) up to a `158m × 158m` (`4×4` Mk V) Leviathan Sovereign—kept to true human scale next to the `1.75m` player, Helm console, and Cargo Locker.
-  - Features monumental **`~14m`-wide walkable steel avenues** between every `2.2×`-scaled deck building and wide **`~14m` outer perimeter boulevards** around all four edges inside the safety railings, plus a `36m`-long rear boarding ramp that adapts seamlessly to sloped dunes.
-- **Rolling Desert Dunes & 50% Sparser Landmarks (`7.2 km × 7.2 km`)**:
-  - Sculpted rolling sand dunes, windward ridges, elevated desert plateaus, and sunken valleys (`~76m` vertical floor relief) with 4-stop elevation terrain shading and crest-clearing Crawler pitch/roll suspension.
-  - Preserves the vast `7.2 km` desert (`WORLD_RADIUS = 3600`) while cutting POI & world prop density by **50%** (`12` rare landmarks, `15` open-desert caches, `7` mesas, `75` scenic props) so discovering walled **120m Major Desert Towns** (*Ironspire Free City*, *Sunreach Grand Bazaar*), **68m Fortresses**, **Dead Caravans**, **Raid Sites**, **Bandit Camps**, **Rock Caves**, **Wrecks**, and **Oases** feels genuinely earned.
-- **Multi-Fuel Crawler Engine & Solar Panel Array**:
-  - Starts on scarce **Gasoline** (find or refine); build **Solar Panel Arrays** (`[B]`) to unlock **Solar Electric Drive** (Level 1 powers lowest `CREEP` speed on sunlight with zero gasoline burn; 2+ unlock `CRUISE`), or adapt your engine (`[TAB]`) to **Bio-Fuel** or **Relic Fusion** and switch drives anytime with `[V]`.
-- **Food, Water & Fuel Survival + Deployable Tarkov 2D Grid Backpacks**: Manage Nutrition (`[C]`), Hydration (`[Q]`), scarce Fuel, and Haboob Sandstorms; drop your 3D backpack (`[G]`), rotate (`[R]`) and pack loot grids, strap it back on (`[E]`), loot/swap abandoned packs, and offload at the Deck Cargo Locker.
+- **Timed Deck Building Construction (~50–70s) with Progress Bar & 3D Scaffolding**:
+  - Lay blueprints on your `86m–158m` deck plots via `[E]` or `[B]` Deck Architect, then weld & construct them on deck (`[E]` or `[F]` at the scaffold) over ~1 minute with a live center-bottom progress bar, floating 3D world-space progress gauge, pulsing amber strobes, welding sparks, and rising structure geometry.
+  - Progress is saved automatically if you step away to steer or fight Raiders, and canceling an unfinished blueprint refunds **100%** of materials!
+- **9 Rare High-Stakes Landmarks (25% Sparser) with Champions, Lore & Conquest Rewards**:
+  - Preserves the vast `7.2 km` rolling-dune basin while cutting POI & desert cache density another **25%** (`9` unique landmarks across all 9 archetypes: *Ironspire Free City*, *Rustgate Waystation*, *Stranded Salt Caravan*, *Jackal Ambush Wreckage*, *Iron-Gate Citadel*, *Scorch-Track Holdout*, *Whispering Basalt Cavern*, *Hulk of the "Red Mammoth"*, and *Amber Spring Oasis*).
+  - Entering any landmark displays a live **POI Zone Objectives Banner** (`Hostiles Remaining`, `Caches Looted`, threat rating) and a **Boss Health Bar** for named POI Champions (*Warlord Korr the Ironclad*, *Scorch Captain Vex*, *Brood Matriarch Stalker*, etc.). Eliminating a garrison triggers a **Conquest Bounty**, spawns a **Vault Supply Pack**, marks the landmark `✓ CLEARED` on Radar & Compass, and logs field lore in `[TAB]`.
+- **Megalithic 300%-Scale Tracked Platform (`2×2` → `4×4`) & Rolling Dunes**:
+  - Towering `16.5m`-high deck (`86m × 86m` → `158m × 158m`) with `~14m` steel avenues, wide outer boulevards, and a `36m` dune-adapting rear boarding ramp traversing sculpted rolling sand dunes (`~76m` vertical relief).
+- **Multi-Fuel Crawler Engine, Solar Panels & Tarkov Deployable Backpacks**:
+  - Starts on scarce **Gasoline**; construct **Solar Panel Arrays** for free Level 1 `CREEP` on sunlight, adapt to **Bio-Fuel** or **Relic Fusion**, manage Food (`[C]`) & Water (`[Q]`), and deploy your physical 3D Tarkov grid backpack (`[G]`) to haul salvage home.
 
 ## Controls
 

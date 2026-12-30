@@ -4,6 +4,7 @@ import {
   EnemyKind,
   getDeckHalfLength,
   getDeckHalfWidth,
+  isModuleComplete,
   MODULE_SCALE,
   PlacedModule,
   POI,
@@ -653,7 +654,9 @@ export function resolveDeckCollisionsLocal(
     const cosR = Math.cos(rot);
     const sinR = Math.sin(rot);
 
-    const boxes = getModuleLocalBoxes(mod.type);
+    const boxes = isModuleComplete(mod)
+      ? getModuleLocalBoxes(mod.type)
+      : [{ minX: -6.2, maxX: 6.2, minZ: -6.2, maxZ: 6.2, minY: 0, maxY: 6.0 }];
     for (const box of boxes) {
       if (relY + 1.75 <= box.minY || relY >= box.maxY) continue;
       const dx = curX - tileX;

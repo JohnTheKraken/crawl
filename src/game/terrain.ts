@@ -102,153 +102,257 @@ export function getCrawlerSlopeAngles(
 }
 
 /**
- * Sparse 7.2 km desert POI network (50% reduced density: 12 rare landmarks across 40+ sq km!)
- * Every crossing spans kilometers of rolling dunes before stumbling onto a Major Desert Town, Citadel, or Caravan.
+ * Sparse 7.2 km desert POI network (another 25% reduced density: 12 → 9 unique landmarks across 40+ sq km!)
+ * Every single landmark is one-of-a-kind, packed with lore, exploration caches, champions, and conquest rewards.
  */
 export function createInitialPOIs(): POI[] {
   return [
-    // --- MAJOR DESERT TOWNS (2 sprawling 120m walled desert settlements!) ---
+    // 1. Lone Sprawling 120m x 120m Walled Major Desert Metropolis
     {
       id: 'town_ironspire',
       name: 'Ironspire Free City',
+      subtitle: 'Walled Desert Metropolis',
       kind: 'town',
-      x: 1460,
-      z: -560,
+      x: 1520,
+      z: -580,
       radius: 95,
-      discovered: true, // Distant ENE city skyline beacon (~1.56 km away)
-      description: 'Major walled desert trade city built around a towering radio spire. Features broad market avenues, fuel depots, water towers, and Frontier Brokers.',
-    },
-    {
-      id: 'town_sunreach',
-      name: 'Sunreach Grand Bazaar',
-      kind: 'town',
-      x: -2060,
-      z: 1420,
-      radius: 95,
-      discovered: false,
-      description: 'Sprawling caravan metropolis of the southwest rolling dunes. Bustling trade plaza, aquifer towers, mechanic garages, and abundant alley salvage.',
+      discovered: true, // Distant ENE landmark beacon (~1.63 km)
+      hostileSite: false,
+      threatLevel: 'safe',
+      cleared: false,
+      clearReward: {
+        credits: 120,
+        fuel: 28,
+        scrap: 55,
+        relics: 0,
+        headline: 'Ironspire Districts Mapped & Scavenged',
+      },
+      loreNote:
+        'Radio Log #01: Ironspire rose around an old orbital tether pylon. Its walls hold back the haboobs—and the alleys hide forgotten guild stashes.',
+      description:
+        'Sprawling 120m walled trade city with Town Hall spire, Market Pavilion, Mechanic Fuel Depot, Aquifer Tower, Foundry, Trade Broker, and alley caches.',
     },
 
-    // --- Frontier Outpost (1 lone waystation) ---
+    // 2. Frontier Trade Outpost
     {
       id: 'outpost_rustgate',
       name: 'Rustgate Waystation',
+      subtitle: 'Frontier Trade Gantry',
       kind: 'outpost',
-      x: 390,
-      z: -740,
+      x: 410,
+      z: -760,
       radius: 38,
-      discovered: true, // Nearest frontier broker (~835m NNE, clean compass separation from Ironspire ENE!)
-      description: 'Fortified waystation beneath a fallen orbital gantry. Brokers scarce Gasoline, Food, Water, and crawler parts.',
+      discovered: true, // Nearest frontier broker (~864m NNE)
+      hostileSite: false,
+      threatLevel: 'safe',
+      cleared: false,
+      clearReward: {
+        credits: 60,
+        fuel: 18,
+        scrap: 30,
+        relics: 0,
+        headline: 'Rustgate Supply Cache Claimed',
+      },
+      loreNote:
+        'Broker Manifest: Gasoline drums trade at triple pre-collapse rates. Only Crawlers with Solar Panels or fearless crews survive the deep basin.',
+      description:
+        'Fortified waystation beneath a fallen orbital gantry. Brokers scarce Gasoline, Food, Water, and crawler parts.',
     },
 
-    // --- Dead Caravans (2 lost convoys) ---
+    // 3. Dead Caravan (First Scavenging Expedition)
     {
       id: 'caravan_salt',
       name: 'Stranded Salt Caravan',
+      subtitle: 'Overturned Supply Convoy',
       kind: 'caravan',
       x: -260,
       z: -280,
-      radius: 34,
-      discovered: true, // First scavenging expedition (~380m NW)
-      description: 'Overturned merchant wagons half-swallowed by rolling dunes. Likely holds scarce Gasoline cans and dry Rations.',
-    },
-    {
-      id: 'caravan_drywash',
-      name: 'Dry-Wash Supply Column',
-      kind: 'caravan',
-      x: 1280,
-      z: 960,
-      radius: 34,
-      discovered: false,
-      description: 'A dead trade convoy stranded miles into the southeastern dune sea. Salvageable timber, cloth, food & fuel.',
+      radius: 36,
+      discovered: true, // First scavenging expedition (~382m NW)
+      hostileSite: true,
+      threatLevel: 'contested',
+      cleared: false,
+      bossName: 'Dune Stalker Alpha',
+      clearReward: {
+        credits: 85,
+        fuel: 24,
+        scrap: 45,
+        relics: 0,
+        headline: 'Caravan Pack Eliminated — Convoy Secured!',
+      },
+      loreNote:
+        'Caravan Ledger: "Axle sheared climbing the north dune crest. Stalkers smelled our salted jerky before dusk. Whoever finds this—take the spare gas."',
+      description:
+        'Overturned merchant wagons half-swallowed by rolling dunes. Guarded by prowling Dune Stalkers, packed with scarce Gasoline and Rations.',
     },
 
-    // --- Raid Leftovers (1 smoldering ambush) ---
+    // 4. Raid Leftovers (Smoldering Ambush)
     {
       id: 'raid_jackal',
       name: 'Jackal Ambush Wreckage',
+      subtitle: 'Smoldering Raider Kill-Zone',
       kind: 'raid_site',
-      x: 180,
-      z: -1380,
-      radius: 30,
+      x: 220,
+      z: -1460,
+      radius: 34,
       discovered: false,
-      description: 'Smoldering aftermath of a desert raid—abandoned gear, stray rounds, and unburned gasoline drums.',
+      hostileSite: true,
+      threatLevel: 'hostile',
+      cleared: false,
+      bossName: '"Jackal" Skiff Gunner',
+      clearReward: {
+        credits: 130,
+        fuel: 34,
+        scrap: 65,
+        relics: 1,
+        headline: 'Jackal Ambush Pack Wiped Out!',
+      },
+      loreNote:
+        'Blackbox Recording: A fast Raider Sand-Skiff cut off an alloy transport here. Unburned fuel barrels and weapons crates still litter the crater.',
+      description:
+        'Smoldering aftermath of a brutal desert ambush—guarded by Raiders and a fast Champion Skiff hoarding unburned fuel and alloy.',
     },
 
-    // --- Massive Desert Fortress (1 colossal 68m citadel) ---
+    // 5. Massive Desert Fortress (Endgame 68m Citadel)
     {
       id: 'fortress_irongate',
       name: 'Iron-Gate Citadel',
+      subtitle: 'Fortified Raider Stronghold',
       kind: 'fortress',
-      x: -1480,
-      z: -2140,
+      x: -1540,
+      z: -2200,
       radius: 68,
       discovered: false,
-      description: 'Massive 68m sandstone-and-iron desert citadel held by heavy Raiders. Rich in Alloy, Gasoline & Relics.',
+      hostileSite: true,
+      threatLevel: 'extreme',
+      cleared: false,
+      bossName: 'Warlord Korr the Ironclad',
+      clearReward: {
+        credits: 240,
+        fuel: 55,
+        scrap: 110,
+        relics: 2,
+        headline: 'IRON-GATE CITADEL CONQUERED!',
+      },
+      loreNote:
+        'Citadel Proclamation: Warlord Korr seized this 68m bastion to tax every Crawler crossing the northwest ridges. Defeat his garrison to claim the Vault.',
+      description:
+        'Colossal 68m sandstone-and-iron desert citadel held by Warlord Korr and his heavy Raider garrison. Enormous Alloy, Gasoline & Relic Vault payoff.',
     },
 
-    // --- Bandit Camp (1 deep-basin raider holdout) ---
+    // 6. Bandit Camp (Deep-Basin Holdout)
     {
       id: 'camp_scorch',
       name: 'Scorch-Track Holdout',
+      subtitle: 'Bandit Fuel Depot',
       kind: 'raider_camp',
-      x: -1120,
-      z: 1960,
-      radius: 36,
+      x: -1180,
+      z: 2020,
+      radius: 38,
       discovered: false,
-      description: 'Notorious desert bandit depot hoarding stolen Gasoline, Food, and Alloy.',
+      hostileSite: true,
+      threatLevel: 'hostile',
+      cleared: false,
+      bossName: 'Scorch Captain Vex',
+      clearReward: {
+        credits: 165,
+        fuel: 46,
+        scrap: 80,
+        relics: 1,
+        headline: 'Scorch-Track Bandits Overthrown!',
+      },
+      loreNote:
+        'Siphoned Tank Logs: Captain Vex runs raiding skiffs across the southern dunes. Clearing their holdout breaks their fuel siphon ring.',
+      description:
+        'Notorious southern desert bandit depot hoarding stolen Gasoline, Food, and Alloy under Scorch Captain Vex.',
     },
 
-    // --- Natural Desert Caves (2 storm shelters) ---
+    // 7. Natural Desert Cave (Storm Sanctuary & Relic Grotto)
     {
       id: 'cave_whisper',
-      name: 'Whispering Sandstone Cavern',
+      name: 'Whispering Basalt Cavern',
+      subtitle: 'Subterranean Storm Sanctuary',
       kind: 'cave',
-      x: -880,
-      z: -480,
-      radius: 28,
+      x: -960,
+      z: -520,
+      radius: 30,
       discovered: false,
-      description: 'Hollow red-rock cavern sheltering cool water seeps and exposed alloy veins—watch for Dune Stalkers.',
-    },
-    {
-      id: 'cave_deepseep',
-      name: 'Deep-Seep Hollow',
-      kind: 'cave',
-      x: 1640,
-      z: -1960,
-      radius: 28,
-      discovered: false,
-      description: 'Natural sandstone arch cave offering complete shelter from haboob sandstorms and hidden smuggler caches.',
+      hostileSite: true,
+      threatLevel: 'contested',
+      cleared: false,
+      bossName: 'Brood Matriarch Stalker',
+      clearReward: {
+        credits: 115,
+        fuel: 20,
+        scrap: 55,
+        relics: 1,
+        headline: 'Cavern Sanctuary Cleared & Secured!',
+      },
+      loreNote:
+        'Surveyor Scratchings: Cool mineral water drips down the basalt ceiling, shielding travelers from haboobs—if you can clear the Stalker nest inside.',
+      description:
+        'Hollow sandstone cavern sheltering cool water seeps, alloy veins, a hidden Relic alcove, and full haboob storm cover once cleared.',
     },
 
-    // --- Derelict Wreck (1 giant pre-collapse hulk) ---
+    // 8. Derelict Wreck (Fallen Pre-Collapse Crawler)
     {
       id: 'wreck_mammoth',
       name: 'Hulk of the "Red Mammoth"',
+      subtitle: 'Fallen Colossus Crawler',
       kind: 'wreck',
-      x: -2140,
-      z: -420,
-      radius: 38,
+      x: -2220,
+      z: -440,
+      radius: 40,
       discovered: false,
-      description: 'Colossal fallen pre-collapse crawler hull housing scarce Alloy and an intact Relic core.',
+      hostileSite: true,
+      threatLevel: 'hostile',
+      cleared: false,
+      bossName: 'Wreck-Baron Scrapper',
+      clearReward: {
+        credits: 185,
+        fuel: 38,
+        scrap: 95,
+        relics: 1,
+        headline: 'Red Mammoth Hulk Reclaimed!',
+      },
+      loreNote:
+        'Hull Plaque: The Red Mammoth was a Mk V Leviathan whose reactor failed mid-storm. Scavenger raiders now pick over its alloy ribs and Relic core.',
+      description:
+        'Colossal fallen pre-collapse crawler hull housing scarce Alloy, Gasoline reserves, and an intact Old-World Relic core.',
     },
 
-    // --- Rare Desert Oasis (1 life-saving spring) ---
+    // 9. Rare Desert Oasis (Life-Saving Spring)
     {
       id: 'oasis_mirage',
       name: 'Amber Spring Oasis',
+      subtitle: 'Hidden Aquifer Basin',
       kind: 'oasis',
-      x: -1280,
-      z: 220,
-      radius: 28,
+      x: -1340,
+      z: 280,
+      radius: 30,
       discovered: false,
-      description: 'Life-saving mineral desert spring ringed by scrub palms—fresh water, desert forage food, and Timber.',
+      hostileSite: true,
+      threatLevel: 'contested',
+      cleared: false,
+      bossName: 'Oasis Dune-Bull Stalker',
+      clearReward: {
+        credits: 95,
+        fuel: 18,
+        scrap: 40,
+        relics: 0,
+        headline: 'Amber Spring Oasis Secured!',
+      },
+      loreNote:
+        'Nomad Cairn: Rare green water in a sea of rust. Clear the Stalker pack drinking at the shore to harvest abundant Water, Food, and Timber.',
+      description:
+        'Life-saving mineral desert spring ringed by scrub palms—abundant fresh Water, desert forage Food, and Timber.',
     },
   ];
 }
 
 /**
- * Scarce, POI-driven loot distribution across the 7.2 km expanse (50% fewer world nodes — only 15 open-desert caches!).
+ * Scarce, POI-driven loot distribution across the 7.2 km expanse (9 rare POIs + 11 lone desert caches!).
+ * Each POI rewards thorough exploration with rich caches and high-value stashes.
  */
 export function createInitialHarvestNodes(pois: POI[]): HarvestNode[] {
   const nodes: HarvestNode[] = [];
@@ -268,64 +372,72 @@ export function createInitialHarvestNodes(pois: POI[]): HarvestNode[] {
   };
 
   // 2 lonely desert scraps out beyond the giant 86m Crawler perimeter (~130m out)
-  pushNode(null, 'scrap', -112, -124, 28);
-  pushNode(null, 'food', 128, -110, 24);
+  pushNode(null, 'scrap', -112, -124, 30);
+  pushNode(null, 'food', 128, -110, 26);
 
   for (const poi of pois) {
     if (poi.kind === 'town') {
-      // Major Desert Towns: 8 rich street/alley salvage & supply caches spread across town districts!
-      pushNode(poi.id, 'fuel', poi.x - 16, poi.z + 32, 30); // Mechanic Garage Fuel Depot
-      pushNode(poi.id, 'food', poi.x + 14, poi.z - 28, 38); // Grand Market Pavilion
-      pushNode(poi.id, 'water', poi.x + 34, poi.z + 16, 48); // Aquifer Water Tower
-      pushNode(poi.id, 'scrap', poi.x + 30, poi.z - 12, 48); // Foundry Alley
-      pushNode(poi.id, 'alloy', poi.x - 32, poi.z - 12, 26); // Guild Exchange Yard
-      pushNode(poi.id, 'timber', poi.x - 14, poi.z + 42, 34); // South Bazaar Lane
-      pushNode(poi.id, 'cloth', poi.x + 16, poi.z + 42, 28); // Awning District
+      // Major Desert Town: 8 rich street/alley salvage & supply caches spread across town districts!
+      pushNode(poi.id, 'fuel', poi.x - 16, poi.z + 32, 34); // Mechanic Garage Fuel Depot
+      pushNode(poi.id, 'food', poi.x + 14, poi.z - 28, 42); // Grand Market Pavilion
+      pushNode(poi.id, 'water', poi.x + 34, poi.z + 16, 52); // Aquifer Water Tower
+      pushNode(poi.id, 'scrap', poi.x + 30, poi.z - 12, 54); // Foundry Alley
+      pushNode(poi.id, 'alloy', poi.x - 32, poi.z - 12, 30); // Guild Exchange Yard
+      pushNode(poi.id, 'timber', poi.x - 14, poi.z + 42, 38); // South Bazaar Lane
+      pushNode(poi.id, 'cloth', poi.x + 16, poi.z + 42, 32); // Awning District
       pushNode(poi.id, 'relic', poi.x, poi.z - 4, 1); // Central Spire Vault
+    } else if (poi.kind === 'outpost') {
+      // Frontier Waystation side salvage crates for early explorers
+      pushNode(poi.id, 'scrap', poi.x - 14, poi.z + 12, 26);
+      pushNode(poi.id, 'water', poi.x + 14, poi.z + 10, 28);
     } else if (poi.kind === 'caravan') {
-      pushNode(poi.id, 'fuel', poi.x - 10, poi.z + 4, 20);
-      pushNode(poi.id, 'food', poi.x + 8, poi.z - 6, 30);
-      pushNode(poi.id, 'timber', poi.x + 14, poi.z + 9, 22);
-      pushNode(poi.id, 'cloth', poi.x - 6, poi.z - 12, 18);
-      pushNode(poi.id, 'water', poi.x + 2, poi.z + 13, 26);
+      pushNode(poi.id, 'fuel', poi.x - 10, poi.z + 4, 24);
+      pushNode(poi.id, 'food', poi.x + 8, poi.z - 6, 34);
+      pushNode(poi.id, 'timber', poi.x + 14, poi.z + 9, 26);
+      pushNode(poi.id, 'cloth', poi.x - 6, poi.z - 12, 22);
+      pushNode(poi.id, 'water', poi.x + 2, poi.z + 13, 30);
     } else if (poi.kind === 'raid_site') {
-      pushNode(poi.id, 'fuel', poi.x + 7, poi.z - 8, 18);
-      pushNode(poi.id, 'scrap', poi.x - 11, poi.z + 5, 34);
-      pushNode(poi.id, 'alloy', poi.x + 12, poi.z + 10, 16);
-      pushNode(poi.id, 'food', poi.x - 5, poi.z - 11, 22);
+      pushNode(poi.id, 'fuel', poi.x + 7, poi.z - 8, 26);
+      pushNode(poi.id, 'scrap', poi.x - 11, poi.z + 5, 42);
+      pushNode(poi.id, 'alloy', poi.x + 12, poi.z + 10, 22);
+      pushNode(poi.id, 'food', poi.x - 5, poi.z - 11, 26);
+      pushNode(poi.id, 'relic', poi.x - 1, poi.z + 2, 1);
     } else if (poi.kind === 'fortress') {
-      pushNode(poi.id, 'fuel', poi.x - 18, poi.z - 14, 34);
-      pushNode(poi.id, 'alloy', poi.x + 18, poi.z - 16, 28);
-      pushNode(poi.id, 'scrap', poi.x - 20, poi.z + 18, 52);
-      pushNode(poi.id, 'food', poi.x + 20, poi.z + 16, 36);
-      pushNode(poi.id, 'water', poi.x - 18, poi.z + 2, 36);
+      pushNode(poi.id, 'fuel', poi.x - 18, poi.z - 14, 42);
+      pushNode(poi.id, 'alloy', poi.x + 18, poi.z - 16, 34);
+      pushNode(poi.id, 'scrap', poi.x - 20, poi.z + 18, 62);
+      pushNode(poi.id, 'food', poi.x + 20, poi.z + 16, 40);
+      pushNode(poi.id, 'water', poi.x - 18, poi.z + 2, 42);
       pushNode(poi.id, 'relic', poi.x, poi.z + 4, 1);
     } else if (poi.kind === 'cave') {
-      pushNode(poi.id, 'water', poi.x - 4, poi.z + 3, 40);
-      pushNode(poi.id, 'alloy', poi.x + 5, poi.z - 4, 20);
-      pushNode(poi.id, 'food', poi.x - 8, poi.z - 7, 24);
+      pushNode(poi.id, 'water', poi.x - 4, poi.z + 3, 48);
+      pushNode(poi.id, 'alloy', poi.x + 5, poi.z - 4, 26);
+      pushNode(poi.id, 'food', poi.x - 8, poi.z - 7, 28);
+      pushNode(poi.id, 'relic', poi.x + 2, poi.z + 8, 1); // Hidden grotto shrine!
     } else if (poi.kind === 'wreck') {
-      pushNode(poi.id, 'scrap', poi.x - 12, poi.z - 8, 42);
-      pushNode(poi.id, 'alloy', poi.x + 13, poi.z - 5, 22);
-      pushNode(poi.id, 'fuel', poi.x - 5, poi.z + 14, 22);
+      pushNode(poi.id, 'scrap', poi.x - 12, poi.z - 8, 52);
+      pushNode(poi.id, 'alloy', poi.x + 13, poi.z - 5, 28);
+      pushNode(poi.id, 'fuel', poi.x - 5, poi.z + 14, 28);
+      pushNode(poi.id, 'cloth', poi.x - 14, poi.z + 9, 24);
       pushNode(poi.id, 'relic', poi.x + 8, poi.z + 10, 1);
     } else if (poi.kind === 'oasis') {
-      pushNode(poi.id, 'water', poi.x - 7, poi.z + 5, 48);
-      pushNode(poi.id, 'food', poi.x + 8, poi.z - 4, 34);
-      pushNode(poi.id, 'timber', poi.x + 13, poi.z + 11, 28);
+      pushNode(poi.id, 'water', poi.x - 7, poi.z + 5, 56);
+      pushNode(poi.id, 'food', poi.x + 8, poi.z - 4, 40);
+      pushNode(poi.id, 'timber', poi.x + 13, poi.z + 11, 34);
+      pushNode(poi.id, 'cloth', poi.x - 11, poi.z - 9, 22);
     } else if (poi.kind === 'raider_camp') {
-      pushNode(poi.id, 'fuel', poi.x - 10, poi.z + 6, 26);
-      pushNode(poi.id, 'food', poi.x + 10, poi.z + 8, 28);
-      pushNode(poi.id, 'alloy', poi.x + 9, poi.z - 9, 20);
-      pushNode(poi.id, 'cloth', poi.x - 8, poi.z - 10, 20);
+      pushNode(poi.id, 'fuel', poi.x - 10, poi.z + 6, 32);
+      pushNode(poi.id, 'food', poi.x + 10, poi.z + 8, 32);
+      pushNode(poi.id, 'alloy', poi.x + 9, poi.z - 9, 26);
+      pushNode(poi.id, 'cloth', poi.x - 8, poi.z - 10, 24);
       pushNode(poi.id, 'relic', poi.x, poi.z + 3, 1);
     }
   }
 
-  // 50% sparser lonely desert discoveries across the 7.2 km expanse (only 15 across 40+ sq km!)
-  for (let i = 0; i < 15; i++) {
-    const angle = (i / 15) * Math.PI * 2 + hash2D(i, 3.1) * 0.45;
-    const dist = 460 + hash2D(i, 7.7) * (WORLD_RADIUS - 780);
+  // Another 25% sparser lonely desert discoveries across the 7.2 km expanse (only 11 across 40+ sq km!)
+  for (let i = 0; i < 11; i++) {
+    const angle = (i / 11) * Math.PI * 2 + hash2D(i, 3.1) * 0.45;
+    const dist = 480 + hash2D(i, 7.7) * (WORLD_RADIUS - 800);
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     const r = hash2D(i, 19.4);
@@ -349,16 +461,16 @@ export function createInitialHarvestNodes(pois: POI[]): HarvestNode[] {
       kind === 'relic'
         ? 1
         : kind === 'fuel'
-          ? 16
+          ? 18
           : kind === 'scrap'
-            ? 28
+            ? 30
             : kind === 'timber'
-              ? 22
+              ? 24
               : kind === 'alloy'
-                ? 14
+                ? 16
                 : kind === 'food'
-                  ? 24
-                  : 24;
+                  ? 26
+                  : 26;
     pushNode(null, kind, x, z, amount);
   }
 
