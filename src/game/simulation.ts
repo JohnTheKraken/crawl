@@ -1,10 +1,13 @@
 import { createInitialHarvestNodes, createInitialPOIs, getCrawlerSlopeAngles } from './terrain';
 import {
+  ARMOR_SPECS,
+  ArmorId,
   CHASSIS_TIERS,
   CrawlerState,
   DECK_HEIGHT,
   GameStats,
   HarvestNode,
+  MaterialCost,
   MODULE_DEFS,
   ModuleType,
   NotificationEntry,
@@ -17,6 +20,8 @@ import {
   ThrottleSetting,
   TILE_SIZE,
   TRADE_ITEMS,
+  WEAPON_SPECS,
+  WeaponId,
   WeatherState,
   WORLD_RADIUS,
 } from './types';
@@ -26,26 +31,37 @@ export interface SimActionResult {
   message: string;
 }
 
+export function formatMaterialCost(cost: MaterialCost): string {
+  const parts: string[] = [];
+  if (cost.scrap) parts.push(`${cost.scrap} Scrap`);
+  if (cost.timber) parts.push(`${cost.timber} Timber`);
+  if (cost.alloy) parts.push(`${cost.alloy} Alloy`);
+  if (cost.cloth) parts.push(`${cost.cloth} Cloth`);
+  if (cost.credits) parts.push(`${cost.credits} Cr`);
+  if (cost.relics) parts.push(`${cost.relics} Relic`);
+  return parts.length > 0 ? parts.join(' · ') : 'Free';
+}
+
 export function createInitialQuests(): Quest[] {
   return [
     {
       id: 'first_crawl',
       title: 'Awaken the Crawler',
-      description: 'Take the Helm, set your massive tracks in motion, and construct a deck module on your 2×2 platform.',
-      objectiveText: 'Build 1 module on your Crawler deck',
+      description: 'Walk onto an empty deck plot [E] or open Deck Architect [B] and construct your first building.',
+      objectiveText: 'Build 1 structure on a Crawler deck plot',
       progress: 0,
       target: 1,
       completed: false,
       claimed: false,
       rewardCredits: 60,
-      rewardScrap: 45,
+      rewardScrap: 40,
       rewardFuel: 25,
       rewardRelics: 0,
     },
     {
       id: 'scavenge_wrecks',
       title: 'Dune Scavenger',
-      description: 'Venture off-deck onto the dunes (or plot a slow crawl past wrecks) and harvest desert salvage caches.',
+      description: 'Venture off-deck onto the dunes to scavenge Scrap, Timber, Alloy, and Cloth caches for building and crafting.',
       objectiveText: 'Harvest 4 desert resource caches',
       progress: 0,
       target: 4,
@@ -54,6 +70,20 @@ export function createInitialQuests(): Quest[] {
       rewardCredits: 95,
       rewardScrap: 55,
       rewardFuel: 30,
+      rewardRelics: 1,
+    },
+    {
+      id: 'forge_gear',
+      title: 'Arms & Iron',
+      description: 'Construct an Armory or Smithy on your deck and craft a new weapon or piece of desert armor.',
+      objectiveText: 'Craft 1 weapon or armor piece at an Armory or Smithy',
+      progress: 0,
+      target: 1,
+      completed: false,
+      claimed: false,
+      rewardCredits: 110,
+      rewardScrap: 50,
+      rewardFuel: 25,
       rewardRelics: 1,
     },
     {
@@ -73,7 +103,7 @@ export function createInitialQuests(): Quest[] {
     {
       id: 'hunt_threats',
       title: 'Desert Teeth',
-      description: 'Defend your mobile base from Desert Raiders and Dune Stalkers using your Scrap Carbine or Deck Cannons.',
+      description: 'Defend your mobile base from Desert Raiders and Dune Stalkers using crafted weapons or Deck Cannons.',
       objectiveText: 'Defeat 4 Raiders or Desert Creatures',
       progress: 0,
       target: 4,
@@ -101,7 +131,7 @@ export function createInitialQuests(): Quest[] {
     {
       id: 'colossus_tier',
       title: 'Bastion of the Sands',
-      description: 'Continue scavenging, trading, and hunting until your rig grows into a 3×3 Mk III Bastion Crawler.',
+      description: 'Continue scavenging, crafting, and trading until your rig grows into a 3×3 Mk III Bastion Crawler.',
       objectiveText: 'Upgrade Crawler Chassis to Mk III (3×3)',
       progress: 0,
       target: 1,
@@ -139,6 +169,8 @@ export class GameSimulation {
       enemiesDefeated: 0,
       tradesCompleted: 0,
       modulesBuilt: 0,
+      itemsCrafted: 0,
+      shotsBlockedByWalls: 0,
       stormsSurvived: 0,
       daysElapsed: 1,
     };
@@ -166,14 +198,18 @@ export class GameSimulation {
       maxFuel: starterTier.baseFuelCap,
       waterReserve: 75,
       maxWaterReserve: starterTier.baseWaterCap,
-      scrap: 90, // Enough to immediately build a Cannon, Medbay, or Bulwark on the 2x2 deck!
+      // Starter materials let the player immediately build 1-2 plots (Cannon, Wall, House, Armory, or Smithy)
+      scrap: 85,
       maxScrap: starterTier.baseScrapCap,
+      timber: 38,
+      alloy: 22,
+      cloth: 24,
       credits: 65,
       relics: 0,
       modules: [],
     };
 
-    // Place a starter Moisture Condenser on tile (0, 0) so the 2x2 platform immediately feels alive and gives shelter/water context
+    // Starter Moisture Condenser on plot (0, 0) leaving 3 plots open on the 2x2 platform
     this.crawler.modules.push({
       id: `mod_${this.nextModuleSeq++}`,
       type: 'condenser',
@@ -193,9 +229,14 @@ export class GameSimulation {
       maxHydration: 100,
       stamina: 100,
       ammo: 48,
-      magAmmo: 12,
-      magSize: 12,
+      magAmmo: WEAPON_SPECS.carbine.magSize,
+      magSize: WEAPON_SPECS.carbine.magSize,
       medkits: 1,
+      equippedWeapon: 'carbine',
+      unlockedWeapons: ['carbine'],
+      equippedArmor: 'rags',
+      unlockedArmors: ['rags'],
+      restedBonusTimer: 0,
       onCrawler: true,
       sheltered: false,
       distanceFromCrawler: 0,
@@ -205,7 +246,7 @@ export class GameSimulation {
       phase: 'clear',
       intensity: 0,
       timeInPhase: 0,
-      phaseDuration: 155, // First sandstorm warning arrives after ~2.5 min of exploration
+      phaseDuration: 155,
       windAngle: 0.7,
       stormCount: 0,
     };
@@ -230,6 +271,29 @@ export class GameSimulation {
   getNextChassisSpec() {
     if (this.crawler.tier >= CHASSIS_TIERS.length) return null;
     return CHASSIS_TIERS[this.crawler.tier];
+  }
+
+  canAfford(cost: MaterialCost): SimActionResult {
+    const missing: string[] = [];
+    if (cost.scrap && this.crawler.scrap < cost.scrap) missing.push(`${cost.scrap} Scrap`);
+    if (cost.timber && this.crawler.timber < cost.timber) missing.push(`${cost.timber} Timber`);
+    if (cost.alloy && this.crawler.alloy < cost.alloy) missing.push(`${cost.alloy} Alloy`);
+    if (cost.cloth && this.crawler.cloth < cost.cloth) missing.push(`${cost.cloth} Cloth`);
+    if (cost.credits && this.crawler.credits < cost.credits) missing.push(`${cost.credits} Credits`);
+    if (cost.relics && this.crawler.relics < cost.relics) missing.push(`${cost.relics} Relic(s)`);
+    if (missing.length > 0) {
+      return { ok: false, message: `Need ${missing.join(', ')}.` };
+    }
+    return { ok: true, message: 'Resources ready.' };
+  }
+
+  spendCost(cost: MaterialCost): void {
+    if (cost.scrap) this.crawler.scrap -= cost.scrap;
+    if (cost.timber) this.crawler.timber -= cost.timber;
+    if (cost.alloy) this.crawler.alloy -= cost.alloy;
+    if (cost.cloth) this.crawler.cloth -= cost.cloth;
+    if (cost.credits) this.crawler.credits -= cost.credits;
+    if (cost.relics) this.crawler.relics -= cost.relics;
   }
 
   recomputeCrawlerCapacities(clampCurrent = false): void {
@@ -265,8 +329,7 @@ export class GameSimulation {
   }
 
   /**
-   * Convert a grid slot (col, row) to Crawler-local coordinates (x, y, z).
-   * Deck is centered horizontally around (0, DECK_HEIGHT, 0).
+   * Convert a grid plot (col, row) to Crawler-local coordinates (x, y, z).
    */
   getTileLocalCenter(col: number, row: number): { lx: number; ly: number; lz: number } {
     const deckW = this.crawler.cols * TILE_SIZE;
@@ -277,8 +340,19 @@ export class GameSimulation {
   }
 
   /**
-   * Convert Crawler-local coordinates to World coordinates.
+   * Convert Crawler-local (lx, lz) into a deck plot index if inside the grid.
    */
+  getTileAtLocal(lx: number, lz: number): { col: number; row: number } | null {
+    const deckW = this.crawler.cols * TILE_SIZE;
+    const deckL = this.crawler.rows * TILE_SIZE;
+    const col = Math.floor((lx + deckW / 2) / TILE_SIZE);
+    const row = Math.floor((lz + deckL / 2) / TILE_SIZE);
+    if (col < 0 || col >= this.crawler.cols || row < 0 || row >= this.crawler.rows) {
+      return null;
+    }
+    return { col, row };
+  }
+
   localToWorld(lx: number, ly: number, lz: number): { x: number; y: number; z: number } {
     const cosY = Math.cos(this.crawler.yaw);
     const sinY = Math.sin(this.crawler.yaw);
@@ -288,9 +362,6 @@ export class GameSimulation {
     return { x: wx, y: wy, z: wz };
   }
 
-  /**
-   * Convert World coordinates into Crawler-local frame (XZ yaw-unrotated).
-   */
   worldToLocal(wx: number, wy: number, wz: number): { lx: number; ly: number; lz: number } {
     const dx = wx - this.crawler.x;
     const dz = wz - this.crawler.z;
@@ -311,16 +382,9 @@ export class GameSimulation {
       return { ok: false, message: 'Outside current chassis grid.' };
     }
     if (this.getModuleAt(col, row)) {
-      return { ok: false, message: 'Deck tile is already occupied.' };
+      return { ok: false, message: 'Deck plot is already occupied.' };
     }
-    const def = MODULE_DEFS[type];
-    if (this.crawler.scrap < def.scrapCost) {
-      return { ok: false, message: `Need ${def.scrapCost} Scrap (have ${Math.floor(this.crawler.scrap)}).` };
-    }
-    if (this.crawler.credits < def.creditCost) {
-      return { ok: false, message: `Need ${def.creditCost} Credits (have ${Math.floor(this.crawler.credits)}).` };
-    }
-    return { ok: true, message: 'Ready to construct.' };
+    return this.canAfford(MODULE_DEFS[type].cost);
   }
 
   placeModule(type: ModuleType, col: number, row: number, rotation = 0): SimActionResult {
@@ -328,8 +392,7 @@ export class GameSimulation {
     if (!check.ok) return check;
 
     const def = MODULE_DEFS[type];
-    this.crawler.scrap -= def.scrapCost;
-    this.crawler.credits -= def.creditCost;
+    this.spendCost(def.cost);
 
     const placed: PlacedModule = {
       id: `mod_${this.nextModuleSeq++}`,
@@ -345,35 +408,167 @@ export class GameSimulation {
     this.stats.modulesBuilt += 1;
     this.recomputeCrawlerCapacities(false);
     this.advanceQuest('first_crawl', 1);
-    this.pushNotification(`Constructed ${def.name} on Deck [${col + 1},${row + 1}]`, 'good');
+    this.pushNotification(`Constructed ${def.name} on Plot [${col + 1},${row + 1}]`, 'good');
     return { ok: true, message: `Built ${def.name}.` };
   }
 
   dismantleModule(col: number, row: number): SimActionResult {
     const idx = this.crawler.modules.findIndex((m) => m.col === col && m.row === row);
-    if (idx === -1) return { ok: false, message: 'No module on that tile.' };
+    if (idx === -1) return { ok: false, message: 'No building on that plot.' };
     const mod = this.crawler.modules[idx];
     const def = MODULE_DEFS[mod.type];
     this.crawler.modules.splice(idx, 1);
-    const refund = Math.round(def.scrapCost * 0.65);
-    this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + refund);
+
+    const refundScrap = Math.round((def.cost.scrap ?? 0) * 0.65);
+    const refundTimber = Math.round((def.cost.timber ?? 0) * 0.65);
+    const refundAlloy = Math.round((def.cost.alloy ?? 0) * 0.65);
+    const refundCloth = Math.round((def.cost.cloth ?? 0) * 0.65);
+
+    this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + refundScrap);
+    this.crawler.timber += refundTimber;
+    this.crawler.alloy += refundAlloy;
+    this.crawler.cloth += refundCloth;
+
     this.recomputeCrawlerCapacities(true);
-    this.pushNotification(`Dismantled ${def.name} (+${refund} Scrap recovered)`, 'info');
-    return { ok: true, message: `Recovered ${refund} Scrap.` };
+    this.pushNotification(`Dismantled ${def.name} (65% materials recovered)`, 'info');
+    return { ok: true, message: `Recovered materials from ${def.name}.` };
+  }
+
+  damageModule(moduleId: string, amount: number): { destroyed: boolean; wasWall: boolean } {
+    const idx = this.crawler.modules.findIndex((m) => m.id === moduleId);
+    if (idx === -1 || amount <= 0) return { destroyed: false, wasWall: false };
+    const mod = this.crawler.modules[idx];
+    const wasWall = mod.type === 'wall';
+    if (wasWall) {
+      this.stats.shotsBlockedByWalls += 1;
+    }
+    mod.hp = Math.max(0, mod.hp - amount);
+    if (mod.hp <= 0) {
+      const def = MODULE_DEFS[mod.type];
+      this.crawler.modules.splice(idx, 1);
+      this.recomputeCrawlerCapacities(true);
+      this.pushNotification(`${def.name} on Plot [${mod.col + 1},${mod.row + 1}] was DESTROYED!`, 'danger', 6.0);
+      return { destroyed: true, wasWall };
+    }
+    return { destroyed: false, wasWall };
+  }
+
+  repairAllModules(): SimActionResult {
+    let missingHp = 0;
+    for (const mod of this.crawler.modules) {
+      missingHp += Math.max(0, mod.maxHp - mod.hp);
+    }
+    if (missingHp <= 0.5) {
+      return { ok: false, message: 'All deck buildings and walls are at 100% integrity.' };
+    }
+    const scrapCost = Math.max(5, Math.ceil(missingHp / 18));
+    if (this.crawler.scrap < scrapCost) {
+      return { ok: false, message: `Need ${scrapCost} Scrap to repair all damaged structures.` };
+    }
+    this.crawler.scrap -= scrapCost;
+    for (const mod of this.crawler.modules) {
+      mod.hp = mod.maxHp;
+    }
+    this.pushNotification(`Repaired all deck walls & buildings (-${scrapCost} Scrap)`, 'good');
+    return { ok: true, message: 'All structures repaired.' };
+  }
+
+  // --- Armory Weapon Crafting ---
+  craftWeapon(id: WeaponId): SimActionResult {
+    if (this.player.unlockedWeapons.includes(id)) {
+      return this.equipWeapon(id);
+    }
+    const spec = WEAPON_SPECS[id];
+    const check = this.canAfford(spec.cost);
+    if (!check.ok) return check;
+
+    this.spendCost(spec.cost);
+    this.player.unlockedWeapons.push(id);
+    this.stats.itemsCrafted += 1;
+    this.advanceQuest('forge_gear', 1);
+    this.equipWeapon(id);
+    this.player.ammo += spec.magSize * 2;
+    this.pushNotification(`ARMORY: Crafted & equipped ${spec.name}!`, 'good', 5.5);
+    return { ok: true, message: `Crafted ${spec.name}!` };
+  }
+
+  equipWeapon(id: WeaponId): SimActionResult {
+    if (!this.player.unlockedWeapons.includes(id)) {
+      return { ok: false, message: 'Craft this weapon at an Armory first.' };
+    }
+    const spec = WEAPON_SPECS[id];
+    this.player.equippedWeapon = id;
+    this.player.magSize = spec.magSize;
+    this.player.magAmmo = Math.min(spec.magSize, Math.max(this.player.magAmmo, spec.magSize));
+    return { ok: true, message: `Equipped ${spec.name}.` };
+  }
+
+  craftAmmoBatch(): SimActionResult {
+    const cost: MaterialCost = { scrap: 10, alloy: 4 };
+    const check = this.canAfford(cost);
+    if (!check.ok) return check;
+    this.spendCost(cost);
+    this.player.ammo += 24;
+    this.stats.itemsCrafted += 1;
+    this.pushNotification('ARMORY: Pressed +24 Weapon Rounds', 'good', 3.5);
+    return { ok: true, message: 'Crafted +24 rounds.' };
+  }
+
+  // --- Smithy Armor & Hull Forging ---
+  craftArmor(id: ArmorId): SimActionResult {
+    if (this.player.unlockedArmors.includes(id)) {
+      return this.equipArmor(id);
+    }
+    const spec = ARMOR_SPECS[id];
+    const check = this.canAfford(spec.cost);
+    if (!check.ok) return check;
+
+    this.spendCost(spec.cost);
+    this.player.unlockedArmors.push(id);
+    this.stats.itemsCrafted += 1;
+    this.advanceQuest('forge_gear', 1);
+    this.equipArmor(id);
+    this.pushNotification(`SMITHY: Forged & equipped ${spec.name}!`, 'good', 5.5);
+    return { ok: true, message: `Forged ${spec.name}!` };
+  }
+
+  equipArmor(id: ArmorId): SimActionResult {
+    if (!this.player.unlockedArmors.includes(id)) {
+      return { ok: false, message: 'Forge this armor at a Smithy first.' };
+    }
+    const prevMax = this.player.maxHealth;
+    const spec = ARMOR_SPECS[id];
+    this.player.equippedArmor = id;
+    this.player.maxHealth = 100 + spec.maxHealthBonus;
+    const delta = this.player.maxHealth - prevMax;
+    if (delta > 0) {
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + delta);
+    } else {
+      this.player.health = Math.min(this.player.maxHealth, this.player.health);
+    }
+    return { ok: true, message: `Equipped ${spec.name}.` };
+  }
+
+  forgeHullPlating(): SimActionResult {
+    if (this.crawler.hull >= this.crawler.maxHull - 0.5) {
+      return { ok: false, message: 'Crawler hull is already at 100%.' };
+    }
+    const cost: MaterialCost = { scrap: 14, alloy: 5 };
+    const check = this.canAfford(cost);
+    if (!check.ok) return check;
+    this.spendCost(cost);
+    this.crawler.hull = Math.min(this.crawler.maxHull, this.crawler.hull + 95);
+    this.stats.itemsCrafted += 1;
+    this.pushNotification('SMITHY: Forged & welded Reinforced Hull Plating (+95 Hull)', 'good', 4.0);
+    return { ok: true, message: '+95 Hull forged.' };
   }
 
   canUpgradeChassis(): SimActionResult {
     const next = this.getNextChassisSpec();
     if (!next) return { ok: false, message: 'Crawler is already at maximum Colossus tier!' };
-    if (this.crawler.scrap < next.scrapCost) {
-      return { ok: false, message: `Need ${next.scrapCost} Scrap.` };
-    }
-    if (this.crawler.credits < next.creditCost) {
-      return { ok: false, message: `Need ${next.creditCost} Credits.` };
-    }
-    if (this.crawler.relics < next.relicCost) {
-      return { ok: false, message: `Need ${next.relicCost} Old-World Relic(s).` };
-    }
+    if (this.crawler.scrap < next.scrapCost) return { ok: false, message: `Need ${next.scrapCost} Scrap.` };
+    if (this.crawler.credits < next.creditCost) return { ok: false, message: `Need ${next.creditCost} Credits.` };
+    if (this.crawler.relics < next.relicCost) return { ok: false, message: `Need ${next.relicCost} Old-World Relic(s).` };
     return { ok: true, message: `Ready to upgrade to ${next.name}.` };
   }
 
@@ -433,7 +628,7 @@ export class GameSimulation {
       return { ok: false, message: 'Health is already full.' };
     }
     if (this.player.medkits <= 0) {
-      return { ok: false, message: 'No field medkits! Use a Medical Center or buy one at an Outpost.' };
+      return { ok: false, message: 'No field medkits! Rest in a Crew House, use a Medbay, or buy at an Outpost.' };
     }
     this.player.medkits -= 1;
     this.player.health = Math.min(this.player.maxHealth, this.player.health + 45);
@@ -442,12 +637,27 @@ export class GameSimulation {
   }
 
   interactWithModule(mod: PlacedModule): SimActionResult {
+    if (mod.type === 'house') {
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + 50);
+      this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 35);
+      this.player.stamina = 100;
+      this.player.restedBonusTimer = 180; // 3 full minutes of Well-Rested recovery buff!
+      this.pushNotification('Crew House: Rested! +50 HP, +35% Water & 3-min Well-Rested Recovery Bonus!', 'good', 5.5);
+      return { ok: true, message: 'Well-Rested recovery bonus active!' };
+    }
     if (mod.type === 'medbay') {
-      if (this.player.health >= this.player.maxHealth && this.player.hydration >= 90) {
-        return { ok: false, message: 'Vitals are already nominal.' };
-      }
+      const healed = this.player.health < this.player.maxHealth || this.player.hydration < 90;
       this.player.health = this.player.maxHealth;
-      this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 20);
+      this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 25);
+      // Also crafts a Field Medkit if you have Cloth + Scrap and fewer than 4 medkits
+      if (this.player.medkits < 4 && this.crawler.cloth >= 8 && this.crawler.scrap >= 6) {
+        this.crawler.cloth -= 8;
+        this.crawler.scrap -= 6;
+        this.player.medkits += 1;
+        this.pushNotification('Medical Center: Full Heal + packed 1 Field Medkit!', 'good', 4.5);
+        return { ok: true, message: 'Restored full health & packed Medkit.' };
+      }
+      if (!healed) return { ok: false, message: 'Vitals nominal (need 8 Cloth + 6 Scrap to pack extra Medkit).' };
       this.pushNotification('Medical Center: Wounds treated & vitals stabilized!', 'good');
       return { ok: true, message: 'Restored full health.' };
     }
@@ -458,33 +668,30 @@ export class GameSimulation {
       return { ok: true, message: 'Hydration restored to 100%.' };
     }
     if (mod.type === 'refinery') {
-      if (this.crawler.scrap < 15) {
-        return { ok: false, message: 'Need 15 Scrap to refine into Diesel.' };
-      }
-      if (this.crawler.fuel >= this.crawler.maxFuel - 1) {
-        return { ok: false, message: 'Fuel tanks are already full.' };
-      }
+      if (this.crawler.scrap < 15) return { ok: false, message: 'Need 15 Scrap to refine into Diesel.' };
+      if (this.crawler.fuel >= this.crawler.maxFuel - 1) return { ok: false, message: 'Fuel tanks are already full.' };
       this.crawler.scrap -= 15;
       this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + 25);
       this.pushNotification('Fuel Refinery: Converted 15 Scrap → +25L Diesel!', 'good');
       return { ok: true, message: '+25L Fuel refined.' };
     }
-    if (mod.type === 'workshop') {
-      return this.repairHullWithScrap(10, 45);
-    }
-    return { ok: false, message: 'Module operational.' };
+    return { ok: false, message: 'Building operational.' };
   }
 
-  repairHullWithScrap(scrapCost = 12, healAmount = 35): SimActionResult {
+  repairHullWithScrap(scrapCost = 12, healAmount = 40): SimActionResult {
+    // Also repairs slightly damaged modules on deck if hull is already full
     if (this.crawler.hull >= this.crawler.maxHull - 0.5) {
-      return { ok: false, message: 'Crawler hull integrity is at 100%.' };
+      return this.repairAllModules();
     }
     if (this.crawler.scrap < scrapCost) {
       return { ok: false, message: `Need ${scrapCost} Scrap to weld hull plates.` };
     }
     this.crawler.scrap -= scrapCost;
     this.crawler.hull = Math.min(this.crawler.maxHull, this.crawler.hull + healAmount);
-    this.pushNotification(`Welded Hull Plates (+${healAmount} Hull Integrity)`, 'good', 3.0);
+    for (const mod of this.crawler.modules) {
+      mod.hp = Math.min(mod.maxHp, mod.hp + 35);
+    }
+    this.pushNotification(`Welded Hull & Deck Walls (+${healAmount} Hull)`, 'good', 3.0);
     return { ok: true, message: `Repaired +${healAmount} Hull.` };
   }
 
@@ -494,16 +701,28 @@ export class GameSimulation {
       return { ok: false, message: 'Nothing left to salvage here.' };
     }
     node.harvested = true;
-    node.respawnTimer = 420; // Replenishes after 7 minutes
+    node.respawnTimer = 420;
 
     const cargoCount = this.crawler.modules.filter((m) => m.type === 'cargo').length;
-    const scrapBonusMult = 1 + cargoCount * 0.25;
+    const bonusMult = 1 + cargoCount * 0.25;
 
     let label = '';
     if (node.kind === 'scrap') {
-      const gained = Math.round(node.amount * scrapBonusMult);
+      const gained = Math.round(node.amount * bonusMult);
       this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + gained);
       label = `+${gained} Scrap`;
+    } else if (node.kind === 'timber') {
+      const gained = Math.round(node.amount * bonusMult);
+      this.crawler.timber += gained;
+      label = `+${gained} Desert Timber`;
+    } else if (node.kind === 'alloy') {
+      const gained = Math.round(node.amount * bonusMult);
+      this.crawler.alloy += gained;
+      label = `+${gained} Hardened Alloy`;
+    } else if (node.kind === 'cloth') {
+      const gained = Math.round(node.amount * bonusMult);
+      this.crawler.cloth += gained;
+      label = `+${gained} Woven Cloth`;
     } else if (node.kind === 'fuel') {
       this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + node.amount);
       label = `+${node.amount}L Diesel Fuel`;
@@ -519,16 +738,14 @@ export class GameSimulation {
 
     this.stats.nodesHarvested += 1;
     this.advanceQuest('scavenge_wrecks', 1);
-    this.pushNotification(`Salvaged ${label}`, 'good', 3.5);
-    return { ok: true, message: `Salvaged ${label}` };
+    this.pushNotification(`Scavenged ${label}`, 'good', 3.5);
+    return { ok: true, message: `Scavenged ${label}` };
   }
 
   buyTradeItem(itemId: string): SimActionResult {
     const item = TRADE_ITEMS.find((t) => t.id === itemId);
     if (!item) return { ok: false, message: 'Unknown item.' };
-    if (this.crawler.credits < item.buyPrice) {
-      return { ok: false, message: `Need ${item.buyPrice} Credits.` };
-    }
+    if (this.crawler.credits < item.buyPrice) return { ok: false, message: `Need ${item.buyPrice} Credits.` };
 
     if (item.resource === 'water') {
       this.crawler.waterReserve = Math.min(this.crawler.maxWaterReserve, this.crawler.waterReserve + item.batchAmount);
@@ -536,6 +753,12 @@ export class GameSimulation {
       this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + item.batchAmount);
     } else if (item.resource === 'scrap') {
       this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + item.batchAmount);
+    } else if (item.resource === 'timber') {
+      this.crawler.timber += item.batchAmount;
+    } else if (item.resource === 'alloy') {
+      this.crawler.alloy += item.batchAmount;
+    } else if (item.resource === 'cloth') {
+      this.crawler.cloth += item.batchAmount;
     } else if (item.resource === 'ammo') {
       this.player.ammo += item.batchAmount;
     } else if (item.resource === 'medkit') {
@@ -564,6 +787,15 @@ export class GameSimulation {
     } else if (item.resource === 'scrap') {
       if (this.crawler.scrap < item.batchAmount) return { ok: false, message: 'Not enough Scrap to sell.' };
       this.crawler.scrap -= item.batchAmount;
+    } else if (item.resource === 'timber') {
+      if (this.crawler.timber < item.batchAmount) return { ok: false, message: 'Not enough Timber to sell.' };
+      this.crawler.timber -= item.batchAmount;
+    } else if (item.resource === 'alloy') {
+      if (this.crawler.alloy < item.batchAmount) return { ok: false, message: 'Not enough Alloy to sell.' };
+      this.crawler.alloy -= item.batchAmount;
+    } else if (item.resource === 'cloth') {
+      if (this.crawler.cloth < item.batchAmount) return { ok: false, message: 'Not enough Cloth to sell.' };
+      this.crawler.cloth -= item.batchAmount;
     } else if (item.resource === 'relic') {
       if (this.crawler.relics < item.batchAmount) return { ok: false, message: 'No Old-World Relics to sell.' };
       this.crawler.relics -= item.batchAmount;
@@ -609,20 +841,22 @@ export class GameSimulation {
   registerEnemyDefeated(kind: 'raider' | 'skiff' | 'stalker' | 'wurm'): void {
     this.stats.enemiesDefeated += 1;
     const rewards = {
-      raider: { credits: 22, scrap: 14, ammo: 6, relic: 0 },
-      skiff: { credits: 45, scrap: 36, ammo: 10, relic: 0 },
-      stalker: { credits: 28, scrap: 18, ammo: 0, relic: 0 },
-      wurm: { credits: 110, scrap: 65, ammo: 0, relic: 1 },
+      raider: { credits: 22, scrap: 14, alloy: 3, cloth: 6, ammo: 6, relic: 0 },
+      skiff: { credits: 45, scrap: 32, alloy: 10, cloth: 4, ammo: 10, relic: 0 },
+      stalker: { credits: 28, scrap: 16, alloy: 4, cloth: 8, ammo: 0, relic: 0 },
+      wurm: { credits: 110, scrap: 60, alloy: 24, cloth: 12, ammo: 0, relic: 1 },
     }[kind];
     this.crawler.credits += rewards.credits;
     this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + rewards.scrap);
+    this.crawler.alloy += rewards.alloy;
+    this.crawler.cloth += rewards.cloth;
     this.player.ammo += rewards.ammo;
     this.crawler.relics += rewards.relic;
     this.advanceQuest('hunt_threats', 1);
     this.pushNotification(
-      `Target Eliminated! +${rewards.credits} Cr, +${rewards.scrap} Scrap${rewards.relic ? ', +1 Relic' : ''}`,
+      `Target Defeated! +${rewards.credits} Cr, +${rewards.scrap} Scrap, +${rewards.alloy} Alloy${rewards.relic ? ', +1 Relic' : ''}`,
       'good',
-      3.5,
+      3.8,
     );
   }
 
@@ -633,13 +867,11 @@ export class GameSimulation {
 
   damagePlayer(amount: number): void {
     if (amount <= 0) return;
-    this.player.health = Math.max(0, this.player.health - amount);
+    const armor = ARMOR_SPECS[this.player.equippedArmor];
+    const mitigated = amount * (1 - armor.damageReduction);
+    this.player.health = Math.max(0, this.player.health - mitigated);
   }
 
-  /**
-   * Main fixed-step simulation update. Returns crawler frame delta so the
-   * player controller can seamlessly ride atop the moving platform.
-   */
   step(
     dt: number,
     playerWorldX: number,
@@ -648,14 +880,12 @@ export class GameSimulation {
   ): { crawlerDx: number; crawlerDy: number; crawlerDz: number; crawlerDyaw: number; gameOverReason: string | null } {
     const safeDt = Math.min(0.1, Math.max(0, dt));
 
-    // Advance day/night cycle (~12 minutes per full desert day)
     this.timeOfDay += safeDt / 720;
     if (this.timeOfDay >= 1) {
       this.timeOfDay -= 1;
       this.stats.daysElapsed += 1;
     }
 
-    // Update notifications
     for (let i = this.notifications.length - 1; i >= 0; i--) {
       this.notifications[i].ttl -= safeDt;
       if (this.notifications[i].ttl <= 0) {
@@ -663,10 +893,8 @@ export class GameSimulation {
       }
     }
 
-    // 1. Update Sandstorm Weather Cycle
     this.updateWeather(safeDt);
 
-    // 2. Update Crawler Movement & Fuel Burn
     const prevX = this.crawler.x;
     const prevY = this.crawler.y;
     const prevZ = this.crawler.z;
@@ -676,7 +904,6 @@ export class GameSimulation {
     const chassis = this.getChassisSpec();
     let targetSpeed = throttleSpec.speed * chassis.speedBonus;
 
-    // Sandstorm headwind drags crawler slightly
     if (this.weather.phase === 'storm') {
       targetSpeed *= 0.82;
     }
@@ -696,17 +923,15 @@ export class GameSimulation {
       }
     }
 
-    // Heavy inertia ramp for massive tracked vehicle
     const accelRate = 1.4;
     this.crawler.speed += (targetSpeed - this.crawler.speed) * Math.min(1, safeDt * accelRate);
     if (Math.abs(this.crawler.speed) < 0.01 && targetSpeed === 0) {
       this.crawler.speed = 0;
     }
 
-    // Heavy track turning (can pivot slowly in place if fueled!)
     const canTurn = this.crawler.fuel > 0.05;
     if (canTurn && Math.abs(this.crawler.turnInput) > 0.01) {
-      const turnRate = 0.24; // ~14 deg/sec — massive and deliberate
+      const turnRate = 0.24;
       this.crawler.yaw += this.crawler.turnInput * turnRate * safeDt;
       if (this.crawler.throttle === 0) {
         this.crawler.fuel = Math.max(0, this.crawler.fuel - 0.14 * safeDt);
@@ -718,7 +943,6 @@ export class GameSimulation {
     const nextX = this.crawler.x + forwardX * this.crawler.speed * safeDt;
     const nextZ = this.crawler.z + forwardZ * this.crawler.speed * safeDt;
 
-    // Keep inside desert basin rim
     const distFromOrigin = Math.hypot(nextX, nextZ);
     const maxCrawlerRadius = WORLD_RADIUS - 75;
     if (distFromOrigin < maxCrawlerRadius) {
@@ -739,7 +963,6 @@ export class GameSimulation {
     this.stats.distanceCrawled += distMoved;
     this.crawler.treadOffset += this.crawler.speed * safeDt;
 
-    // Align crawler elevation & slope with desert dunes
     const slope = getCrawlerSlopeAngles(
       this.crawler.x,
       this.crawler.z,
@@ -751,10 +974,11 @@ export class GameSimulation {
     this.crawler.pitch += (slope.pitch - this.crawler.pitch) * Math.min(1, safeDt * 3.5);
     this.crawler.roll += (slope.roll - this.crawler.roll) * Math.min(1, safeDt * 3.5);
 
-    // 3. Passive Module Production (Condensers, Refineries, Workshops)
+    // Passive Module Production & Shelter Detection
     const stormWaterMult = this.weather.phase === 'storm' ? 2.0 : 1.0;
     let shelterModuleCount = 0;
     let wallCount = 0;
+    let houseCount = 0;
 
     for (const mod of this.crawler.modules) {
       const def = MODULE_DEFS[mod.type];
@@ -780,21 +1004,20 @@ export class GameSimulation {
       }
       if (def.providesShelter) shelterModuleCount += 1;
       if (mod.type === 'wall') wallCount += 1;
+      if (mod.type === 'house') houseCount += 1;
       if (mod.cooldown > 0) mod.cooldown = Math.max(0, mod.cooldown - safeDt);
     }
 
-    // 4. Player Survival Simulation (Hydration, Sandstorm Exposure, Stamina)
+    // Player Survival Simulation
     this.player.distanceFromCrawler = Math.hypot(
       playerWorldX - this.crawler.x,
       playerWorldZ - this.crawler.z,
     );
 
-    // Check if near an Outpost (outposts also offer storm shelter!)
     const nearOutpost = this.pois.some(
       (p) => p.kind === 'outpost' && Math.hypot(playerWorldX - p.x, playerWorldZ - p.z) < p.radius + 10,
     );
 
-    // Discover POIs as player or crawler approaches
     for (const poi of this.pois) {
       if (!poi.discovered) {
         const dPlayer = Math.hypot(playerWorldX - poi.x, playerWorldZ - poi.z);
@@ -806,40 +1029,56 @@ export class GameSimulation {
       }
     }
 
-    // Shelter check: inside an outpost, or aboard crawler with a shelter module (Medbay/Wall/Cargo/Workshop)
     this.player.sheltered = nearOutpost || (this.player.onCrawler && shelterModuleCount > 0);
 
-    // Hydration drain: much faster when sprinting across open desert sun, slower aboard base
+    // Crew House Well-Rested Recovery Buff + Passive On-Deck House aura
+    const isRested = this.player.restedBonusTimer > 0;
+    if (isRested) {
+      this.player.restedBonusTimer = Math.max(0, this.player.restedBonusTimer - safeDt);
+      if (this.player.health > 0 && this.player.health < this.player.maxHealth) {
+        this.player.health = Math.min(this.player.maxHealth, this.player.health + 1.6 * safeDt);
+      }
+    } else if (this.player.onCrawler && houseCount > 0 && this.player.health > 0 && this.player.health < this.player.maxHealth) {
+      // Standing aboard a Crawler with a Crew House slowly ticks gentle recovery
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + 0.55 * houseCount * safeDt);
+    }
+
+    // Hydration drain (reduced by Well-Rested bonus!)
     let hydrationDrain = this.player.onCrawler ? 0.24 : 0.42;
     if (isSprinting) hydrationDrain += 0.45;
     if (this.weather.phase === 'storm' && !this.player.sheltered) hydrationDrain += 0.35;
+    if (isRested) hydrationDrain *= 0.65;
     this.player.hydration = Math.max(0, this.player.hydration - hydrationDrain * safeDt);
 
     if (this.player.hydration <= 0.1) {
       this.player.health = Math.max(0, this.player.health - 2.4 * safeDt);
     }
 
-    // Sandstorm hazard: damages exposed players and abrades unarmored crawler hull
+    // Sandstorm hazard (mitigated by Armor storm resist & Bulwark Walls!)
     if (this.weather.phase === 'storm') {
       const stormFactor = this.weather.intensity;
+      const armor = ARMOR_SPECS[this.player.equippedArmor];
       if (!this.player.sheltered) {
         const deckMitigation = this.player.onCrawler ? 0.5 : 1.0;
-        this.player.health = Math.max(0, this.player.health - 2.8 * stormFactor * deckMitigation * safeDt);
+        const armorStormMit = 1 - armor.stormResist;
+        this.player.health = Math.max(
+          0,
+          this.player.health - 2.8 * stormFactor * deckMitigation * armorStormMit * safeDt,
+        );
       }
-      // Walls drastically reduce hull storm abrasion
       const wallMitigation = Math.max(0.15, 1 - wallCount * 0.25);
       this.crawler.hull = Math.max(0, this.crawler.hull - 1.35 * stormFactor * wallMitigation * safeDt);
     }
 
-    // Stamina recovery / drain
     if (isSprinting) {
       this.player.stamina = Math.max(0, this.player.stamina - 22 * safeDt);
     } else {
-      const recoverRate = this.player.hydration > 20 ? 18 : 9;
+      let recoverRate = this.player.hydration > 20 ? 18 : 9;
+      if (isRested) recoverRate *= 1.45;
+      if (this.player.onCrawler && houseCount > 0) recoverRate *= 1.2;
       this.player.stamina = Math.min(100, this.player.stamina + recoverRate * safeDt);
     }
 
-    // Harvest node respawn timers
     for (const node of this.nodes) {
       if (node.harvested && node.respawnTimer > 0) {
         node.respawnTimer -= safeDt;
@@ -849,7 +1088,6 @@ export class GameSimulation {
       }
     }
 
-    // Check game over conditions
     let gameOverReason: string | null = null;
     if (this.player.health <= 0) {
       gameOverReason =
@@ -890,7 +1128,7 @@ export class GameSimulation {
         w.phase = 'storm';
         w.timeInPhase = 0;
         w.phaseDuration = 42;
-        this.pushNotification('SANDSTORM HIT! Shelter aboard a Bulwark/Medbay or Outpost!', 'danger', 6.0);
+        this.pushNotification('SANDSTORM HIT! Shelter in your Crew House, Bulwark, Medbay, or Outpost!', 'danger', 6.0);
       }
     } else if (w.phase === 'storm') {
       w.intensity = Math.min(1.0, w.intensity + dt * 0.35);

@@ -15,22 +15,33 @@ export const THROTTLE_SPECS: Record<ThrottleSetting, ThrottleSpec> = {
   3: { level: 3, label: 'FLANK', speed: 5.0, fuelPerSecond: 1.25 },
 };
 
+export interface MaterialCost {
+  scrap?: number;
+  timber?: number;
+  alloy?: number;
+  cloth?: number;
+  credits?: number;
+  relics?: number;
+}
+
 export type ModuleType =
   | 'cannon'
   | 'wall'
+  | 'house'
+  | 'armory'
+  | 'smithy'
   | 'medbay'
   | 'condenser'
   | 'refinery'
-  | 'cargo'
-  | 'workshop';
+  | 'cargo';
 
 export interface ModuleDefinition {
   type: ModuleType;
   name: string;
   shortName: string;
+  category: 'defense' | 'living' | 'crafting' | 'utility';
   description: string;
-  scrapCost: number;
-  creditCost: number;
+  cost: MaterialCost;
   maxHp: number;
   hullBonus: number;
   fuelCapBonus: number;
@@ -40,6 +51,7 @@ export interface ModuleDefinition {
   fuelPerMin: number;
   hullRepairPerMin: number;
   providesShelter: boolean;
+  blocksProjectiles: boolean;
   interactPrompt?: string;
   accentHex: string;
 }
@@ -49,12 +61,12 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     type: 'cannon',
     name: 'Deck Cannon',
     shortName: 'CANNON',
+    category: 'defense',
     description:
-      'Heavy desert turret on an armored barbette. Mount [E] for manual artillery or leave unmanned for slower automatic defense.',
-    scrapCost: 55,
-    creditCost: 0,
-    maxHp: 180,
-    hullBonus: 30,
+      'Heavy twin-barrel desert artillery turret. Mount [E] for manual high-explosive shells or leave unmanned for automatic perimeter fire.',
+    cost: { scrap: 45, alloy: 12 },
+    maxHp: 210,
+    hullBonus: 35,
     fuelCapBonus: 0,
     waterCapBonus: 0,
     scrapCapBonus: 0,
@@ -62,6 +74,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     fuelPerMin: 0,
     hullRepairPerMin: 0,
     providesShelter: false,
+    blocksProjectiles: true,
     interactPrompt: '[E] Mount Deck Cannon',
     accentHex: '#e67e22',
   },
@@ -69,12 +82,12 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     type: 'wall',
     name: 'Bulwark Wall',
     shortName: 'BULWARK',
+    category: 'defense',
     description:
-      'Reinforced desert-steel parapet and firing walkway. Greatly boosts hull armor and shields you from gunfire and sandstorms.',
-    scrapCost: 35,
-    creditCost: 0,
-    maxHp: 320,
-    hullBonus: 140,
+      'Tall steel-and-timber defensive rampart. Physically intercepts enemy gunfire to protect you and buildings behind it, plus boosts Hull Armor and storm cover.',
+    cost: { scrap: 28, timber: 14 },
+    maxHp: 380,
+    hullBonus: 150,
     fuelCapBonus: 0,
     waterCapBonus: 0,
     scrapCapBonus: 0,
@@ -82,17 +95,81 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     fuelPerMin: 0,
     hullRepairPerMin: 0,
     providesShelter: true,
+    blocksProjectiles: true,
     accentHex: '#95a5a6',
+  },
+  house: {
+    type: 'house',
+    name: 'Crew House',
+    shortName: 'HOUSE',
+    category: 'living',
+    description:
+      'Shaded desert quarters with bunk, lantern, and canopy. Rest [E] to recover Health, Hydration & Stamina and gain a 3-minute Well-Rested recovery bonus.',
+    cost: { timber: 24, cloth: 14, scrap: 20 },
+    maxHp: 190,
+    hullBonus: 25,
+    fuelCapBonus: 0,
+    waterCapBonus: 25,
+    scrapCapBonus: 40,
+    waterPerMin: 0,
+    fuelPerMin: 0,
+    hullRepairPerMin: 0,
+    providesShelter: true,
+    blocksProjectiles: true,
+    interactPrompt: '[E] Rest in Crew House (Recovery Bonus)',
+    accentHex: '#e8b96a',
+  },
+  armory: {
+    type: 'armory',
+    name: 'Armory',
+    shortName: 'ARMORY',
+    category: 'crafting',
+    description:
+      'Weaponsmithing bench and ordnance racks. Open [E] to craft upgraded desert weapons (Scattergun, Rail Lance, Plasma Repeater) and ammo from scavenged loot.',
+    cost: { scrap: 40, alloy: 16, timber: 10 },
+    maxHp: 220,
+    hullBonus: 40,
+    fuelCapBonus: 0,
+    waterCapBonus: 0,
+    scrapCapBonus: 50,
+    waterPerMin: 0,
+    fuelPerMin: 0,
+    hullRepairPerMin: 0,
+    providesShelter: true,
+    blocksProjectiles: true,
+    interactPrompt: '[E] Open Armory — Craft Weapons & Ammo',
+    accentHex: '#ff7043',
+  },
+  smithy: {
+    type: 'smithy',
+    name: 'Smithy Forge',
+    shortName: 'SMITHY',
+    category: 'crafting',
+    description:
+      'Blazing desert anvil and forge. Open [E] to forge personal Armor tiers (damage & storm protection), reinforce Crawler Hull plating, and repair deck buildings.',
+    cost: { scrap: 38, alloy: 18, timber: 12 },
+    maxHp: 240,
+    hullBonus: 55,
+    fuelCapBonus: 0,
+    waterCapBonus: 0,
+    scrapCapBonus: 40,
+    waterPerMin: 0,
+    fuelPerMin: 0,
+    hullRepairPerMin: 18,
+    providesShelter: true,
+    blocksProjectiles: true,
+    interactPrompt: '[E] Open Smithy — Forge Armor & Repairs',
+    accentHex: '#ff9800',
   },
   medbay: {
     type: 'medbay',
     name: 'Medical Center',
     shortName: 'MEDBAY',
+    category: 'living',
     description:
-      'Enclosed desert field clinic with shelter canopy. Interact [E] to patch wounds and restore full health, and shelter safely from storms.',
-    scrapCost: 65,
-    creditCost: 20,
-    maxHp: 160,
+      'Enclosed desert trauma clinic. Interact [E] to restore full health immediately, craft emergency Field Medkits, and shelter safely from storms.',
+    cost: { scrap: 40, cloth: 18, timber: 10 },
+    maxHp: 175,
     hullBonus: 20,
     fuelCapBonus: 0,
     waterCapBonus: 15,
@@ -101,38 +178,40 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     fuelPerMin: 0,
     hullRepairPerMin: 0,
     providesShelter: true,
-    interactPrompt: '[E] Use Medical Bay (Heal)',
+    blocksProjectiles: true,
+    interactPrompt: '[E] Use Medical Center (Full Heal + Medkit)',
     accentHex: '#e74c3c',
   },
   condenser: {
     type: 'condenser',
     name: 'Moisture Condenser',
     shortName: 'CONDENSER',
+    category: 'utility',
     description:
-      'Tall vapor-catching sails and cistern tanks. Passively harvests water from desert air (2x during sandstorms) and refills your canteen.',
-    scrapCost: 50,
-    creditCost: 0,
-    maxHp: 140,
+      'Tall vapor-catching sails and cistern tanks. Passively harvests Water from desert air (2x during sandstorms) and refills your canteen [E].',
+    cost: { scrap: 35, cloth: 12, timber: 8 },
+    maxHp: 150,
     hullBonus: 15,
     fuelCapBonus: 0,
-    waterCapBonus: 60,
+    waterCapBonus: 65,
     scrapCapBonus: 0,
     waterPerMin: 14,
     fuelPerMin: 0,
     hullRepairPerMin: 0,
     providesShelter: false,
-    interactPrompt: '[E] Drink & Refill Water',
+    blocksProjectiles: true,
+    interactPrompt: '[E] Drink & Refill Water Cistern',
     accentHex: '#3498db',
   },
   refinery: {
     type: 'refinery',
     name: 'Fuel Refinery',
     shortName: 'REFINERY',
+    category: 'utility',
     description:
-      'Smokestack cracker unit and reserve tanks. Expands fuel capacity, slowly trickles synthetic diesel, and converts 15 Scrap into 25 Fuel.',
-    scrapCost: 60,
-    creditCost: 15,
-    maxHp: 170,
+      'Smokestack cracker unit and reserve tanks. Expands Fuel capacity, trickles synthetic diesel, and converts 15 Scrap → 25L Fuel [E].',
+    cost: { scrap: 45, alloy: 10 },
+    maxHp: 180,
     hullBonus: 25,
     fuelCapBonus: 90,
     waterCapBonus: 0,
@@ -141,18 +220,19 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     fuelPerMin: 8,
     hullRepairPerMin: 0,
     providesShelter: false,
-    interactPrompt: '[E] Refine 15 Scrap → 25 Fuel',
+    blocksProjectiles: true,
+    interactPrompt: '[E] Refine 15 Scrap → 25L Diesel',
     accentHex: '#f1c40f',
   },
   cargo: {
     type: 'cargo',
     name: 'Cargo Silo',
     shortName: 'CARGO',
+    category: 'utility',
     description:
-      'Armored salvage bay with gantry crane. Doubles carry margin and grants +25% bonus scrap from every desert wreck you scavenge.',
-    scrapCost: 45,
-    creditCost: 0,
-    maxHp: 210,
+      'Armored salvage bay with gantry crane. Expands storage caps and yields +25% bonus scavenged materials from every desert cache.',
+    cost: { scrap: 35, timber: 14 },
+    maxHp: 220,
     hullBonus: 45,
     fuelCapBonus: 20,
     waterCapBonus: 20,
@@ -161,39 +241,168 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     fuelPerMin: 0,
     hullRepairPerMin: 0,
     providesShelter: true,
+    blocksProjectiles: true,
     accentHex: '#d35400',
-  },
-  workshop: {
-    type: 'workshop',
-    name: 'Repair Workshop',
-    shortName: 'WORKSHOP',
-    description:
-      'Welding gantry and hull-plating rig. Steadily auto-repairs crawler hull armor and lets you weld instant hull patches [E].',
-    scrapCost: 75,
-    creditCost: 30,
-    maxHp: 200,
-    hullBonus: 60,
-    fuelCapBonus: 0,
-    waterCapBonus: 0,
-    scrapCapBonus: 60,
-    waterPerMin: 0,
-    fuelPerMin: 0,
-    hullRepairPerMin: 24,
-    providesShelter: true,
-    interactPrompt: '[E] Weld Hull Patch (10 Scrap → +45 Hull)',
-    accentHex: '#1abc9c',
   },
 };
 
 export const MODULE_ORDER: ModuleType[] = [
   'cannon',
   'wall',
+  'house',
+  'armory',
+  'smithy',
   'medbay',
   'condenser',
   'refinery',
   'cargo',
-  'workshop',
 ];
+
+export type WeaponId = 'carbine' | 'scattergun' | 'rail_lance' | 'plasma_repeater';
+
+export interface WeaponSpec {
+  id: WeaponId;
+  name: string;
+  description: string;
+  damage: number;
+  pellets: number;
+  spread: number;
+  fireRate: number; // seconds between shots
+  magSize: number;
+  projectileSpeed: number;
+  projectileColor: number;
+  projectileRadius: number;
+  splashRadius: number;
+  cost: MaterialCost;
+  accentHex: string;
+}
+
+export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
+  carbine: {
+    id: 'carbine',
+    name: 'Scrap Carbine',
+    description: 'Reliable starter wasteland rifle. Balanced range, steady fire rate, and low recoil.',
+    damage: 24,
+    pellets: 1,
+    spread: 0.008,
+    fireRate: 0.22,
+    magSize: 12,
+    projectileSpeed: 145,
+    projectileColor: 0xffe066,
+    projectileRadius: 0.14,
+    splashRadius: 0,
+    cost: {},
+    accentHex: '#d4a359',
+  },
+  scattergun: {
+    id: 'scattergun',
+    name: 'Dune Scattergun',
+    description: 'Sawed-off desert flechette shotgun firing 6 pellets per blast. Devastating against Dune Stalkers & Raiders.',
+    damage: 14,
+    pellets: 6,
+    spread: 0.068,
+    fireRate: 0.62,
+    magSize: 6,
+    projectileSpeed: 120,
+    projectileColor: 0xffa838,
+    projectileRadius: 0.13,
+    splashRadius: 0,
+    cost: { scrap: 35, alloy: 14, timber: 10 },
+    accentHex: '#e67e22',
+  },
+  rail_lance: {
+    id: 'rail_lance',
+    name: 'Rail Lance Rifle',
+    description: 'Electromagnetic desert sniper lance firing hyper-velocity alloy slugs that punch through Raider Skiffs & Wurms.',
+    damage: 78,
+    pellets: 1,
+    spread: 0.001,
+    fireRate: 0.82,
+    magSize: 5,
+    projectileSpeed: 240,
+    projectileColor: 0x4df0ff,
+    projectileRadius: 0.18,
+    splashRadius: 2.2,
+    cost: { scrap: 55, alloy: 28, relics: 1 },
+    accentHex: '#46b6ff',
+  },
+  plasma_repeater: {
+    id: 'plasma_repeater',
+    name: 'Sun-Core Repeater',
+    description: 'Rapid-fire solar-coil carbine spitting superheated plasma bolts with light splash damage.',
+    damage: 34,
+    pellets: 1,
+    spread: 0.016,
+    fireRate: 0.14,
+    magSize: 20,
+    projectileSpeed: 165,
+    projectileColor: 0xff5a26,
+    projectileRadius: 0.19,
+    splashRadius: 1.8,
+    cost: { scrap: 70, alloy: 36, relics: 2 },
+    accentHex: '#ff5a26',
+  },
+};
+
+export const WEAPON_ORDER: WeaponId[] = ['carbine', 'scattergun', 'rail_lance', 'plasma_repeater'];
+
+export type ArmorId = 'rags' | 'scrap_vest' | 'sand_cuirass' | 'leviathan_exo';
+
+export interface ArmorSpec {
+  id: ArmorId;
+  name: string;
+  description: string;
+  damageReduction: number; // 0..0.65
+  maxHealthBonus: number;
+  stormResist: number; // 0..0.85
+  cost: MaterialCost;
+  accentHex: string;
+}
+
+export const ARMOR_SPECS: Record<ArmorId, ArmorSpec> = {
+  rags: {
+    id: 'rags',
+    name: 'Drifter Rags',
+    description: 'Sun-faded desert cloak offering basic shade but minimal combat protection.',
+    damageReduction: 0,
+    maxHealthBonus: 0,
+    stormResist: 0,
+    cost: {},
+    accentHex: '#b4a38a',
+  },
+  scrap_vest: {
+    id: 'scrap_vest',
+    name: 'Scrap-Plate Vest',
+    description: 'Riveted steel chest plates stitched over quilted desert cloth. Reduces damage by 22% and adds +25 Max HP.',
+    damageReduction: 0.22,
+    maxHealthBonus: 25,
+    stormResist: 0.2,
+    cost: { scrap: 30, cloth: 14, alloy: 8 },
+    accentHex: '#c89b3c',
+  },
+  sand_cuirass: {
+    id: 'sand_cuirass',
+    name: 'Sand-Steel Cuirass',
+    description: 'Forged alloy desert armor with sealed dust visor. 42% damage reduction, +50 Max HP, and 45% storm protection.',
+    damageReduction: 0.42,
+    maxHealthBonus: 50,
+    stormResist: 0.45,
+    cost: { scrap: 50, alloy: 24, cloth: 18 },
+    accentHex: '#38e2b5',
+  },
+  leviathan_exo: {
+    id: 'leviathan_exo',
+    name: 'Leviathan Exo-Plate',
+    description: 'Masterwork smithy-forged relic armor. 60% damage reduction, +85 Max HP, and 80% sandstorm protection.',
+    damageReduction: 0.6,
+    maxHealthBonus: 85,
+    stormResist: 0.8,
+    cost: { scrap: 75, alloy: 40, cloth: 22, relics: 1 },
+    accentHex: '#ffd75e',
+  },
+};
+
+export const ARMOR_ORDER: ArmorId[] = ['rags', 'scrap_vest', 'sand_cuirass', 'leviathan_exo'];
 
 export interface ChassisTierSpec {
   tier: number;
@@ -329,7 +538,7 @@ export interface POI {
   description: string;
 }
 
-export type HarvestKind = 'scrap' | 'fuel' | 'water' | 'relic';
+export type HarvestKind = 'scrap' | 'timber' | 'alloy' | 'cloth' | 'fuel' | 'water' | 'relic';
 
 export interface HarvestNode {
   id: string;
@@ -345,9 +554,10 @@ export interface HarvestNode {
 export type QuestId =
   | 'first_crawl'
   | 'scavenge_wrecks'
+  | 'forge_gear'
   | 'outpost_trade'
-  | 'expand_chassis'
   | 'hunt_threats'
+  | 'expand_chassis'
   | 'colossus_tier';
 
 export interface Quest {
@@ -372,7 +582,7 @@ export interface TradeItem {
   buyPrice: number; // credits to buy
   sellPrice: number; // credits received on sell (0 if not sellable)
   batchAmount: number;
-  resource: 'water' | 'fuel' | 'scrap' | 'ammo' | 'medkit' | 'relic';
+  resource: 'water' | 'fuel' | 'scrap' | 'timber' | 'alloy' | 'cloth' | 'ammo' | 'medkit' | 'relic';
 }
 
 export const TRADE_ITEMS: TradeItem[] = [
@@ -397,16 +607,43 @@ export const TRADE_ITEMS: TradeItem[] = [
   {
     id: 'scrap_bundle',
     label: 'Salvage Steel (25)',
-    description: 'Structural plating for deck modules and hull repairs.',
-    buyPrice: 30,
-    sellPrice: 18,
+    description: 'Structural plating for deck modules, walls, and hull repairs.',
+    buyPrice: 26,
+    sellPrice: 15,
     batchAmount: 25,
     resource: 'scrap',
   },
   {
+    id: 'timber_bundle',
+    label: 'Desert Timber (20)',
+    description: 'Seasoned planks & framing beams for Houses, Walls, and Armories.',
+    buyPrice: 24,
+    sellPrice: 12,
+    batchAmount: 20,
+    resource: 'timber',
+  },
+  {
+    id: 'alloy_ingots',
+    label: 'Hardened Alloy (12)',
+    description: 'Forged desert alloy for Cannons, Armory weapons, and Smithy armor.',
+    buyPrice: 36,
+    sellPrice: 20,
+    batchAmount: 12,
+    resource: 'alloy',
+  },
+  {
+    id: 'cloth_rolls',
+    label: 'Woven Canvas Cloth (15)',
+    description: 'Tough desert fabric for Crew Houses, Armor padding, and Sails.',
+    buyPrice: 22,
+    sellPrice: 11,
+    batchAmount: 15,
+    resource: 'cloth',
+  },
+  {
     id: 'ammo_crate',
-    label: 'Carbine Rounds (24)',
-    description: 'High-velocity brass cartridges for your Scrap Carbine.',
+    label: 'Weapon Rounds (24)',
+    description: 'High-velocity brass & coil rounds for your personal weapons.',
     buyPrice: 20,
     sellPrice: 0,
     batchAmount: 24,
@@ -424,7 +661,7 @@ export const TRADE_ITEMS: TradeItem[] = [
   {
     id: 'old_relic',
     label: 'Old-World Relic',
-    description: 'Rare pre-collapse core. Needed for Chassis expansions or sold for high credits.',
+    description: 'Rare pre-collapse core. Needed for Chassis expansions & top-tier Armory/Smithy gear.',
     buyPrice: 120,
     sellPrice: 85,
     batchAmount: 1,
@@ -474,6 +711,9 @@ export interface CrawlerState {
   maxWaterReserve: number;
   scrap: number;
   maxScrap: number;
+  timber: number;
+  alloy: number;
+  cloth: number;
   credits: number;
   relics: number;
   modules: PlacedModule[];
@@ -489,12 +729,28 @@ export interface PlayerSurvivalState {
   magAmmo: number;
   magSize: number;
   medkits: number;
+  equippedWeapon: WeaponId;
+  unlockedWeapons: WeaponId[];
+  equippedArmor: ArmorId;
+  unlockedArmors: ArmorId[];
+  restedBonusTimer: number; // seconds remaining of Crew House well-rested recovery buff
   onCrawler: boolean;
   sheltered: boolean;
   distanceFromCrawler: number;
 }
 
-export type ControlMode = 'foot' | 'helm' | 'cannon' | 'build' | 'trade' | 'ledger' | 'paused' | 'title' | 'gameover';
+export type ControlMode =
+  | 'foot'
+  | 'helm'
+  | 'cannon'
+  | 'build'
+  | 'armory'
+  | 'smithy'
+  | 'trade'
+  | 'ledger'
+  | 'paused'
+  | 'title'
+  | 'gameover';
 
 export interface NotificationEntry {
   id: number;
@@ -509,6 +765,8 @@ export interface GameStats {
   enemiesDefeated: number;
   tradesCompleted: number;
   modulesBuilt: number;
+  itemsCrafted: number;
+  shotsBlockedByWalls: number;
   stormsSurvived: number;
   daysElapsed: number;
 }

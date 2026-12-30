@@ -4,7 +4,7 @@ import { SoundEngine } from './audio/soundEngine';
 import { CombatAISystem } from './engine/combatAI';
 import { InteractTarget, PlayerController } from './engine/playerController';
 import { GameSimulation } from './game/simulation';
-import { ControlMode, ModuleType, POI, QuestId } from './game/types';
+import { ArmorId, ControlMode, ModuleType, POI, QuestId, WEAPON_ORDER, WeaponId } from './game/types';
 import { GameHUD } from './ui/hud';
 import { createCrawlerVisuals } from './world/crawlerVisuals';
 import { createDesertWorld } from './world/desertWorld';
@@ -60,15 +60,6 @@ function exitLock(): void {
 }
 
 function resetWholeGame(): void {
-  // Rebuild scene world cleanly
-  while (scene.children.length > 0) {
-    const child = scene.children[0];
-    if (child !== camera) {
-      scene.remove(child);
-    } else {
-      break;
-    }
-  }
   scene.clear();
   scene.add(camera);
 
@@ -86,7 +77,11 @@ function resetWholeGame(): void {
   gameOverReason = null;
   mode = 'foot';
   requestLock();
-  sim.pushNotification('Take the Helm [E] or press [B] to build a Deck Cannon on your 2×2 platform!', 'info', 7.0);
+  sim.pushNotification(
+    'Walk onto any open deck plot [E] or press [B] to construct Cannons, Walls, Houses, Armories, or Smithies!',
+    'info',
+    7.5,
+  );
 }
 
 const hud = new GameHUD(uiRoot, {
@@ -95,7 +90,11 @@ const hud = new GameHUD(uiRoot, {
     mode = 'foot';
     player.resetOnDeck(sim);
     requestLock();
-    sim.pushNotification('Welcome aboard! Walk forward to the Helm [E], or press [B] to build your first deck module.', 'info', 7.5);
+    sim.pushNotification(
+      'Welcome aboard! Walk onto an empty deck plot [E] or press [B] to build a Cannon, Bulwark Wall, House, Armory, or Smithy.',
+      'info',
+      7.5,
+    );
   },
   onRestartGame() {
     resetWholeGame();
@@ -126,6 +125,26 @@ const hud = new GameHUD(uiRoot, {
     const res = sim.dismantleModule(buildCol, buildRow);
     sound.playUI(res.ok ? 'loot' : 'warn');
   },
+  onRepairAllModules() {
+    const res = sim.repairAllModules();
+    sound.playUI(res.ok ? 'build' : 'warn');
+  },
+  onCraftWeapon(id: WeaponId) {
+    const res = sim.craftWeapon(id);
+    sound.playUI(res.ok ? 'build' : 'warn');
+  },
+  onCraftAmmo() {
+    const res = sim.craftAmmoBatch();
+    sound.playUI(res.ok ? 'loot' : 'warn');
+  },
+  onCraftArmor(id: ArmorId) {
+    const res = sim.craftArmor(id);
+    sound.playUI(res.ok ? 'build' : 'warn');
+  },
+  onForgeHullPlating() {
+    const res = sim.forgeHullPlating();
+    sound.playUI(res.ok ? 'build' : 'warn');
+  },
   onUpgradeChassis() {
     const res = sim.upgradeChassis();
     sound.playUI(res.ok ? 'build' : 'warn');
@@ -151,7 +170,6 @@ player.onFootstep = (onMetal) => {
   sound.playFootstep(onMetal);
 };
 
-// Pointer Lock & Mouse Handling
 document.addEventListener('pointerlockchange', () => {
   player.pointerLocked = document.pointerLockElement === canvas;
 });
@@ -178,7 +196,6 @@ window.addEventListener('mouseup', (e) => {
   if (e.button === 0) player.firing = false;
 });
 
-// Keyboard Controls
 window.addEventListener('keydown', (e) => {
   player.keys.add(e.code);
 
@@ -197,7 +214,7 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (e.code === 'Escape') {
-    if (mode === 'build' || mode === 'trade' || mode === 'ledger') {
+    if (mode === 'build' || mode === 'armory' || mode === 'smithy' || mode === 'trade' || mode === 'ledger') {
       mode = 'foot';
       activeOutpost = null;
       requestLock();
@@ -220,14 +237,20 @@ window.addEventListener('keydown', (e) => {
       requestLock();
     } else if (mode === 'foot' || mode === 'helm') {
       if (!sim.player.onCrawler) {
-        sim.pushNotification('Board your Crawler deck to open Deck Architect [B].', 'warn');
+        sim.pushNotification('Board your Crawler deck to build on plots [B].', 'warn');
         sound.playUI('warn');
       } else {
         mode = 'build';
         exitLock();
-        // Snap selection inside current grid bounds
-        buildCol = Math.min(buildCol, sim.crawler.cols - 1);
-        buildRow = Math.min(buildRow, sim.crawler.rows - 1);
+        const local = sim.worldToLocal(player.pos.x, player.pos.y, player.pos.z);
+        const standingPlot = sim.getTileAtLocal(local.lx, local.lz);
+        if (standingPlot) {
+          buildCol = standingPlot.col;
+          buildRow = standingPlot.row;
+        } else {
+          buildCol = Math.min(buildCol, sim.crawler.cols - 1);
+          buildRow = Math.min(buildRow, sim.crawler.rows - 1);
+        }
       }
     }
     return;
@@ -265,7 +288,17 @@ window.addEventListener('keydown', (e) => {
 
   if (mode !== 'foot') return;
 
-  // On-foot & Deck Shortcuts
+  // Quick weapon hot-swap keys 1..4
+  if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4') {
+    const idx = Number(e.code.slice(-1)) - 1;
+    const weaponId = WEAPON_ORDER[idx];
+    if (weaponId && sim.player.unlockedWeapons.includes(weaponId)) {
+      sim.equipWeapon(weaponId);
+      sound.playUI('loot');
+    }
+    return;
+  }
+
   if (e.code === 'KeyE') {
     handleInteract();
   } else if (e.code === 'KeyQ') {
@@ -278,7 +311,7 @@ window.addEventListener('keydown', (e) => {
     if (!sim.player.onCrawler && sim.player.distanceFromCrawler > 18) {
       sim.pushNotification('Get closer to your Crawler to weld hull plates.', 'warn');
     } else {
-      const res = sim.repairHullWithScrap(12, 35);
+      const res = sim.repairHullWithScrap(12, 40);
       sound.playUI(res.ok ? 'build' : 'warn');
     }
   } else if (e.code === 'KeyR') {
@@ -306,6 +339,13 @@ function handleInteract(): void {
     player.yaw = sim.crawler.yaw;
     player.pitch = -0.08;
     sound.playUI('loot');
+  } else if (target.kind === 'plot') {
+    // Directly open Deck Plot Architect centered on the exact plot the player is standing on!
+    buildCol = target.col;
+    buildRow = target.row;
+    mode = 'build';
+    exitLock();
+    sound.playUI('loot');
   } else if (target.kind === 'module') {
     if (target.module.type === 'cannon') {
       mode = 'cannon';
@@ -313,6 +353,14 @@ function handleInteract(): void {
       player.cannonYaw = 0;
       player.cannonPitch = 0.04;
       sound.playUI('build');
+    } else if (target.module.type === 'armory') {
+      mode = 'armory';
+      exitLock();
+      sound.playUI('loot');
+    } else if (target.module.type === 'smithy') {
+      mode = 'smithy';
+      exitLock();
+      sound.playUI('loot');
     } else {
       const res = sim.interactWithModule(target.module);
       sound.playUI(res.ok ? 'loot' : 'warn');
@@ -345,6 +393,9 @@ const combatCallbacks = {
   onExplosion() {
     sound.playExplosion();
   },
+  onWallBlock() {
+    sound.playUI('hit');
+  },
   onHitMarker() {
     hud.triggerHitMarker();
     sound.playUI('hit');
@@ -355,7 +406,6 @@ const combatCallbacks = {
   },
 };
 
-// Main Render & Simulation Loop
 let lastTime = performance.now();
 let hudAccum = 0;
 
@@ -364,7 +414,13 @@ function tick(now: number): void {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  const isSimRunning = mode === 'foot' || mode === 'helm' || mode === 'cannon' || mode === 'build';
+  const isSimRunning =
+    mode === 'foot' ||
+    mode === 'helm' ||
+    mode === 'cannon' ||
+    mode === 'build' ||
+    mode === 'armory' ||
+    mode === 'smithy';
 
   let delta = { crawlerDx: 0, crawlerDy: 0, crawlerDz: 0, crawlerDyaw: 0, gameOverReason: null as string | null };
 
@@ -385,7 +441,6 @@ function tick(now: number): void {
 
   player.update(dt, sim, crawlerVisuals, mode, delta);
 
-  // Firing logic
   if (player.firing && player.pointerLocked) {
     if (mode === 'foot' && !player.isReloading()) {
       const shot = combatAI.firePlayerRifle(camera, entitiesVisuals, combatCallbacks);
@@ -397,8 +452,7 @@ function tick(now: number): void {
     }
   }
 
-  // Update 3D Crawler, Desert World, Entities & Combat AI
-  crawlerVisuals.sync(sim.crawler, dt, mode === 'build', buildCol, buildRow, buildType);
+  crawlerVisuals.sync(sim.crawler, dt, mode === 'build', buildCol, buildRow, buildType, buildRotation);
   if (isSimRunning) {
     combatAI.update(dt, player.pos, player.mountedCannonId, crawlerVisuals, entitiesVisuals, combatCallbacks);
   }
@@ -420,7 +474,6 @@ function tick(now: number): void {
 
   renderer.render(scene, camera);
 
-  // Throttle HUD DOM updates slightly in live mode (~15fps) for silky smooth WebGL performance
   hudAccum += dt;
   const hudInterval = mode === 'foot' || mode === 'helm' || mode === 'cannon' ? 0.066 : 0.016;
   if (hudAccum >= hudInterval) {

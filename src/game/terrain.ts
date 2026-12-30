@@ -249,18 +249,23 @@ export function createInitialHarvestNodes(pois: POI[]): HarvestNode[] {
 
   // Starter scatter right near initial heading so player sees immediate scavenging targets on foot
   pushNode(null, 'scrap', -22, -48, 28);
-  pushNode(null, 'fuel', 30, -56, 22);
+  pushNode(null, 'timber', 24, -40, 22);
+  pushNode(null, 'alloy', -36, -54, 14);
+  pushNode(null, 'cloth', 38, -26, 16);
+  pushNode(null, 'fuel', 30, -58, 22);
   pushNode(null, 'water', -34, -22, 24);
-  pushNode(null, 'scrap', 48, -30, 32);
+  pushNode(null, 'scrap', 48, -32, 32);
 
-  // Populate POIs with themed loot
+  // Populate POIs with themed multi-material salvage
   for (const poi of pois) {
     if (poi.kind === 'wreck') {
       const patterns: Array<{ dx: number; dz: number; kind: HarvestKind; amt: number }> = [
-        { dx: -11, dz: -7, kind: 'scrap', amt: 38 },
-        { dx: 12, dz: -5, kind: 'scrap', amt: 34 },
-        { dx: -4, dz: 13, kind: 'fuel', amt: 30 },
-        { dx: 8, dz: 10, kind: 'relic', amt: 1 },
+        { dx: -11, dz: -7, kind: 'scrap', amt: 36 },
+        { dx: 12, dz: -5, kind: 'alloy', amt: 16 },
+        { dx: -10, dz: 10, kind: 'timber', amt: 22 },
+        { dx: -4, dz: 14, kind: 'fuel', amt: 30 },
+        { dx: 10, dz: 11, kind: 'cloth', amt: 16 },
+        { dx: 6, dz: -12, kind: 'relic', amt: 1 },
       ];
       for (const p of patterns) {
         pushNode(poi.id, p.kind, poi.x + p.dx, poi.z + p.dz, p.amt);
@@ -268,24 +273,50 @@ export function createInitialHarvestNodes(pois: POI[]): HarvestNode[] {
     } else if (poi.kind === 'oasis') {
       pushNode(poi.id, 'water', poi.x - 6, poi.z + 5, 45);
       pushNode(poi.id, 'water', poi.x + 7, poi.z - 4, 45);
-      pushNode(poi.id, 'scrap', poi.x + 12, poi.z + 11, 24);
+      pushNode(poi.id, 'timber', poi.x + 12, poi.z + 10, 28);
+      pushNode(poi.id, 'cloth', poi.x - 11, poi.z - 9, 18);
     } else if (poi.kind === 'raider_camp') {
       pushNode(poi.id, 'fuel', poi.x - 10, poi.z + 6, 40);
-      pushNode(poi.id, 'scrap', poi.x + 9, poi.z - 8, 45);
+      pushNode(poi.id, 'alloy', poi.x + 9, poi.z - 8, 20);
+      pushNode(poi.id, 'cloth', poi.x + 11, poi.z + 9, 20);
       pushNode(poi.id, 'relic', poi.x, poi.z + 2, 1);
       pushNode(poi.id, 'water', poi.x - 6, poi.z - 11, 30);
     }
   }
 
   // Deterministic open-desert scatter across the basin
-  for (let i = 0; i < 42; i++) {
-    const angle = (i / 42) * Math.PI * 2 + hash2D(i, 3.1) * 0.4;
-    const dist = 85 + hash2D(i, 7.7) * (WORLD_RADIUS - 170);
+  for (let i = 0; i < 58; i++) {
+    const angle = (i / 58) * Math.PI * 2 + hash2D(i, 3.1) * 0.4;
+    const dist = 80 + hash2D(i, 7.7) * (WORLD_RADIUS - 165);
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     const r = hash2D(i, 19.4);
-    const kind: HarvestKind = r < 0.52 ? 'scrap' : r < 0.78 ? 'fuel' : r < 0.94 ? 'water' : 'relic';
-    const amount = kind === 'relic' ? 1 : kind === 'scrap' ? 30 : 26;
+    const kind: HarvestKind =
+      r < 0.28
+        ? 'scrap'
+        : r < 0.48
+          ? 'timber'
+          : r < 0.64
+            ? 'alloy'
+            : r < 0.78
+              ? 'cloth'
+              : r < 0.88
+                ? 'fuel'
+                : r < 0.96
+                  ? 'water'
+                  : 'relic';
+    const amount =
+      kind === 'relic'
+        ? 1
+        : kind === 'scrap'
+          ? 30
+          : kind === 'timber'
+            ? 24
+            : kind === 'alloy'
+              ? 14
+              : kind === 'cloth'
+                ? 16
+                : 26;
     pushNode(null, kind, x, z, amount);
   }
 

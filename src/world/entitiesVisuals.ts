@@ -58,6 +58,9 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
   const explosions: ExplosionFX[] = [];
 
   const rustMat = new THREE.MeshStandardMaterial({ map: textures.rustPlate, roughness: 0.78, metalness: 0.5 });
+  const timberMat = new THREE.MeshStandardMaterial({ color: 0x996b3d, roughness: 0.88, metalness: 0.05 });
+  const alloyMat = new THREE.MeshStandardMaterial({ color: 0x8ea9ba, roughness: 0.32, metalness: 0.86 });
+  const clothMat = new THREE.MeshStandardMaterial({ map: textures.canvasTarp, color: 0xe6d3b3, roughness: 0.92 });
   const fuelMat = new THREE.MeshStandardMaterial({ color: 0xe6a825, roughness: 0.45, metalness: 0.35 });
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x2ba4dc, roughness: 0.35, metalness: 0.25 });
   const relicMat = new THREE.MeshStandardMaterial({
@@ -82,6 +85,31 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
       p2.rotation.z = Math.PI / 2;
       p2.position.set(0.4, 0.95, 0.2);
       g.add(p2);
+    } else if (node.kind === 'timber') {
+      for (let i = 0; i < 4; i++) {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.26, 0.42), timberMat);
+        plank.position.set((i % 2 - 0.5) * 0.45, 0.2 + Math.floor(i / 2) * 0.28, (i % 3 - 1) * 0.25);
+        plank.rotation.y = 0.25 + i * 0.12;
+        plank.castShadow = true;
+        g.add(plank);
+      }
+    } else if (node.kind === 'alloy') {
+      for (const [dx, dy, dz] of [[-0.45, 0.3, 0], [0.45, 0.3, 0.15], [0, 0.8, 0.05]]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.45, 1.35), alloyMat);
+        bar.position.set(dx, dy, dz);
+        bar.rotation.y = 0.3;
+        bar.castShadow = true;
+        g.add(bar);
+      }
+    } else if (node.kind === 'cloth') {
+      for (const [dx, dz, rot] of [[-0.45, 0, 0.2], [0.45, 0.2, -0.35], [0, -0.45, 1.1]]) {
+        const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.55, 10), clothMat);
+        roll.rotation.z = Math.PI / 2;
+        roll.rotation.y = rot;
+        roll.position.set(dx, 0.36, dz);
+        roll.castShadow = true;
+        g.add(roll);
+      }
     } else if (node.kind === 'fuel') {
       for (const [dx, dz] of [[-0.45, 0], [0.45, 0.2], [0, -0.5]]) {
         const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.3, 10), fuelMat);
@@ -111,11 +139,17 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
     const ringColor =
       node.kind === 'scrap'
         ? 0xd68942
-        : node.kind === 'fuel'
-          ? 0xf4c430
-          : node.kind === 'water'
-            ? 0x3ec6ff
-            : 0xffe066;
+        : node.kind === 'timber'
+          ? 0xc48b52
+          : node.kind === 'alloy'
+            ? 0x8ad4ff
+            : node.kind === 'cloth'
+              ? 0xf2e1c4
+              : node.kind === 'fuel'
+                ? 0xf4c430
+                : node.kind === 'water'
+                  ? 0x3ec6ff
+                  : 0xffe066;
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(1.4, 1.7, 16),
       new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }),

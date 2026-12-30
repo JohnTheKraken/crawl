@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GameSimulation } from '../game/simulation';
 import { getTerrainHeight } from '../game/terrain';
-import { EnemyKind, EnemyState } from '../game/types';
+import { DECK_HEIGHT, EnemyKind, EnemyState, MODULE_DEFS, PlacedModule, TILE_SIZE, WEAPON_SPECS } from '../game/types';
 import { CrawlerVisuals } from '../world/crawlerVisuals';
 import { EntitiesVisuals } from '../world/entitiesVisuals';
 
@@ -9,8 +9,55 @@ export interface CombatCallbacks {
   onRifleShot(): void;
   onCannonShot(): void;
   onExplosion(): void;
+  onWallBlock(): void;
   onHitMarker(): void;
   onPlayerDamaged(): void;
+}
+
+/**
+ * Pure geometric test: checks whether a point in Crawler-local space hits a placed deck building or Bulwark Wall.
+ * Bulwark Walls sit along the rotated -Z edge of their plot and intercept incoming shots before reaching players/buildings behind them.
+ */
+export function hitTestDeckModules(
+  sim: GameSimulation,
+  lx: number,
+  ly: number,
+  lz: number,
+): PlacedModule | null {
+  if (ly < DECK_HEIGHT - 0.3 || ly > DECK_HEIGHT + 4.8) return null;
+
+  // Check Bulwark Walls first so outer ramparts always intercept fire before interior buildings
+  for (const mod of sim.crawler.modules) {
+    if (mod.type !== 'wall') continue;
+    const tile = sim.getTileLocalCenter(mod.col, mod.row);
+    const dx = lx - tile.lx;
+    const dz = lz - tile.lz;
+    const rot = (mod.rotation * Math.PI) / 2;
+    const cosR = Math.cos(rot);
+    const sinR = Math.sin(rot);
+    const rx = dx * cosR - dz * sinR;
+    const rz = dx * sinR + dz * cosR;
+
+    if (Math.abs(rx) <= 4.85 && rz >= -4.7 && rz <= -1.8 && ly <= DECK_HEIGHT + 4.35) {
+      return mod;
+    }
+  }
+
+  // Then check other placed deck buildings (House, Armory, Smithy, Cannon, Medbay, etc.)
+  for (const mod of sim.crawler.modules) {
+    if (mod.type === 'wall') continue;
+    if (!MODULE_DEFS[mod.type].blocksProjectiles) continue;
+    const tile = sim.getTileLocalCenter(mod.col, mod.row);
+    if (
+      Math.abs(lx - tile.lx) <= 4.2 &&
+      Math.abs(lz - tile.lz) <= 4.2 &&
+      ly <= DECK_HEIGHT + 4.2
+    ) {
+      return mod;
+    }
+  }
+
+  return null;
 }
 
 export class CombatAISystem {
@@ -68,7 +115,6 @@ export class CombatAISystem {
         this.spawnEnemy('skiff', poi.x + 22, poi.z - 14);
       }
     }
-    // Apex Sand Wurm lurking in the northern deep dunes!
     this.spawnEnemy('wurm', -90, -350);
     this.spawnEnemy('skiff', 95, -110);
   }
@@ -81,29 +127,38 @@ export class CombatAISystem {
     if (this.rifleCooldown > 0) return false;
     if (this.sim.player.magAmmo <= 0) return false;
 
-    this.rifleCooldown = 0.22;
+    const spec = WEAPON_SPECS[this.sim.player.equippedWeapon];
+    this.rifleCooldown = spec.fireRate;
     this.sim.player.magAmmo -= 1;
     cb.onRifleShot();
 
     const origin = new THREE.Vector3();
-    const dir = new THREE.Vector3(0, 0, -1);
+    const baseDir = new THREE.Vector3(0, 0, -1);
     camera.getWorldPosition(origin);
-    dir.applyQuaternion(camera.quaternion).normalize();
+    baseDir.applyQuaternion(camera.quaternion).normalize();
 
-    // Fast glowing brass tracer slug
-    entities.spawnProjectile({
-      x: origin.x + dir.x * 1.1,
-      y: origin.y - 0.1 + dir.y * 1.1,
-      z: origin.z + dir.z * 1.1,
-      vx: dir.x * 145,
-      vy: dir.y * 145,
-      vz: dir.z * 145,
-      fromPlayer: true,
-      damage: 24,
-      splashRadius: 0,
-      color: 0xffe066,
-      radius: 0.14,
-    });
+    for (let i = 0; i < spec.pellets; i++) {
+      const dir = baseDir.clone();
+      if (spec.spread > 0) {
+        dir.x += (Math.random() - 0.5) * spec.spread * 2;
+        dir.y += (Math.random() - 0.5) * spec.spread * 2;
+        dir.z += (Math.random() - 0.5) * spec.spread * 2;
+        dir.normalize();
+      }
+      entities.spawnProjectile({
+        x: origin.x + dir.x * 1.1,
+        y: origin.y - 0.1 + dir.y * 1.1,
+        z: origin.z + dir.z * 1.1,
+        vx: dir.x * spec.projectileSpeed,
+        vy: dir.y * spec.projectileSpeed,
+        vz: dir.z * spec.projectileSpeed,
+        fromPlayer: true,
+        damage: spec.damage,
+        splashRadius: spec.splashRadius,
+        color: spec.projectileColor,
+        radius: spec.projectileRadius,
+      });
+    }
     return true;
   }
 
@@ -152,7 +207,7 @@ export class CombatAISystem {
 
     const crawler = this.sim.crawler;
 
-    // 1. Periodic desert ambush spawner (keeps the dunes exciting without overwhelming)
+    // 1. Periodic desert ambush spawner
     this.roamSpawnTimer -= safeDt;
     if (this.roamSpawnTimer <= 0) {
       this.roamSpawnTimer = 68;
@@ -162,7 +217,6 @@ export class CombatAISystem {
         const dist = 125 + Math.random() * 55;
         const sx = crawler.x + Math.cos(ang) * dist;
         const sz = crawler.z + Math.sin(ang) * dist;
-        // Avoid spawning right inside an outpost safe zone
         const safe = !this.sim.pois.some((p) => p.kind === 'outpost' && Math.hypot(p.x - sx, p.z - sz) < 55);
         if (safe) {
           const roll = Math.random();
@@ -190,11 +244,11 @@ export class CombatAISystem {
       const dCrawler = Math.hypot(crawler.x - e.x, crawler.z - e.z);
       const aggroRange = e.kind === 'skiff' ? 145 : e.kind === 'wurm' ? 120 : 88;
 
-      // Target player if on foot and nearby, otherwise target the Crawler!
       const targetPlayer = !this.sim.player.onCrawler && dPlayer < dCrawler + 15;
       const tx = targetPlayer ? playerPos.x : crawler.x;
       const tz = targetPlayer ? playerPos.z : crawler.z;
-      const ty = targetPlayer ? playerPos.y + 1.1 : crawler.y + 3.2;
+      // Aim at deck/building height when targeting the Crawler so Bulwark Walls genuinely block incoming rounds!
+      const ty = targetPlayer ? playerPos.y + 1.1 : crawler.y + DECK_HEIGHT + 1.6;
       const targetDist = Math.hypot(tx - e.x, tz - e.z);
 
       if (Math.min(dPlayer, dCrawler) < aggroRange) {
@@ -217,7 +271,6 @@ export class CombatAISystem {
           e.z += -Math.cos(e.yaw) * e.speed * 0.25 * safeDt;
         }
       } else if (e.kind === 'skiff') {
-        // Skiffs circle the Crawler at ~40m like desert wolves & fire bursts!
         const desiredDist = 42;
         const toTargetAngle = Math.atan2(-(tx - e.x), -(tz - e.z));
         const radialAdjust = targetDist > desiredDist + 8 ? 0.35 : targetDist < desiredDist - 8 ? -0.35 : 0;
@@ -247,7 +300,6 @@ export class CombatAISystem {
           });
         }
       } else if (e.kind === 'raider') {
-        // On-foot raiders advance to ~28m and fire carbine rounds
         const dx = tx - e.x;
         const dz = tz - e.z;
         e.yaw = Math.atan2(-dx, -dz);
@@ -255,7 +307,6 @@ export class CombatAISystem {
           e.x += (dx / targetDist) * e.speed * safeDt;
           e.z += (dz / targetDist) * e.speed * safeDt;
         } else {
-          // Strafe
           e.x += (-dz / targetDist) * e.speed * 0.45 * e.orbitDir * safeDt;
           e.z += (dx / targetDist) * e.speed * 0.45 * e.orbitDir * safeDt;
         }
@@ -278,7 +329,6 @@ export class CombatAISystem {
           });
         }
       } else {
-        // Melee Desert Creatures (Dune Stalker & Apex Sand Wurm)
         const dx = tx - e.x;
         const dz = tz - e.z;
         const stopDist = targetPlayer ? 2.8 : 13.5;
@@ -307,7 +357,6 @@ export class CombatAISystem {
       const tile = this.sim.getTileLocalCenter(mod.col, mod.row);
       const cw = this.sim.localToWorld(tile.lx, tile.ly + 2.5, tile.lz);
 
-      // Find nearest live hostile within 115m
       let nearest: EnemyState | null = null;
       let nearestDist = 115;
       for (const e of this.enemies) {
@@ -328,7 +377,7 @@ export class CombatAISystem {
         crawlerVisuals.setCannonAim(mod.id, localYaw, pitch);
 
         if (mod.cooldown <= 0) {
-          mod.cooldown = 3.1; // Slower than manual gunnery so manning a cannon feels awesome!
+          mod.cooldown = 3.1;
           const muzzle = crawlerVisuals.getCannonMuzzleWorld(mod.id);
           if (muzzle) {
             cb.onCannonShot();
@@ -354,12 +403,12 @@ export class CombatAISystem {
       }
     }
 
-    // 4. Advance Projectiles & Resolve Collisions
+    // 4. Advance Projectiles & Resolve Collisions (including physical Bulwark Wall & Building Blocking!)
     for (let i = entities.projectiles.length - 1; i >= 0; i--) {
       const p = entities.projectiles[i];
       p.life -= safeDt;
-      if (p.splashRadius > 0) {
-        p.vy -= 14.5 * safeDt; // Artillery gravity arc
+      if (p.splashRadius > 2.5) {
+        p.vy -= 14.5 * safeDt; // Heavy artillery gravity arc
       }
       p.x += p.vx * safeDt;
       p.y += p.vy * safeDt;
@@ -383,20 +432,33 @@ export class CombatAISystem {
           }
         }
       } else {
-        // Enemy projectile hitting Player or Crawler Hull
-        const dPlayer = Math.hypot(p.x - playerPos.x, p.y - (playerPos.y + 1.1), p.z - playerPos.z);
-        if (dPlayer < 1.35) {
+        // FIRST: Check if a Bulwark Wall or Deck Building physically intercepts the incoming shot!
+        const local = this.sim.worldToLocal(p.x, p.y, p.z);
+        const hitModule = hitTestDeckModules(this.sim, local.lx, local.ly, local.lz);
+        if (hitModule) {
           hit = true;
-          this.sim.damagePlayer(p.damage);
-          cb.onPlayerDamaged();
+          const res = this.sim.damageModule(hitModule.id, p.damage);
+          if (res.wasWall) {
+            entities.spawnExplosion(p.x, p.y, p.z, 1.4, 0xffe082); // Metallic spark deflection on wall!
+            cb.onWallBlock();
+          } else {
+            entities.spawnExplosion(p.x, p.y, p.z, 2.2, 0xff7b24);
+          }
         } else {
-          const local = this.sim.worldToLocal(p.x, p.y, p.z);
-          const halfW = (crawler.cols * 10) / 2;
-          const halfL = (crawler.rows * 10) / 2;
-          if (Math.abs(local.lx) < halfW && Math.abs(local.lz) < halfL && local.ly > 0 && local.ly < 8) {
+          // Otherwise check Player or Lower Crawler Hull
+          const dPlayer = Math.hypot(p.x - playerPos.x, p.y - (playerPos.y + 1.1), p.z - playerPos.z);
+          if (dPlayer < 1.35) {
             hit = true;
-            this.sim.damageCrawlerHull(p.damage);
-            entities.spawnExplosion(p.x, p.y, p.z, 2.0, 0xff9b42);
+            this.sim.damagePlayer(p.damage);
+            cb.onPlayerDamaged();
+          } else {
+            const halfW = (crawler.cols * TILE_SIZE) / 2;
+            const halfL = (crawler.rows * TILE_SIZE) / 2;
+            if (Math.abs(local.lx) < halfW && Math.abs(local.lz) < halfL && local.ly > 0 && local.ly < DECK_HEIGHT) {
+              hit = true;
+              this.sim.damageCrawlerHull(p.damage);
+              entities.spawnExplosion(p.x, p.y, p.z, 2.0, 0xff9b42);
+            }
           }
         }
       }
@@ -407,7 +469,7 @@ export class CombatAISystem {
 
       if (hit || p.life <= 0) {
         if (hit && p.splashRadius > 0) {
-          entities.spawnExplosion(p.x, Math.max(p.y, groundY + 0.5), p.z, p.splashRadius * 0.65, 0xff7315);
+          entities.spawnExplosion(p.x, Math.max(p.y, groundY + 0.5), p.z, Math.max(2.0, p.splashRadius * 0.65), 0xff7315);
           cb.onExplosion();
           for (const e of this.enemies) {
             if (e.state === 'dead') continue;

@@ -1,12 +1,22 @@
 import * as THREE from 'three';
 import { GameSimulation } from '../game/simulation';
 import { getTerrainHeight } from '../game/terrain';
-import { ControlMode, DECK_HEIGHT, MODULE_DEFS, PlacedModule, POI, TILE_SIZE, WORLD_RADIUS } from '../game/types';
+import {
+  ControlMode,
+  DECK_HEIGHT,
+  MODULE_DEFS,
+  PlacedModule,
+  POI,
+  TILE_SIZE,
+  WeaponId,
+  WORLD_RADIUS,
+} from '../game/types';
 import { CrawlerVisuals } from '../world/crawlerVisuals';
 
 export type InteractTarget =
   | { kind: 'helm'; label: string }
   | { kind: 'module'; module: PlacedModule; label: string }
+  | { kind: 'plot'; col: number; row: number; label: string }
   | { kind: 'node'; nodeId: string; label: string }
   | { kind: 'outpost'; poi: POI; label: string };
 
@@ -18,19 +28,17 @@ export class PlayerController {
   grounded = true;
   eyeHeight = 1.75;
 
-  // Cannon turret aim state when manning a cannon
   mountedCannonId: string | null = null;
   cannonYaw = 0;
   cannonPitch = 0.04;
 
-  // Input flags
   keys = new Set<string>();
   pointerLocked = false;
   firing = false;
 
-  // Viewmodel rifle
   weaponGroup = new THREE.Group();
   muzzleFlash: THREE.Mesh;
+  private builtWeaponId: WeaponId | null = null;
   private recoil = 0;
   private flashTimer = 0;
   private bobClock = 0;
@@ -40,43 +48,99 @@ export class PlayerController {
   onFootstep?: (onMetal: boolean) => void;
 
   constructor(private camera: THREE.PerspectiveCamera) {
-    this.muzzleFlash = this.buildWeaponViewmodel();
-    this.camera.add(this.weaponGroup);
-  }
-
-  private buildWeaponViewmodel(): THREE.Mesh {
-    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: 0.55, metalness: 0.78 });
-    const brass = new THREE.MeshStandardMaterial({ color: 0xc48f36, roughness: 0.4, metalness: 0.75 });
-    const gripWood = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.85 });
-
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.44), gunMetal);
-    receiver.position.set(0, 0, -0.1);
-    this.weaponGroup.add(receiver);
-
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.48, 8), gunMetal);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.025, -0.5);
-    this.weaponGroup.add(barrel);
-
-    const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.14, 8), brass);
-    coil.rotation.x = Math.PI / 2;
-    coil.position.set(0, 0.025, -0.34);
-    this.weaponGroup.add(coil);
-
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.24), gripWood);
-    stock.position.set(0, -0.04, 0.18);
-    this.weaponGroup.add(stock);
-
-    const flash = new THREE.Mesh(
+    this.muzzleFlash = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.09, 0),
       new THREE.MeshBasicMaterial({ color: 0xffd266 }),
     );
-    flash.position.set(0, 0.025, -0.78);
-    flash.visible = false;
-    this.weaponGroup.add(flash);
+    this.rebuildWeaponViewmodel('carbine');
+    this.camera.add(this.weaponGroup);
+  }
 
+  private rebuildWeaponViewmodel(weaponId: WeaponId): void {
+    while (this.weaponGroup.children.length > 0) {
+      this.weaponGroup.remove(this.weaponGroup.children[0]);
+    }
+    this.builtWeaponId = weaponId;
+
+    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: 0.55, metalness: 0.78 });
+    const alloy = new THREE.MeshStandardMaterial({ color: 0x8ea9ba, roughness: 0.35, metalness: 0.85 });
+    const brass = new THREE.MeshStandardMaterial({ color: 0xc48f36, roughness: 0.4, metalness: 0.75 });
+    const gripWood = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.85 });
+
+    if (weaponId === 'scattergun') {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.38), gunMetal);
+      body.position.set(0, 0, -0.08);
+      this.weaponGroup.add(body);
+      for (const bx of [-0.032, 0.032]) {
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.03, 0.42, 8), gunMetal);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(bx, 0.03, -0.44);
+        this.weaponGroup.add(barrel);
+      }
+      const pump = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.2), gripWood);
+      pump.position.set(0, -0.04, -0.36);
+      this.weaponGroup.add(pump);
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.24), gripWood);
+      stock.position.set(0, -0.05, 0.18);
+      this.weaponGroup.add(stock);
+      (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0xffa838);
+      this.muzzleFlash.position.set(0, 0.03, -0.68);
+    } else if (weaponId === 'rail_lance') {
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.52), alloy);
+      receiver.position.set(0, 0, -0.14);
+      this.weaponGroup.add(receiver);
+      for (const rx of [-0.032, 0.032]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 0.64), gunMetal);
+        rail.position.set(rx, 0.03, -0.64);
+        this.weaponGroup.add(rail);
+      }
+      const coreGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.028, 0.028, 0.56),
+        new THREE.MeshBasicMaterial({ color: 0x4df0ff }),
+      );
+      coreGlow.position.set(0, 0.03, -0.58);
+      this.weaponGroup.add(coreGlow);
+      (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0x4df0ff);
+      this.muzzleFlash.position.set(0, 0.03, -0.98);
+    } else if (weaponId === 'plasma_repeater') {
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.14, 0.5), gunMetal);
+      chassis.position.set(0, 0, -0.14);
+      this.weaponGroup.add(chassis);
+      const cell = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.048, 0.048, 0.24, 10),
+        new THREE.MeshBasicMaterial({ color: 0xff5a26 }),
+      );
+      cell.rotation.x = Math.PI / 2;
+      cell.position.set(0, 0.03, -0.44);
+      this.weaponGroup.add(cell);
+      const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.34), brass);
+      shroud.position.set(0, 0.075, -0.42);
+      this.weaponGroup.add(shroud);
+      (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0xff5a26);
+      this.muzzleFlash.position.set(0, 0.03, -0.68);
+    } else {
+      // Classic Scrap Carbine
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.44), gunMetal);
+      receiver.position.set(0, 0, -0.1);
+      this.weaponGroup.add(receiver);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.48, 8), gunMetal);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.025, -0.5);
+      this.weaponGroup.add(barrel);
+      const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.14, 8), brass);
+      coil.rotation.x = Math.PI / 2;
+      coil.position.set(0, 0.025, -0.34);
+      this.weaponGroup.add(coil);
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.24), gripWood);
+      stock.position.set(0, -0.04, 0.18);
+      this.weaponGroup.add(stock);
+      (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0xffd266);
+      this.muzzleFlash.position.set(0, 0.025, -0.78);
+    }
+
+    this.muzzleFlash.visible = false;
+    this.weaponGroup.add(this.muzzleFlash);
     this.weaponGroup.position.set(0.28, -0.25, -0.38);
-    return flash;
   }
 
   resetOnDeck(sim: GameSimulation): void {
@@ -88,6 +152,7 @@ export class PlayerController {
     this.grounded = true;
     this.mountedCannonId = null;
     sim.player.onCrawler = true;
+    this.rebuildWeaponViewmodel(sim.player.equippedWeapon);
   }
 
   triggerShotRecoil(): void {
@@ -115,9 +180,6 @@ export class PlayerController {
     }
   }
 
-  /**
-   * Computes Crawler deck/ramp surface elevation at a world XZ coordinate if the player is over the deck or ramp.
-   */
   private getCrawlerSupportY(sim: GameSimulation, wx: number, wz: number): { onSurface: boolean; surfaceY: number } {
     const local = sim.worldToLocal(wx, this.pos.y, wz);
     const halfW = (sim.crawler.cols * TILE_SIZE) / 2;
@@ -125,19 +187,16 @@ export class PlayerController {
     const bowApron = 4.2;
     const rampLen = 9.2;
 
-    // 1. Main deck + forward helm apron
     const onMainDeck =
       Math.abs(local.lx) <= halfW + 0.35 &&
       local.lz >= -halfL - bowApron - 0.25 &&
       local.lz <= halfL + 0.25;
 
     if (onMainDeck) {
-      // Account for crawler pitch & roll tilt on deck height
       const tiltOffset = -local.lz * Math.sin(sim.crawler.pitch) + local.lx * Math.sin(sim.crawler.roll);
       return { onSurface: true, surfaceY: sim.crawler.y + DECK_HEIGHT + tiltOffset };
     }
 
-    // 2. Rear hydraulic boarding ramp (smooth incline from DECK_HEIGHT down to desert floor!)
     if (Math.abs(local.lx) <= 2.9 && local.lz > halfL && local.lz <= halfL + rampLen + 0.6) {
       const t = Math.max(0, Math.min(1, (local.lz - halfL) / rampLen));
       const rampY = sim.crawler.y + DECK_HEIGHT * (1 - t);
@@ -145,6 +204,59 @@ export class PlayerController {
     }
 
     return { onSurface: false, surfaceY: -9999 };
+  }
+
+  /**
+   * Solid cover collision against Bulwark Walls on the Crawler deck so they feel physical and protect you.
+   */
+  private resolveDeckWallCollisions(sim: GameSimulation): void {
+    const local = sim.worldToLocal(this.pos.x, this.pos.y, this.pos.z);
+    let lx = local.lx;
+    let lz = local.lz;
+    let modified = false;
+
+    for (const mod of sim.crawler.modules) {
+      if (mod.type !== 'wall') continue;
+      const tile = sim.getTileLocalCenter(mod.col, mod.row);
+      const dx = lx - tile.lx;
+      const dz = lz - tile.lz;
+      const rot = (mod.rotation * Math.PI) / 2;
+      const cosR = Math.cos(rot);
+      const sinR = Math.sin(rot);
+      // Transform player position into wall-local frame
+      const rx = dx * cosR - dz * sinR;
+      const rz = dx * sinR + dz * cosR;
+
+      // Wall slab sits at rx in [-4.8, 4.8], rz in [-4.6, -2.4]
+      const minX = -4.9;
+      const maxX = 4.9;
+      const minZ = -4.75;
+      const maxZ = -2.35;
+
+      if (rx > minX && rx < maxX && rz > minZ && rz < maxZ) {
+        const pushLeft = Math.abs(rx - minX);
+        const pushRight = Math.abs(maxX - rx);
+        const pushFront = Math.abs(rz - minZ);
+        const pushBack = Math.abs(maxZ - rz);
+        const minPush = Math.min(pushLeft, pushRight, pushFront, pushBack);
+        let newRx = rx;
+        let newRz = rz;
+        if (minPush === pushFront) newRz = minZ;
+        else if (minPush === pushBack) newRz = maxZ;
+        else if (minPush === pushLeft) newRx = minX;
+        else newRx = maxX;
+
+        lx = tile.lx + newRx * cosR + newRz * sinR;
+        lz = tile.lz - newRx * sinR + newRz * cosR;
+        modified = true;
+      }
+    }
+
+    if (modified) {
+      const world = sim.localToWorld(lx, local.ly, lz);
+      this.pos.x = world.x;
+      this.pos.z = world.z;
+    }
   }
 
   update(
@@ -156,7 +268,10 @@ export class PlayerController {
   ): { isSprinting: boolean } {
     const safeDt = Math.min(0.05, dt);
 
-    // Reload timer completion
+    if (this.builtWeaponId !== sim.player.equippedWeapon) {
+      this.rebuildWeaponViewmodel(sim.player.equippedWeapon);
+    }
+
     if (this.reloadTimer > 0) {
       this.reloadTimer -= safeDt;
       if (this.reloadTimer <= 0) {
@@ -167,15 +282,20 @@ export class PlayerController {
       }
     }
 
-    // Carry player smoothly with the colossal Crawler whenever riding aboard!
-    if (sim.player.onCrawler || mode === 'helm' || mode === 'cannon' || mode === 'build') {
+    if (
+      sim.player.onCrawler ||
+      mode === 'helm' ||
+      mode === 'cannon' ||
+      mode === 'build' ||
+      mode === 'armory' ||
+      mode === 'smithy'
+    ) {
       const prevCx = sim.crawler.x - delta.crawlerDx;
       const prevCz = sim.crawler.z - delta.crawlerDz;
       const rx = this.pos.x - prevCx;
       const rz = this.pos.z - prevCz;
       const c = Math.cos(delta.crawlerDyaw);
       const s = Math.sin(delta.crawlerDyaw);
-      // Note: Three.js Y-rotation maps (x, z) -> (x cos + z sin, -x sin + z cos)
       const rotX = rx * c + rz * s;
       const rotZ = -rx * s + rz * c;
       this.pos.x = sim.crawler.x + rotX;
@@ -187,7 +307,6 @@ export class PlayerController {
     let isSprinting = false;
 
     if (mode === 'helm') {
-      // Standing at the Forward Helm Console overlooking the desert dunes!
       const helmWorld = sim.localToWorld(
         crawlerVisuals.helmLocalPos.x,
         crawlerVisuals.helmLocalPos.y,
@@ -197,7 +316,6 @@ export class PlayerController {
       sim.player.onCrawler = true;
       this.weaponGroup.visible = false;
 
-      // Steering with A/D while at the helm
       let turn = 0;
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) turn += 1;
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) turn -= 1;
@@ -211,7 +329,6 @@ export class PlayerController {
       return { isSprinting: false };
     }
 
-    // Release crawler steering when not at Helm
     sim.crawler.turnInput = 0;
 
     if (mode === 'cannon' && this.mountedCannonId) {
@@ -234,7 +351,6 @@ export class PlayerController {
     if (mode === 'foot') {
       this.weaponGroup.visible = true;
 
-      // Directional horizontal movement
       const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       const move = new THREE.Vector3();
@@ -257,21 +373,16 @@ export class PlayerController {
       this.vel.x += (targetVx - this.vel.x) * Math.min(1, safeDt * control);
       this.vel.z += (targetVz - this.vel.z) * Math.min(1, safeDt * control);
 
-      // Jump
       if (this.keys.has('Space') && this.grounded) {
         this.vel.y = 7.4;
         this.grounded = false;
       }
 
-      // Gravity
       this.vel.y -= 20.5 * safeDt;
-
-      // Integrate position
       this.pos.x += this.vel.x * safeDt;
       this.pos.z += this.vel.z * safeDt;
       this.pos.y += this.vel.y * safeDt;
 
-      // Keep inside desert basin
       const dist = Math.hypot(this.pos.x, this.pos.z);
       if (dist > WORLD_RADIUS - 25) {
         const s = (WORLD_RADIUS - 25) / dist;
@@ -279,11 +390,9 @@ export class PlayerController {
         this.pos.z *= s;
       }
 
-      // Determine ground vs. Crawler deck/ramp surface
       const terrainY = getTerrainHeight(this.pos.x, this.pos.z);
       const support = this.getCrawlerSupportY(sim, this.pos.x, this.pos.z);
 
-      // Snap to Crawler deck/ramp if above it (or stepping onto the ramp base)
       const canStandOnCrawler =
         support.onSurface &&
         this.pos.y >= support.surfaceY - 1.35 &&
@@ -307,14 +416,14 @@ export class PlayerController {
         }
       }
 
-      // Prevent walking through Crawler's massive side tracks when on the desert floor
-      if (!sim.player.onCrawler) {
+      if (sim.player.onCrawler) {
+        this.resolveDeckWallCollisions(sim);
+      } else {
         const local = sim.worldToLocal(this.pos.x, this.pos.y, this.pos.z);
         const halfW = (sim.crawler.cols * TILE_SIZE) / 2 + 1.1;
         const halfL = (sim.crawler.rows * TILE_SIZE) / 2 + 0.5;
         const inFrontBody = Math.abs(local.lx) < halfW && local.lz > -halfL - 4.5 && local.lz < halfL;
         if (inFrontBody && this.pos.y < sim.crawler.y + DECK_HEIGHT - 1.2) {
-          // Gently push outward to nearest side
           const pushX = halfW - Math.abs(local.lx);
           const pushZFront = Math.abs(local.lz - (-halfL - 4.5));
           const pushZBack = Math.abs(halfL - local.lz);
@@ -333,7 +442,6 @@ export class PlayerController {
         }
       }
 
-      // Footsteps & head bob
       const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
       let bobY = 0;
       if (this.grounded && horizSpeed > 0.6) {
@@ -355,7 +463,6 @@ export class PlayerController {
       this.camera.rotation.x = this.pitch;
       this.camera.rotation.z = 0;
 
-      // Animate first-person Scrap Carbine viewmodel
       this.recoil = Math.max(0, this.recoil - safeDt * 7.5);
       if (this.flashTimer > 0) {
         this.flashTimer -= safeDt;
@@ -374,7 +481,6 @@ export class PlayerController {
       this.weaponGroup.rotation.x = this.recoil * 0.16 + reloadDip * 1.4;
       this.weaponGroup.rotation.y = isSprinting ? 0.22 : 0;
     } else if (mode === 'build') {
-      // Elevated tactical architect camera overlooking the Crawler deck!
       this.weaponGroup.visible = false;
       const distBack = Math.max(sim.crawler.cols, sim.crawler.rows) * TILE_SIZE * 0.85 + 10;
       const camLocal = new THREE.Vector3(0, DECK_HEIGHT + distBack * 0.92, distBack * 0.62);
@@ -383,7 +489,6 @@ export class PlayerController {
       this.camera.position.set(camW.x, camW.y, camW.z);
       this.camera.lookAt(lookW.x, lookW.y, lookW.z);
     } else if (mode === 'title') {
-      // Sweeping heroic showcase orbit around the Crawler in the golden desert!
       this.weaponGroup.visible = false;
       const t = performance.now() * 0.00018;
       const orbitR = 36;
@@ -398,12 +503,9 @@ export class PlayerController {
     return { isSprinting };
   }
 
-  /**
-   * Finds the closest interactable object in range of the player (Helm, Module, Loot Node, or Outpost).
-   */
   findInteractTarget(sim: GameSimulation, crawlerVisuals: CrawlerVisuals): InteractTarget | null {
-    // 1. Check Helm Console
     if (sim.player.onCrawler) {
+      // 1. Helm Console
       const helmW = sim.localToWorld(
         crawlerVisuals.helmLocalPos.x,
         crawlerVisuals.helmLocalPos.y + 1.2,
@@ -414,9 +516,9 @@ export class PlayerController {
         return { kind: 'helm', label: '[E] Take Helm — Pilot Crawler' };
       }
 
-      // 2. Check interactive deck modules
+      // 2. Interactive Deck Buildings (Cannon, House, Armory, Smithy, Medbay, Condenser, Refinery)
       let bestMod: PlacedModule | null = null;
-      let bestModDist = 5.4;
+      let bestModDist = 5.6;
       for (const mod of sim.crawler.modules) {
         const def = MODULE_DEFS[mod.type];
         if (!def.interactPrompt) continue;
@@ -435,9 +537,21 @@ export class PlayerController {
           label: MODULE_DEFS[bestMod.type].interactPrompt!,
         };
       }
+
+      // 3. Standing directly on an EMPTY deck plot -> prompt to build right on that plot!
+      const local = sim.worldToLocal(this.pos.x, this.pos.y, this.pos.z);
+      const plot = sim.getTileAtLocal(local.lx, local.lz);
+      if (plot && !sim.getModuleAt(plot.col, plot.row)) {
+        return {
+          kind: 'plot',
+          col: plot.col,
+          row: plot.row,
+          label: `[E] Build on Deck Plot [${plot.col + 1}, ${plot.row + 1}]`,
+        };
+      }
     }
 
-    // 3. Check nearby harvestable desert caches
+    // 4. Nearby harvestable desert caches
     let bestNodeId: string | null = null;
     let bestNodeLabel = '';
     let bestNodeDist = 5.2;
@@ -450,11 +564,17 @@ export class PlayerController {
         const name =
           node.kind === 'scrap'
             ? `Salvage Steel (+${node.amount})`
-            : node.kind === 'fuel'
-              ? `Diesel Drums (+${node.amount}L)`
-              : node.kind === 'water'
-                ? `Water Cache (+${node.amount}L)`
-                : 'Old-World Relic Core';
+            : node.kind === 'timber'
+              ? `Desert Timber (+${node.amount})`
+              : node.kind === 'alloy'
+                ? `Hardened Alloy (+${node.amount})`
+                : node.kind === 'cloth'
+                  ? `Woven Cloth (+${node.amount})`
+                  : node.kind === 'fuel'
+                    ? `Diesel Drums (+${node.amount}L)`
+                    : node.kind === 'water'
+                      ? `Water Cache (+${node.amount}L)`
+                      : 'Old-World Relic Core';
         bestNodeLabel = `[E] Scavenge ${name}`;
       }
     }
@@ -462,7 +582,7 @@ export class PlayerController {
       return { kind: 'node', nodeId: bestNodeId, label: bestNodeLabel };
     }
 
-    // 4. Check Outpost Trade Terminals
+    // 5. Outpost Trade Terminals
     for (const poi of sim.pois) {
       if (poi.kind !== 'outpost') continue;
       const d = Math.hypot(this.pos.x - poi.x, this.pos.z - poi.z);

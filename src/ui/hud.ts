@@ -1,6 +1,9 @@
 import { InteractTarget } from '../engine/playerController';
-import { GameSimulation } from '../game/simulation';
+import { formatMaterialCost, GameSimulation } from '../game/simulation';
 import {
+  ARMOR_ORDER,
+  ARMOR_SPECS,
+  ArmorId,
   ControlMode,
   EnemyState,
   MODULE_DEFS,
@@ -10,6 +13,9 @@ import {
   QuestId,
   THROTTLE_SPECS,
   TRADE_ITEMS,
+  WEAPON_ORDER,
+  WEAPON_SPECS,
+  WeaponId,
   WORLD_RADIUS,
 } from '../game/types';
 
@@ -23,6 +29,11 @@ export interface HUDCallbacks {
   onRotateBuildModule(): void;
   onBuildModule(): void;
   onDismantleModule(): void;
+  onRepairAllModules(): void;
+  onCraftWeapon(id: WeaponId): void;
+  onCraftAmmo(): void;
+  onCraftArmor(id: ArmorId): void;
+  onForgeHullPlating(): void;
   onUpgradeChassis(): void;
   onBuyItem(itemId: string): void;
   onSellItem(itemId: string): void;
@@ -67,7 +78,6 @@ export class GameHUD {
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - opts.dt);
     if (this.damageFlashTimer > 0) this.damageFlashTimer = Math.max(0, this.damageFlashTimer - opts.dt);
 
-    // For static/interactive modals (title, build, trade, ledger, paused, gameover), only rebuild DOM when signature changes
     if (mode !== 'foot' && mode !== 'helm' && mode !== 'cannon') {
       const sig = [
         mode,
@@ -76,12 +86,21 @@ export class GameHUD {
         opts.buildType,
         opts.buildRotation,
         Math.floor(sim.crawler.scrap),
+        Math.floor(sim.crawler.timber),
+        Math.floor(sim.crawler.alloy),
+        Math.floor(sim.crawler.cloth),
         Math.floor(sim.crawler.credits),
         Math.floor(sim.crawler.fuel),
         Math.floor(sim.crawler.waterReserve),
+        Math.floor(sim.crawler.hull),
         sim.crawler.relics,
         sim.crawler.tier,
-        sim.crawler.modules.length,
+        sim.crawler.modules.map((m) => `${m.id}:${Math.floor(m.hp)}`).join(','),
+        sim.player.equippedWeapon,
+        sim.player.unlockedWeapons.join(','),
+        sim.player.equippedArmor,
+        sim.player.unlockedArmors.join(','),
+        sim.player.ammo,
         opts.activeOutpost?.id ?? '',
         sim.quests.map((q) => `${q.progress}:${q.completed}:${q.claimed}`).join(','),
         opts.muted ? '1' : '0',
@@ -100,6 +119,10 @@ export class GameHUD {
         this.renderTitleScreen();
       } else if (mode === 'build') {
         this.renderBuildModal(sim, opts.buildCol, opts.buildRow, opts.buildType, opts.buildRotation);
+      } else if (mode === 'armory') {
+        this.renderArmoryModal(sim);
+      } else if (mode === 'smithy') {
+        this.renderSmithyModal(sim);
       } else if (mode === 'trade' && opts.activeOutpost) {
         this.renderTradeModal(sim, opts.activeOutpost);
       } else if (mode === 'ledger') {
@@ -112,7 +135,6 @@ export class GameHUD {
       return;
     }
 
-    // Live First-Person HUD (foot, helm, cannon)
     this.lastModalSignature = '';
     this.renderLiveHUD(opts);
   }
@@ -121,37 +143,37 @@ export class GameHUD {
     this.root.innerHTML = `
       <div class="title-overlay">
         <div>
-          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.1</span>
+          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.2</span>
         </div>
         <div class="title-hero">
           <div class="title-logo">CRAWL</div>
           <p class="title-sub">
             Command a colossal tracked fortress grinding slowly across an unforgiving desert basin.
-            Plot your heading, construct building-scale deck modules, leap off the ramp to scavenge wrecks on foot,
-            trade at frontier outposts, and outlast howling haboob sandstorms.
+            Scavenge Scrap, Timber, Alloy, and Cloth from desert wrecks—then build Cannons, Defensive Bulwark Walls,
+            Crew Houses, Armories, and Smithy Forges directly onto your expanding platform plots.
           </p>
           <div class="title-pillars">
             <div class="pillar-card">
-              <strong>COLOSSAL SLOW PLATFORM</strong>
-              Set throttle at the Helm and step off — raid wrecks on foot while your rig creeps forward.
+              <strong>BUILD ON DECK PLOTS</strong>
+              Walk onto any open plot [E] or press [B] to construct Cannons, Walls, Houses, Armories &amp; Smithies.
             </div>
             <div class="pillar-card">
-              <strong>MODULAR 2×2 → 4×4 DECK</strong>
-              Build Deck Cannons, Bulwark Walls, Medbays, Condensers, Refineries & Workshops.
+              <strong>PHYSICAL WALL DEFENSE</strong>
+              Rotate Bulwark Walls along exposed edges to physically block Raider gunfire aimed at you &amp; your buildings.
             </div>
             <div class="pillar-card">
-              <strong>DESERT SURVIVAL SIM</strong>
-              Balance Water, Diesel Fuel, Hull Integrity, and shelter from blinding Sandstorms.
+              <strong>ARMORY &amp; SMITHY CRAFTING</strong>
+              Craft Scatterguns, Rail Lances, Plasma Repeaters, and 4 tiers of forged Armor from scavenged loot.
             </div>
             <div class="pillar-card">
-              <strong>RAIDERS & SAND BEASTS</strong>
-              Fight Raider Skiffs, Dune Stalkers, and Sand Wurms with your Carbine or Deck Artillery.
+              <strong>SLOW CRAWL STRATEGY</strong>
+              Set throttle at the Helm and step off—scavenge wrecks on foot while your massive base rolls forward.
             </div>
           </div>
           <button id="btn-start-crawl" class="btn-primary">BOARD THE CRAWLER</button>
         </div>
         <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);">
-          WASD Move · Mouse Look · E Interact / Helm / Cannon · B Deck Architect · TAB Map &amp; Chassis Upgrades · H Foghorn
+          WASD Move · E Interact / Build on Plot / Craft · B Deck Architect · 1-4 Switch Weapons · TAB Map &amp; Upgrades · H Foghorn
         </div>
       </div>
     `;
@@ -172,8 +194,9 @@ export class GameHUD {
     const c = sim.crawler;
     const p = sim.player;
     const w = sim.weather;
+    const weaponSpec = WEAPON_SPECS[p.equippedWeapon];
+    const armorSpec = ARMOR_SPECS[p.equippedArmor];
 
-    // Compass markers calculation
     const compassMarkers: Array<{ label: string; angle: number; color: string }> = [
       { label: 'N', angle: 0, color: '#f5ebd8' },
       { label: 'E', angle: -Math.PI / 2, color: '#b4a38a' },
@@ -181,7 +204,6 @@ export class GameHUD {
       { label: 'W', angle: Math.PI / 2, color: '#b4a38a' },
     ];
 
-    // Always display Crawler Beacon on compass when player is on foot away from rig!
     if (!p.onCrawler) {
       const angToCrawler = Math.atan2(-(c.x - playerX), -(c.z - playerZ));
       compassMarkers.push({
@@ -220,7 +242,6 @@ export class GameHUD {
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         if (Math.abs(diff) > 1.3) return '';
-        // Left is positive diff (Three.js yaw increases turning left), right is negative diff
         const pct = 50 - (diff / 1.3) * 48;
         return `<span class="compass-marker" style="left:${pct.toFixed(1)}%;color:${m.color}">${m.label}</span>`;
       })
@@ -242,6 +263,11 @@ export class GameHUD {
     const fuelPct = Math.round((c.fuel / c.maxFuel) * 100);
     const hpPct = Math.round((p.health / p.maxHealth) * 100);
     const hydPct = Math.round((p.hydration / p.maxHydration) * 100);
+
+    const restedMins = Math.floor(p.restedBonusTimer / 60);
+    const restedSecs = Math.floor(p.restedBonusTimer % 60)
+      .toString()
+      .padStart(2, '0');
 
     const vignetteAlpha = Math.max(this.damageFlashTimer * 1.4, p.hydration < 18 ? 0.35 : 0);
     const stormEdge = w.intensity * 0.45;
@@ -271,7 +297,7 @@ export class GameHUD {
           <div class="compass-strip">${compassHtml}</div>
           <div class="compass-meta">
             <span>${p.onCrawler ? 'ABOARD CRAWLER DECK' : `ON FOOT · ${Math.round(p.distanceFromCrawler)}m FROM RIG`}</span>
-            <span>DAY ${sim.stats.daysElapsed} · ${c.cols}×${c.rows} CHASSIS</span>
+            <span>DAY ${sim.stats.daysElapsed} · ${c.cols}×${c.rows} PLOTS (${c.modules.length}/${c.cols * c.rows})</span>
           </div>
         </div>
 
@@ -280,6 +306,14 @@ export class GameHUD {
             <span class="weather-pill ${weatherClass}">${weatherLabel}</span>
             <span>${p.sheltered ? 'SHELTERED' : 'EXPOSED'}</span>
           </div>
+          ${
+            p.restedBonusTimer > 0
+              ? `<div class="weather-card hud-box" style="border-color:rgba(232,185,106,0.65);color:#ffe4a3;">
+                  <span>★ WELL-RESTED BUFF</span>
+                  <span>${restedMins}:${restedSecs}</span>
+                </div>`
+              : ''
+          }
           ${
             activeQuest
               ? `<div class="quest-tracker hud-box">
@@ -293,16 +327,18 @@ export class GameHUD {
 
         <div class="top-right-hud hud-box">
           <div class="crawler-header-row">
-            <span style="font-family:var(--font-mono);font-size:12px;font-weight:800;color:var(--accent-amber);">CRAWLER RIG</span>
+            <span style="font-family:var(--font-mono);font-size:12px;font-weight:800;color:var(--accent-amber);">CRAWLER STORES</span>
             <span class="throttle-badge">${THROTTLE_SPECS[c.throttle].label} · ${Math.abs(c.speed).toFixed(1)} m/s</span>
           </div>
           <div class="res-grid">
-            <div class="res-cell"><span>SCRAP</span><strong>${Math.floor(c.scrap)}/${c.maxScrap}</strong></div>
-            <div class="res-cell"><span>CREDITS</span><strong>${Math.floor(c.credits)}</strong></div>
+            <div class="res-cell"><span>SCRAP</span><strong>${Math.floor(c.scrap)}</strong></div>
+            <div class="res-cell"><span>TIMBER</span><strong style="color:#d9a066">${Math.floor(c.timber)}</strong></div>
+            <div class="res-cell"><span>ALLOY</span><strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></div>
+            <div class="res-cell"><span>CLOTH</span><strong style="color:#f0dfc4">${Math.floor(c.cloth)}</strong></div>
             <div class="res-cell"><span>FUEL</span><strong>${Math.floor(c.fuel)}/${c.maxFuel}L</strong></div>
             <div class="res-cell"><span>WATER</span><strong>${Math.floor(c.waterReserve)}/${c.maxWaterReserve}L</strong></div>
+            <div class="res-cell"><span>CREDITS</span><strong style="color:var(--accent-amber)">${Math.floor(c.credits)}</strong></div>
             <div class="res-cell"><span>RELICS</span><strong style="color:#ffd75e">${c.relics}</strong></div>
-            <div class="res-cell"><span>MODULES</span><strong>${c.modules.length}/${c.cols * c.rows}</strong></div>
           </div>
         </div>
 
@@ -320,7 +356,7 @@ export class GameHUD {
 
         <div class="bottom-left-hud hud-box">
           <div class="vital-row">
-            <div class="vital-head"><span>HEALTH</span><span>${hpPct}%</span></div>
+            <div class="vital-head"><span>HEALTH</span><span>${Math.ceil(p.health)}/${p.maxHealth}</span></div>
             <div class="vital-track"><div class="vital-fill" style="width:${hpPct}%;background:#e85342"></div></div>
           </div>
           <div class="vital-row">
@@ -336,26 +372,28 @@ export class GameHUD {
             <div class="vital-track"><div class="vital-fill" style="width:${fuelPct}%;background:#d4c73b"></div></div>
           </div>
           <div class="shelter-tag">
-            <span>STAMINA ${Math.round(p.stamina)}%</span>
+            <span style="color:${armorSpec.accentHex}">${armorSpec.name} (${Math.round(armorSpec.damageReduction * 100)}% ARMOR)</span>
             <span>MEDKITS: ${p.medkits} [X]</span>
           </div>
         </div>
 
         <div class="bottom-right-hud hud-box">
           <div class="weapon-row">
-            <span style="font-size:12px;color:var(--text-dim);">${mode === 'cannon' ? 'TWIN DECK CANNON' : 'SCRAP CARBINE'}</span>
+            <span style="font-size:12px;color:${mode === 'cannon' ? '#f0a43b' : weaponSpec.accentHex};font-weight:700;">
+              ${mode === 'cannon' ? 'TWIN DECK CANNON' : weaponSpec.name.toUpperCase()}
+            </span>
             <span>
               <span class="ammo-big">${mode === 'cannon' ? '∞' : p.magAmmo}</span>
               <span style="font-size:12px;color:var(--text-dim);">/${mode === 'cannon' ? 'HE' : p.ammo}</span>
             </span>
           </div>
           <div class="controls-mini">
+            <span class="key-chip">[E] Build/Use</span>
+            <span class="key-chip">[B] Deck Grid</span>
+            <span class="key-chip">[1-4] Weapons</span>
             <span class="key-chip">[Q] Drink</span>
-            <span class="key-chip">[R] Reload</span>
-            <span class="key-chip">[F] Weld Hull</span>
-            <span class="key-chip">[B] Build Deck</span>
+            <span class="key-chip">[F] Weld</span>
             <span class="key-chip">[TAB] Map/Upgrades</span>
-            <span class="key-chip">[H] Horn</span>
           </div>
         </div>
 
@@ -380,13 +418,15 @@ export class GameHUD {
     const c = sim.crawler;
     const occupied = sim.getModuleAt(selCol, selRow);
     const canBuild = sim.canPlaceModule(selType, selCol, selRow);
+    const anyDamaged = c.modules.some((m) => m.hp < m.maxHp - 0.5);
 
     let gridButtons = '';
     for (let r = 0; r < c.rows; r++) {
       for (let col = 0; col < c.cols; col++) {
         const mod = sim.getModuleAt(col, r);
         const isSel = col === selCol && r === selRow;
-        const label = mod ? MODULE_DEFS[mod.type].shortName : `EMPTY ${col + 1},${r + 1}`;
+        const hpTag = mod ? `<br><span style="font-size:9.5px;color:var(--text-dim)">${Math.ceil(mod.hp)}/${mod.maxHp} HP</span>` : '';
+        const label = mod ? `${MODULE_DEFS[mod.type].shortName}${hpTag}` : `PLOT ${col + 1},${r + 1}<br><span style="font-size:9.5px;color:var(--accent-teal)">OPEN</span>`;
         gridButtons += `
           <button
             class="deck-slot-btn ${isSel ? 'selected' : ''} ${mod ? 'occupied' : ''}"
@@ -400,11 +440,12 @@ export class GameHUD {
     const moduleCards = MODULE_ORDER.map((type) => {
       const def = MODULE_DEFS[type];
       const active = type === selType;
+      const affordable = sim.canAfford(def.cost).ok;
       return `
         <div class="module-card ${active ? 'selected' : ''}" data-mod-type="${type}">
           <div class="module-card-top">
             <span style="color:${def.accentHex}">${def.name}</span>
-            <span>${def.scrapCost} Scrap${def.creditCost ? ` · ${def.creditCost} Cr` : ''}</span>
+            <span style="color:${affordable ? '#d5f7e8' : '#ff9c8f'};font-size:11px;">${formatMaterialCost(def.cost)}</span>
           </div>
           <div class="module-card-desc">${def.description}</div>
         </div>
@@ -415,16 +456,18 @@ export class GameHUD {
       <div class="build-sidebar-wrap">
         <div class="build-panel">
           <div class="modal-head">
-            <h2>DECK ARCHITECT (${c.cols}×${c.rows})</h2>
+            <h2>DECK PLOTS (${c.cols}×${c.rows})</h2>
             <button id="btn-close-build" class="btn-secondary">CLOSE [B]</button>
           </div>
-          <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);display:flex;justify-content:space-between;">
-            <span>SCRAP: <strong style="color:var(--text-main)">${Math.floor(c.scrap)}</strong></span>
-            <span>CREDITS: <strong style="color:var(--text-main)">${Math.floor(c.credits)}</strong></span>
-            <span>FACING: <strong style="color:var(--accent-amber)">${rotation * 90}°</strong></span>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-family:var(--font-mono);font-size:11px;padding:7px 8px;background:rgba(0,0,0,0.35);border-radius:4px;">
+            <span>SCRAP <strong>${Math.floor(c.scrap)}</strong></span>
+            <span>TIMBER <strong style="color:#d9a066">${Math.floor(c.timber)}</strong></span>
+            <span>ALLOY <strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></span>
+            <span>CLOTH <strong style="color:#f0dfc4">${Math.floor(c.cloth)}</strong></span>
           </div>
-          <div style="font-size:11px;color:var(--text-dim);font-family:var(--font-mono);">
-            ▲ FRONT HELM BRIDGE (10m × 10m PER PLOT)
+          <div style="font-size:11px;color:var(--text-dim);font-family:var(--font-mono);display:flex;justify-content:space-between;">
+            <span>▲ FRONT HELM BRIDGE</span>
+            <span>FACING: <strong style="color:var(--accent-amber)">${rotation * 90}°</strong></span>
           </div>
           <div class="deck-grid-ui" style="grid-template-columns: repeat(${c.cols}, 1fr);">
             ${gridButtons}
@@ -433,11 +476,16 @@ export class GameHUD {
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${
               occupied
-                ? `<button id="btn-dismantle" class="btn-secondary btn-danger" style="flex:1">DISMANTLE ${MODULE_DEFS[occupied.type].shortName} (+65% SCRAP)</button>`
+                ? `<button id="btn-dismantle" class="btn-secondary btn-danger" style="flex:1">DISMANTLE ${MODULE_DEFS[occupied.type].shortName} (+65% LOOT)</button>`
                 : `<button id="btn-construct" class="btn-primary" style="flex:1;padding:10px 14px;font-size:13px;" ${canBuild.ok ? '' : 'disabled'}>BUILD ${MODULE_DEFS[selType].shortName}</button>
                    <button id="btn-rotate" class="btn-secondary">ROTATE</button>`
             }
           </div>
+          ${
+            anyDamaged
+              ? `<button id="btn-repair-mods" class="btn-secondary" style="border-color:var(--accent-teal);color:#ccffef;">REPAIR ALL DAMAGED WALLS &amp; BUILDINGS</button>`
+              : ''
+          }
           ${!occupied && !canBuild.ok ? `<div style="font-size:12px;color:#ff9c8f;font-family:var(--font-mono);">${canBuild.message}</div>` : ''}
 
           <div class="module-list">${moduleCards}</div>
@@ -449,6 +497,7 @@ export class GameHUD {
     this.root.querySelector('#btn-construct')?.addEventListener('click', () => this.cb.onBuildModule());
     this.root.querySelector('#btn-dismantle')?.addEventListener('click', () => this.cb.onDismantleModule());
     this.root.querySelector('#btn-rotate')?.addEventListener('click', () => this.cb.onRotateBuildModule());
+    this.root.querySelector('#btn-repair-mods')?.addEventListener('click', () => this.cb.onRepairAllModules());
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-slot-col]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -459,6 +508,145 @@ export class GameHUD {
       card.addEventListener('click', () => {
         this.cb.onSelectBuildModule(card.dataset.modType as ModuleType);
       });
+    });
+  }
+
+  private renderArmoryModal(sim: GameSimulation): void {
+    const c = sim.crawler;
+    const p = sim.player;
+    const ammoOk = sim.canAfford({ scrap: 10, alloy: 4 }).ok;
+
+    const weaponRows = WEAPON_ORDER.map((id) => {
+      const spec = WEAPON_SPECS[id];
+      const unlocked = p.unlockedWeapons.includes(id);
+      const equipped = p.equippedWeapon === id;
+      const canCraft = sim.canAfford(spec.cost).ok;
+      const btnText = equipped ? 'EQUIPPED' : unlocked ? 'EQUIP' : `CRAFT (${formatMaterialCost(spec.cost)})`;
+      return `
+        <div class="trade-row" style="${equipped ? 'border-color:var(--accent-teal);background:rgba(56,226,181,0.1);' : ''}">
+          <div>
+            <div style="font-family:var(--font-mono);font-size:14px;font-weight:800;color:${spec.accentHex};">${spec.name}</div>
+            <div style="font-size:12px;color:var(--text-dim);margin-top:2px;">${spec.description}</div>
+            <div style="font-family:var(--font-mono);font-size:11px;color:#e8d8be;margin-top:5px;">
+              DMG: ${spec.damage}${spec.pellets > 1 ? ` × ${spec.pellets} pellets` : ''} · MAG: ${spec.magSize} · FIRE RATE: ${(1 / spec.fireRate).toFixed(1)}/s${spec.splashRadius > 0 ? ` · SPLASH ${spec.splashRadius}m` : ''}
+            </div>
+          </div>
+          <button
+            class="${unlocked ? 'btn-secondary' : 'btn-primary'}"
+            style="padding:9px 14px;font-size:11.5px;flex-shrink:0;"
+            data-craft-weapon="${id}"
+            ${equipped || (!unlocked && !canCraft) ? 'disabled' : ''}
+          >${btnText}</button>
+        </div>
+      `;
+    }).join('');
+
+    this.root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2>ARMORY — WEAPONS &amp; ORDNANCE BENCH</h2>
+            <button id="btn-close-armory" class="btn-secondary">LEAVE [ESC]</button>
+          </div>
+          <div style="display:flex;gap:16px;flex-wrap:wrap;font-family:var(--font-mono);font-size:12px;padding:8px 12px;background:rgba(0,0,0,0.32);border-radius:4px;">
+            <span>SCRAP: <strong>${Math.floor(c.scrap)}</strong></span>
+            <span>TIMBER: <strong style="color:#d9a066">${Math.floor(c.timber)}</strong></span>
+            <span>ALLOY: <strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></span>
+            <span>RELICS: <strong style="color:#ffd75e">${c.relics}</strong></span>
+            <span>RESERVE AMMO: <strong style="color:var(--accent-amber)">${p.ammo}</strong></span>
+          </div>
+          <div class="trade-table">
+            ${weaponRows}
+            <div class="trade-row">
+              <div>
+                <div style="font-family:var(--font-mono);font-size:13.5px;font-weight:700;color:var(--accent-amber);">Press Ammunition Batch (+24 Rounds)</div>
+                <div style="font-size:12px;color:var(--text-dim);">Craft fresh desert ordnance cartridges for all personal weapons.</div>
+              </div>
+              <button id="btn-craft-ammo" class="btn-secondary" ${ammoOk ? '' : 'disabled'}>CRAFT (10 Scrap · 4 Alloy)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-close-armory')?.addEventListener('click', () => this.cb.onCloseModal());
+    this.root.querySelector('#btn-craft-ammo')?.addEventListener('click', () => this.cb.onCraftAmmo());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-craft-weapon]').forEach((b) => {
+      b.addEventListener('click', () => this.cb.onCraftWeapon(b.dataset.craftWeapon as WeaponId));
+    });
+  }
+
+  private renderSmithyModal(sim: GameSimulation): void {
+    const c = sim.crawler;
+    const p = sim.player;
+    const hullForgeOk = c.hull < c.maxHull - 0.5 && sim.canAfford({ scrap: 14, alloy: 5 }).ok;
+    const anyDamagedMods = c.modules.some((m) => m.hp < m.maxHp - 0.5);
+
+    const armorRows = ARMOR_ORDER.map((id) => {
+      const spec = ARMOR_SPECS[id];
+      const unlocked = p.unlockedArmors.includes(id);
+      const equipped = p.equippedArmor === id;
+      const canCraft = sim.canAfford(spec.cost).ok;
+      const btnText = equipped ? 'EQUIPPED' : unlocked ? 'EQUIP' : `FORGE (${formatMaterialCost(spec.cost)})`;
+      return `
+        <div class="trade-row" style="${equipped ? 'border-color:var(--accent-teal);background:rgba(56,226,181,0.1);' : ''}">
+          <div>
+            <div style="font-family:var(--font-mono);font-size:14px;font-weight:800;color:${spec.accentHex};">${spec.name}</div>
+            <div style="font-size:12px;color:var(--text-dim);margin-top:2px;">${spec.description}</div>
+            <div style="font-family:var(--font-mono);font-size:11px;color:#e8d8be;margin-top:5px;">
+              DAMAGE REDUCTION: ${Math.round(spec.damageReduction * 100)}% · MAX HP: +${spec.maxHealthBonus} · STORM RESIST: ${Math.round(spec.stormResist * 100)}%
+            </div>
+          </div>
+          <button
+            class="${unlocked ? 'btn-secondary' : 'btn-primary'}"
+            style="padding:9px 14px;font-size:11.5px;flex-shrink:0;"
+            data-craft-armor="${id}"
+            ${equipped || (!unlocked && !canCraft) ? 'disabled' : ''}
+          >${btnText}</button>
+        </div>
+      `;
+    }).join('');
+
+    this.root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2>SMITHY FORGE — ARMOR &amp; HULL REINFORCEMENT</h2>
+            <button id="btn-close-smithy" class="btn-secondary">LEAVE [ESC]</button>
+          </div>
+          <div style="display:flex;gap:16px;flex-wrap:wrap;font-family:var(--font-mono);font-size:12px;padding:8px 12px;background:rgba(0,0,0,0.32);border-radius:4px;">
+            <span>SCRAP: <strong>${Math.floor(c.scrap)}</strong></span>
+            <span>ALLOY: <strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></span>
+            <span>CLOTH: <strong style="color:#f0dfc4">${Math.floor(c.cloth)}</strong></span>
+            <span>RELICS: <strong style="color:#ffd75e">${c.relics}</strong></span>
+            <span>HULL: <strong style="color:var(--accent-amber)">${Math.floor(c.hull)}/${c.maxHull}</strong></span>
+          </div>
+          <div class="trade-table">
+            ${armorRows}
+            <div class="trade-row">
+              <div>
+                <div style="font-family:var(--font-mono);font-size:13.5px;font-weight:700;color:var(--accent-amber);">Forge Reinforced Hull Plating (+95 Hull)</div>
+                <div style="font-size:12px;color:var(--text-dim);">Hammer fresh desert-alloy plates onto the Crawler's main chassis.</div>
+              </div>
+              <button id="btn-forge-hull" class="btn-secondary" ${hullForgeOk ? '' : 'disabled'}>FORGE (14 Scrap · 5 Alloy)</button>
+            </div>
+            <div class="trade-row">
+              <div>
+                <div style="font-family:var(--font-mono);font-size:13.5px;font-weight:700;color:var(--accent-teal);">Repair All Deck Bulwark Walls &amp; Buildings</div>
+                <div style="font-size:12px;color:var(--text-dim);">Restore full HP to every wall and structure on your Crawler deck.</div>
+              </div>
+              <button id="btn-smithy-repair-mods" class="btn-secondary" ${anyDamagedMods ? '' : 'disabled'}>${anyDamagedMods ? 'REPAIR ALL' : 'ALL 100% HP'}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-close-smithy')?.addEventListener('click', () => this.cb.onCloseModal());
+    this.root.querySelector('#btn-forge-hull')?.addEventListener('click', () => this.cb.onForgeHullPlating());
+    this.root.querySelector('#btn-smithy-repair-mods')?.addEventListener('click', () => this.cb.onRepairAllModules());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-craft-armor]').forEach((b) => {
+      b.addEventListener('click', () => this.cb.onCraftArmor(b.dataset.craftArmor as ArmorId));
     });
   }
 
@@ -495,13 +683,15 @@ export class GameHUD {
             <button id="btn-close-trade" class="btn-secondary">LEAVE [ESC]</button>
           </div>
           <div style="font-size:13px;color:var(--text-dim);">${outpost.description}</div>
-          <div style="display:flex;gap:18px;flex-wrap:wrap;font-family:var(--font-mono);font-size:12.5px;padding:8px 12px;background:rgba(0,0,0,0.3);border-radius:4px;">
+          <div style="display:flex;gap:14px;flex-wrap:wrap;font-family:var(--font-mono);font-size:12px;padding:8px 12px;background:rgba(0,0,0,0.3);border-radius:4px;">
             <span>CREDITS: <strong style="color:var(--accent-amber)">${Math.floor(c.credits)}</strong></span>
-            <span>SCRAP: <strong>${Math.floor(c.scrap)}/${c.maxScrap}</strong></span>
-            <span>FUEL: <strong>${Math.floor(c.fuel)}/${c.maxFuel}L</strong></span>
-            <span>WATER: <strong>${Math.floor(c.waterReserve)}/${c.maxWaterReserve}L</strong></span>
+            <span>SCRAP: <strong>${Math.floor(c.scrap)}</strong></span>
+            <span>TIMBER: <strong style="color:#d9a066">${Math.floor(c.timber)}</strong></span>
+            <span>ALLOY: <strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></span>
+            <span>CLOTH: <strong style="color:#f0dfc4">${Math.floor(c.cloth)}</strong></span>
+            <span>FUEL: <strong>${Math.floor(c.fuel)}L</strong></span>
+            <span>WATER: <strong>${Math.floor(c.waterReserve)}L</strong></span>
             <span>RELICS: <strong style="color:#ffd75e">${c.relics}</strong></span>
-            <span>AMMO: <strong>${sim.player.ammo}</strong></span>
           </div>
 
           ${
@@ -642,7 +832,6 @@ export class GameHUD {
     ctx.fillStyle = '#18120c';
     ctx.fillRect(0, 0, w, h);
 
-    // Basin rings
     ctx.strokeStyle = 'rgba(240, 164, 59, 0.2)';
     ctx.lineWidth = 1;
     for (const r of [0.33, 0.66, 1.0]) {
@@ -651,7 +840,6 @@ export class GameHUD {
       ctx.stroke();
     }
 
-    // POIs
     for (const poi of sim.pois) {
       const px = cx + poi.x * scale;
       const py = cy + poi.z * scale;
@@ -674,7 +862,6 @@ export class GameHUD {
       }
     }
 
-    // Nearby enemies
     ctx.fillStyle = '#ff5442';
     for (const e of enemies) {
       if (e.state === 'dead') continue;
@@ -682,7 +869,6 @@ export class GameHUD {
       ctx.fillRect(cx + e.x * scale - 1.5, cy + e.z * scale - 1.5, 3, 3);
     }
 
-    // Crawler marker with heading triangle
     const crx = cx + sim.crawler.x * scale;
     const cry = cy + sim.crawler.z * scale;
     ctx.save();
@@ -697,7 +883,6 @@ export class GameHUD {
     ctx.fill();
     ctx.restore();
 
-    // Player dot
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.arc(cx + playerX * scale, cy + playerZ * scale, 3, 0, Math.PI * 2);
@@ -740,7 +925,9 @@ export class GameHUD {
             <div>DISTANCE CRAWLED: <strong>${Math.round(sim.stats.distanceCrawled)}m</strong></div>
             <div>CACHES SALVAGED: <strong>${sim.stats.nodesHarvested}</strong></div>
             <div>THREATS DEFEATED: <strong>${sim.stats.enemiesDefeated}</strong></div>
-            <div>MODULES BUILT: <strong>${sim.stats.modulesBuilt}</strong></div>
+            <div>BUILDINGS BUILT: <strong>${sim.stats.modulesBuilt}</strong></div>
+            <div>ITEMS CRAFTED: <strong>${sim.stats.itemsCrafted}</strong></div>
+            <div>SHOTS BLOCKED BY WALLS: <strong>${sim.stats.shotsBlockedByWalls}</strong></div>
             <div>CHASSIS TIER: <strong>Mk ${sim.crawler.tier} (${sim.crawler.cols}×${sim.crawler.rows})</strong></div>
           </div>
           <button id="btn-gameover-restart" class="btn-primary">LAUNCH NEW CRAWLER</button>
