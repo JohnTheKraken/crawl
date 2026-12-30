@@ -1,9 +1,17 @@
 import * as THREE from 'three';
+import {
+  ENEMY_COLLISION_RADIUS,
+  PLAYER_RADIUS,
+  resolveCircleAABB2D,
+  resolveCircleVsStaticCollider,
+  resolveDeckCollisionsLocal,
+} from '../game/collision';
 import { GameSimulation } from '../game/simulation';
 import { getTerrainHeight } from '../game/terrain';
 import {
   ControlMode,
   DECK_HEIGHT,
+  EnemyState,
   MODULE_DEFS,
   PlacedModule,
   POI,
@@ -207,55 +215,72 @@ export class PlayerController {
   }
 
   /**
-   * Solid cover collision against Bulwark Walls on the Crawler deck so they feel physical and protect you.
+   * Resolves player against ALL solid deck buildings (preserving walk-in doorways),
+   * the Helm console, and perimeter deck railings.
    */
-  private resolveDeckWallCollisions(sim: GameSimulation): void {
+  private resolveDeckCollisions(sim: GameSimulation, crawlerVisuals: CrawlerVisuals): void {
     const local = sim.worldToLocal(this.pos.x, this.pos.y, this.pos.z);
-    let lx = local.lx;
-    let lz = local.lz;
-    let modified = false;
+    const res = resolveDeckCollisionsLocal(
+      local.lx,
+      local.ly,
+      local.lz,
+      PLAYER_RADIUS,
+      sim.crawler.cols,
+      sim.crawler.rows,
+      sim.crawler.modules,
+      crawlerVisuals.helmLocalPos.z,
+    );
+    if (res.hit) {
+      const world = sim.localToWorld(res.lx, local.ly, res.lz);
+      this.pos.x = world.x;
+      this.pos.z = world.z;
+    }
+  }
 
-    for (const mod of sim.crawler.modules) {
-      if (mod.type !== 'wall') continue;
-      const tile = sim.getTileLocalCenter(mod.col, mod.row);
-      const dx = lx - tile.lx;
-      const dz = lz - tile.lz;
-      const rot = (mod.rotation * Math.PI) / 2;
-      const cosR = Math.cos(rot);
-      const sinR = Math.sin(rot);
-      // Transform player position into wall-local frame
-      const rx = dx * cosR - dz * sinR;
-      const rz = dx * sinR + dz * cosR;
-
-      // Wall slab sits at rx in [-4.8, 4.8], rz in [-4.6, -2.4]
-      const minX = -4.9;
-      const maxX = 4.9;
-      const minZ = -4.75;
-      const maxZ = -2.35;
-
-      if (rx > minX && rx < maxX && rz > minZ && rz < maxZ) {
-        const pushLeft = Math.abs(rx - minX);
-        const pushRight = Math.abs(maxX - rx);
-        const pushFront = Math.abs(rz - minZ);
-        const pushBack = Math.abs(maxZ - rz);
-        const minPush = Math.min(pushLeft, pushRight, pushFront, pushBack);
-        let newRx = rx;
-        let newRz = rz;
-        if (minPush === pushFront) newRz = minZ;
-        else if (minPush === pushBack) newRz = maxZ;
-        else if (minPush === pushLeft) newRx = minX;
-        else newRx = maxX;
-
-        lx = tile.lx + newRx * cosR + newRz * sinR;
-        lz = tile.lz - newRx * sinR + newRz * cosR;
-        modified = true;
+  /**
+   * Resolves player against all static desert world obstacles (mesas, rocks, pylons, wrecks,
+   * outpost bunkers, trade kiosks, palm trunks, raider camp walls) and solid enemy bodies.
+   */
+  private resolveWorldAndEnemyCollisions(sim: GameSimulation, enemies: EnemyState[]): void {
+    // 1. Static desert world obstacles
+    for (const col of sim.worldColliders) {
+      const res = resolveCircleVsStaticCollider(
+        this.pos.x,
+        this.pos.y,
+        this.pos.z,
+        PLAYER_RADIUS,
+        this.eyeHeight,
+        col,
+      );
+      if (res.hit) {
+        this.pos.x = res.x;
+        this.pos.z = res.z;
       }
     }
 
-    if (modified) {
-      const world = sim.localToWorld(lx, local.ly, lz);
-      this.pos.x = world.x;
-      this.pos.z = world.z;
+    // 2. Live enemies (solid body separation so you never pass through Raiders, Stalkers, Skiffs, or Wurms!)
+    for (const e of enemies) {
+      if (e.state === 'dead') continue;
+      // Skip if player is high up on the Crawler deck above a ground enemy
+      if (Math.abs(this.pos.y - e.y) > 3.2) continue;
+
+      const enemyR = ENEMY_COLLISION_RADIUS[e.kind];
+      const minDist = PLAYER_RADIUS + enemyR;
+      const dx = this.pos.x - e.x;
+      const dz = this.pos.z - e.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minDist * minDist) {
+        const dist = Math.sqrt(distSq);
+        const nx = dist > 1e-4 ? dx / dist : 1;
+        const nz = dist > 1e-4 ? dz / dist : 0;
+        const overlap = minDist - dist;
+        // Heavy vehicles/wurms push player fully; lighter raiders share push
+        const playerShare = e.kind === 'raider' ? 0.65 : 0.9;
+        this.pos.x += nx * overlap * playerShare;
+        this.pos.z += nz * overlap * playerShare;
+        e.x -= nx * overlap * (1 - playerShare);
+        e.z -= nz * overlap * (1 - playerShare);
+      }
     }
   }
 
@@ -265,6 +290,7 @@ export class PlayerController {
     crawlerVisuals: CrawlerVisuals,
     mode: ControlMode,
     delta: { crawlerDx: number; crawlerDy: number; crawlerDz: number; crawlerDyaw: number },
+    enemies: EnemyState[] = [],
   ): { isSprinting: boolean } {
     const safeDt = Math.min(0.05, dt);
 
@@ -417,29 +443,22 @@ export class PlayerController {
       }
 
       if (sim.player.onCrawler) {
-        this.resolveDeckWallCollisions(sim);
+        this.resolveDeckCollisions(sim, crawlerVisuals);
       } else {
+        // Solid Crawler track pods & underbelly collision when on the desert floor
         const local = sim.worldToLocal(this.pos.x, this.pos.y, this.pos.z);
-        const halfW = (sim.crawler.cols * TILE_SIZE) / 2 + 1.1;
-        const halfL = (sim.crawler.rows * TILE_SIZE) / 2 + 0.5;
-        const inFrontBody = Math.abs(local.lx) < halfW && local.lz > -halfL - 4.5 && local.lz < halfL;
-        if (inFrontBody && this.pos.y < sim.crawler.y + DECK_HEIGHT - 1.2) {
-          const pushX = halfW - Math.abs(local.lx);
-          const pushZFront = Math.abs(local.lz - (-halfL - 4.5));
-          const pushZBack = Math.abs(halfL - local.lz);
-          let newLx = local.lx;
-          let newLz = local.lz;
-          if (pushX <= pushZFront && pushX <= pushZBack) {
-            newLx = local.lx >= 0 ? halfW : -halfW;
-          } else if (pushZFront < pushZBack) {
-            newLz = -halfL - 4.5;
-          } else {
-            newLz = halfL + 0.4;
+        const halfW = (sim.crawler.cols * TILE_SIZE) / 2 + 1.15;
+        const halfL = (sim.crawler.rows * TILE_SIZE) / 2 + 0.4;
+        if (this.pos.y < sim.crawler.y + DECK_HEIGHT - 1.1) {
+          const trackRes = resolveCircleAABB2D(local.lx, local.lz, PLAYER_RADIUS, -halfW, halfW, -halfL - 4.4, halfL);
+          if (trackRes.hit) {
+            const pushed = sim.localToWorld(trackRes.x, 0, trackRes.z);
+            this.pos.x = pushed.x;
+            this.pos.z = pushed.z;
           }
-          const pushed = sim.localToWorld(newLx, 0, newLz);
-          this.pos.x = pushed.x;
-          this.pos.z = pushed.z;
         }
+        // Solid desert rocks, mesas, wrecks, outposts, camp walls, AND enemies!
+        this.resolveWorldAndEnemyCollisions(sim, enemies);
       }
 
       const horizSpeed = Math.hypot(this.vel.x, this.vel.z);

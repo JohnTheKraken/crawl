@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { generateScenicProps, SCENIC_MESAS } from '../game/collision';
 import { getTerrainHeight } from '../game/terrain';
 import { POI, WeatherState, WORLD_RADIUS } from '../game/types';
 import { ProceduralTextureSet } from './textures';
@@ -94,47 +95,30 @@ export function createDesertWorld(
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Scenic Mesas, Boulders, Ancient Rib Bones & Rusted Pylons across the basin
+  // Scenic Mesas, Boulders, Ancient Rib Bones & Rusted Pylons (1:1 synced with collision.ts)
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x9b5d3b, roughness: 0.92, metalness: 0.05 });
   const boneMat = new THREE.MeshStandardMaterial({ color: 0xe3d7be, roughness: 0.85, metalness: 0.02 });
   const rustMat = new THREE.MeshStandardMaterial({ map: textures.rustPlate, roughness: 0.82, metalness: 0.45 });
 
-  // Distant sandstone mesas for horizon silhouettes & navigation landmarks
-  const mesaCoords: Array<[number, number, number, number]> = [
-    [-460, -410, 68, 42],
-    [490, -390, 82, 54],
-    [470, 440, 74, 48],
-    [-480, 420, 90, 58],
-    [0, -560, 95, 52],
-    [570, 40, 64, 38],
-    [-550, -60, 72, 46],
-    [220, 460, 55, 34],
-  ];
-  for (const [mx, mz, rad, h] of mesaCoords) {
-    const my = getTerrainHeight(mx, mz);
-    const mesa = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.65, rad, h, 7), rockMat);
-    mesa.position.set(mx, my + h * 0.42, mz);
-    mesa.rotation.y = (mx + mz) * 0.01;
+  for (const m of SCENIC_MESAS) {
+    const my = getTerrainHeight(m.x, m.z);
+    const mesa = new THREE.Mesh(new THREE.CylinderGeometry(m.radius * 0.65, m.radius, m.height, 8), rockMat);
+    mesa.position.set(m.x, my + m.height * 0.42, m.z);
+    mesa.rotation.y = (m.x + m.z) * 0.01;
     mesa.castShadow = true;
     mesa.receiveShadow = true;
     group.add(mesa);
   }
 
-  // Scattered sandstone spires, desert boulders, and ancient leviathan ribs
-  for (let i = 0; i < 65; i++) {
-    const ang = i * 2.39996;
-    const dist = 75 + ((i * 83) % (WORLD_RADIUS - 150));
-    const rx = Math.cos(ang) * dist;
-    const rz = Math.sin(ang) * dist;
-    // Keep clear of POIs
-    if (pois.some((p) => Math.hypot(p.x - rx, p.z - rz) < p.radius + 18)) continue;
-    const ry = getTerrainHeight(rx, rz);
+  const scenicProps = generateScenicProps(pois);
+  for (let i = 0; i < scenicProps.length; i++) {
+    const prop = scenicProps[i];
+    const ry = getTerrainHeight(prop.x, prop.z);
 
-    if (i % 9 === 0) {
-      // Giant bleached desert leviathan ribcage arc
+    if (prop.kind === 'ribs') {
       const ribGroup = new THREE.Group();
-      ribGroup.position.set(rx, ry, rz);
-      ribGroup.rotation.y = ang;
+      ribGroup.position.set(prop.x, ry, prop.z);
+      ribGroup.rotation.y = prop.angle;
       for (let r = 0; r < 4; r++) {
         const rib = new THREE.Mesh(new THREE.TorusGeometry(6 + r * 0.5, 0.45, 6, 14, Math.PI * 0.72), boneMat);
         rib.position.set(0, -1.2, r * 3.8);
@@ -143,11 +127,10 @@ export function createDesertWorld(
         ribGroup.add(rib);
       }
       group.add(ribGroup);
-    } else if (i % 7 === 0) {
-      // Tilted rusted desert power pylon
+    } else if (prop.kind === 'pylon') {
       const pylon = new THREE.Group();
-      pylon.position.set(rx, ry, rz);
-      pylon.rotation.set(0.16, ang, 0.12);
+      pylon.position.set(prop.x, ry, prop.z);
+      pylon.rotation.set(0.14, prop.angle, 0.1);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.65, 16, 6), rustMat);
       pole.position.y = 7.5;
       pole.castShadow = true;
@@ -157,10 +140,9 @@ export function createDesertWorld(
       pylon.add(cross);
       group.add(pylon);
     } else {
-      const s = 1.6 + (i % 5) * 1.1;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rockMat);
-      rock.position.set(rx, ry + s * 0.35, rz);
-      rock.scale.set(1.2, 0.7, 1.0);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(prop.radius, 0), rockMat);
+      rock.position.set(prop.x, ry + prop.radius * 0.35, prop.z);
+      rock.scale.set(1.05, 0.78, 1.0);
       rock.rotation.set(i, i * 0.7, 0);
       rock.castShadow = true;
       rock.receiveShadow = true;

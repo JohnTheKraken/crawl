@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import {
+  ENEMY_COLLISION_RADIUS,
+  getModuleLocalBoxes,
+  pointHitsStaticCollider,
+  resolveCircleAABB2D,
+  resolveCircleVsStaticCollider,
+} from '../game/collision';
 import { GameSimulation } from '../game/simulation';
 import { getTerrainHeight } from '../game/terrain';
 import { DECK_HEIGHT, EnemyKind, EnemyState, MODULE_DEFS, PlacedModule, TILE_SIZE, WEAPON_SPECS } from '../game/types';
@@ -15,8 +22,8 @@ export interface CombatCallbacks {
 }
 
 /**
- * Pure geometric test: checks whether a point in Crawler-local space hits a placed deck building or Bulwark Wall.
- * Bulwark Walls sit along the rotated -Z edge of their plot and intercept incoming shots before reaching players/buildings behind them.
+ * Exact geometric test: checks whether a point in Crawler-local space hits a placed deck building or Bulwark Wall.
+ * Uses the exact same rotated local boxes as physical player collision so visuals and hitboxes align 1:1.
  */
 export function hitTestDeckModules(
   sim: GameSimulation,
@@ -24,36 +31,37 @@ export function hitTestDeckModules(
   ly: number,
   lz: number,
 ): PlacedModule | null {
-  if (ly < DECK_HEIGHT - 0.3 || ly > DECK_HEIGHT + 4.8) return null;
+  const relY = ly - DECK_HEIGHT;
+  if (relY < -0.3 || relY > 5.0) return null;
 
-  // Check Bulwark Walls first so outer ramparts always intercept fire before interior buildings
-  for (const mod of sim.crawler.modules) {
-    if (mod.type !== 'wall') continue;
-    const tile = sim.getTileLocalCenter(mod.col, mod.row);
-    const dx = lx - tile.lx;
-    const dz = lz - tile.lz;
-    const rot = (mod.rotation * Math.PI) / 2;
-    const cosR = Math.cos(rot);
-    const sinR = Math.sin(rot);
-    const rx = dx * cosR - dz * sinR;
-    const rz = dx * sinR + dz * cosR;
+  // Test Bulwark Walls first so outer ramparts always intercept fire before interior buildings
+  for (const pass of ['wall', 'other'] as const) {
+    for (const mod of sim.crawler.modules) {
+      if (pass === 'wall' && mod.type !== 'wall') continue;
+      if (pass === 'other' && (mod.type === 'wall' || !MODULE_DEFS[mod.type].blocksProjectiles)) continue;
 
-    if (Math.abs(rx) <= 4.85 && rz >= -4.7 && rz <= -1.8 && ly <= DECK_HEIGHT + 4.35) {
-      return mod;
-    }
-  }
+      const tile = sim.getTileLocalCenter(mod.col, mod.row);
+      const dx = lx - tile.lx;
+      const dz = lz - tile.lz;
+      const rot = (mod.rotation * Math.PI) / 2;
+      const cosR = Math.cos(rot);
+      const sinR = Math.sin(rot);
+      const rx = dx * cosR - dz * sinR;
+      const rz = dx * sinR + dz * cosR;
 
-  // Then check other placed deck buildings (House, Armory, Smithy, Cannon, Medbay, etc.)
-  for (const mod of sim.crawler.modules) {
-    if (mod.type === 'wall') continue;
-    if (!MODULE_DEFS[mod.type].blocksProjectiles) continue;
-    const tile = sim.getTileLocalCenter(mod.col, mod.row);
-    if (
-      Math.abs(lx - tile.lx) <= 4.2 &&
-      Math.abs(lz - tile.lz) <= 4.2 &&
-      ly <= DECK_HEIGHT + 4.2
-    ) {
-      return mod;
+      const boxes = getModuleLocalBoxes(mod.type);
+      for (const box of boxes) {
+        if (
+          rx >= box.minX - 0.15 &&
+          rx <= box.maxX + 0.15 &&
+          rz >= box.minZ - 0.15 &&
+          rz <= box.maxZ + 0.15 &&
+          relY >= box.minY - 0.15 &&
+          relY <= box.maxY + 0.25
+        ) {
+          return mod;
+        }
+      }
     }
   }
 
@@ -347,7 +355,54 @@ export class CombatAISystem {
         }
       }
 
+      // Enforce solid Enemy vs Crawler Tracks/Chassis collision so enemies never drive/clip through your rig!
+      const enemyRadius = ENEMY_COLLISION_RADIUS[e.kind];
+      const localE = this.sim.worldToLocal(e.x, e.y, e.z);
+      const cHalfW = (crawler.cols * TILE_SIZE) / 2 + 1.3;
+      const cHalfL = (crawler.rows * TILE_SIZE) / 2 + 0.6;
+      const crawlerPush = resolveCircleAABB2D(localE.lx, localE.lz, enemyRadius, -cHalfW, cHalfW, -cHalfL - 4.5, cHalfL + 0.5);
+      if (crawlerPush.hit) {
+        const pushedW = this.sim.localToWorld(crawlerPush.x, 0, crawlerPush.z);
+        e.x = pushedW.x;
+        e.z = pushedW.z;
+      }
+
+      // Enforce solid Enemy vs Static World Obstacles (mesas, rocks, wrecks, outpost bunkers, camp walls)
+      for (const col of this.sim.worldColliders) {
+        const colRes = resolveCircleVsStaticCollider(e.x, e.y, e.z, enemyRadius, 2.5, col);
+        if (colRes.hit) {
+          e.x = colRes.x;
+          e.z = colRes.z;
+        }
+      }
+
       e.y = getTerrainHeight(e.x, e.z);
+    }
+
+    // 2b. Solid Enemy-vs-Enemy separation so Raiders, Stalkers & Skiffs fan out cleanly instead of stacking
+    for (let a = 0; a < this.enemies.length; a++) {
+      const ea = this.enemies[a];
+      if (ea.state === 'dead') continue;
+      const ra = ENEMY_COLLISION_RADIUS[ea.kind];
+      for (let b = a + 1; b < this.enemies.length; b++) {
+        const eb = this.enemies[b];
+        if (eb.state === 'dead') continue;
+        const rb = ENEMY_COLLISION_RADIUS[eb.kind];
+        const minDist = ra + rb;
+        const dx = eb.x - ea.x;
+        const dz = eb.z - ea.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDist * minDist) {
+          const d = Math.sqrt(dSq);
+          const nx = d > 1e-4 ? dx / d : 1;
+          const nz = d > 1e-4 ? dz / d : 0;
+          const halfOverlap = (minDist - d) * 0.5;
+          ea.x -= nx * halfOverlap;
+          ea.z -= nz * halfOverlap;
+          eb.x += nx * halfOverlap;
+          eb.z += nz * halfOverlap;
+        }
+      }
     }
 
     // 3. Autonomous Defense Assist for Unmanned Deck Cannons
@@ -403,12 +458,12 @@ export class CombatAISystem {
       }
     }
 
-    // 4. Advance Projectiles & Resolve Collisions (including physical Bulwark Wall & Building Blocking!)
+    // 4. Advance Projectiles & Resolve Collisions (including physical Bulwark Wall, Building & World Obstacle Blocking!)
     for (let i = entities.projectiles.length - 1; i >= 0; i--) {
       const p = entities.projectiles[i];
       p.life -= safeDt;
       if (p.splashRadius > 2.5) {
-        p.vy -= 14.5 * safeDt; // Heavy artillery gravity arc
+        p.vy -= 14.5 * safeDt;
       }
       p.x += p.vx * safeDt;
       p.y += p.vy * safeDt;
@@ -418,11 +473,22 @@ export class CombatAISystem {
       let hit = false;
       const groundY = getTerrainHeight(p.x, p.z);
 
-      if (p.fromPlayer) {
+      // Solid static world obstacles (mesas, rocks, wrecks, outpost bunkers, raider camp barricades) block ALL projectiles
+      for (const col of this.sim.worldColliders) {
+        if (pointHitsStaticCollider(p.x, p.y, p.z, col)) {
+          hit = true;
+          if (p.splashRadius <= 0) {
+            entities.spawnExplosion(p.x, p.y, p.z, 1.0, 0xdba86e);
+          }
+          break;
+        }
+      }
+
+      if (!hit && p.fromPlayer) {
         for (const e of this.enemies) {
           if (e.state === 'dead') continue;
-          const hitRadius = e.kind === 'wurm' ? 4.2 : e.kind === 'skiff' ? 3.2 : 1.7;
-          const d = Math.hypot(p.x - e.x, p.y - (e.y + 1.5), p.z - e.z);
+          const hitRadius = ENEMY_COLLISION_RADIUS[e.kind] + 0.55;
+          const d = Math.hypot(p.x - e.x, p.y - (e.y + 1.35), p.z - e.z);
           if (d < hitRadius) {
             hit = true;
             if (p.splashRadius <= 0) {
@@ -431,21 +497,19 @@ export class CombatAISystem {
             break;
           }
         }
-      } else {
-        // FIRST: Check if a Bulwark Wall or Deck Building physically intercepts the incoming shot!
+      } else if (!hit) {
         const local = this.sim.worldToLocal(p.x, p.y, p.z);
         const hitModule = hitTestDeckModules(this.sim, local.lx, local.ly, local.lz);
         if (hitModule) {
           hit = true;
           const res = this.sim.damageModule(hitModule.id, p.damage);
           if (res.wasWall) {
-            entities.spawnExplosion(p.x, p.y, p.z, 1.4, 0xffe082); // Metallic spark deflection on wall!
+            entities.spawnExplosion(p.x, p.y, p.z, 1.4, 0xffe082);
             cb.onWallBlock();
           } else {
             entities.spawnExplosion(p.x, p.y, p.z, 2.2, 0xff7b24);
           }
         } else {
-          // Otherwise check Player or Lower Crawler Hull
           const dPlayer = Math.hypot(p.x - playerPos.x, p.y - (playerPos.y + 1.1), p.z - playerPos.z);
           if (dPlayer < 1.35) {
             hit = true;

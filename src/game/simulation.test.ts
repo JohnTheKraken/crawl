@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { hitTestDeckModules } from '../engine/combatAI';
+import {
+  PLAYER_RADIUS,
+  pointHitsStaticCollider,
+  resolveCircleVsStaticCollider,
+  resolveDeckCollisionsLocal,
+} from './collision';
 import { GameSimulation } from './simulation';
 import { getTerrainHeight } from './terrain';
 import { ARMOR_SPECS, DECK_HEIGHT, MODULE_DEFS, WEAPON_SPECS } from './types';
@@ -185,5 +191,79 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
   it('produces deterministic desert terrain elevations', () => {
     expect(getTerrainHeight(42, -77)).toBe(getTerrainHeight(42, -77));
     expect(Number.isFinite(getTerrainHeight(500, 500))).toBe(true);
+  });
+
+  it('enforces solid deck building colliders while keeping Crew House doorways and rear ramp gateway walkable', () => {
+    const sim = new GameSimulation();
+    // Place Crew House on (1, 0)
+    expect(sim.placeModule('house', 1, 0, 0).ok).toBe(true);
+    const tile = sim.getTileLocalCenter(1, 0);
+
+    // Pushing into the Crew House solid side wall should collide and push outward
+    const sideWallHit = resolveDeckCollisionsLocal(
+      tile.lx - 3.7,
+      DECK_HEIGHT,
+      tile.lz,
+      PLAYER_RADIUS,
+      sim.crawler.cols,
+      sim.crawler.rows,
+      sim.crawler.modules,
+      -12.1,
+    );
+    expect(sideWallHit.hit).toBe(true);
+
+    // Walking right through the center front doorway (rx=0, rz=3.6) should pass cleanly!
+    const doorwayPass = resolveDeckCollisionsLocal(
+      tile.lx,
+      DECK_HEIGHT,
+      tile.lz + 3.6,
+      PLAYER_RADIUS,
+      sim.crawler.cols,
+      sim.crawler.rows,
+      sim.crawler.modules,
+      -12.1,
+    );
+    expect(doorwayPass.hit).toBe(false);
+
+    // Side deck railing blocks walking off the side edge
+    const sideRailHit = resolveDeckCollisionsLocal(
+      -10.0,
+      DECK_HEIGHT,
+      0,
+      PLAYER_RADIUS,
+      sim.crawler.cols,
+      sim.crawler.rows,
+      sim.crawler.modules,
+      -12.1,
+    );
+    expect(sideRailHit.hit).toBe(true);
+    expect(sideRailHit.lx).toBeGreaterThan(-9.5);
+
+    // Rear central ramp gateway (lx=0, lz=10) remains cleanly open
+    const rampPass = resolveDeckCollisionsLocal(
+      0,
+      DECK_HEIGHT,
+      9.9,
+      PLAYER_RADIUS,
+      sim.crawler.cols,
+      sim.crawler.rows,
+      sim.crawler.modules,
+      -12.1,
+    );
+    expect(rampPass.hit).toBe(false);
+  });
+
+  it('blocks entities and projectiles against solid world mesas, outpost bunkers, and derelict wrecks', () => {
+    const sim = new GameSimulation();
+    const bunker = sim.worldColliders.find((c) => c.tag === 'outpost_bunker')!;
+    expect(bunker).toBeDefined();
+    expect(bunker.kind).toBe('obb');
+
+    if (bunker.kind === 'obb') {
+      const midY = (bunker.minY + bunker.maxY) / 2;
+      const push = resolveCircleVsStaticCollider(bunker.cx + 1, bunker.minY + 0.5, bunker.cz, PLAYER_RADIUS, 1.75, bunker);
+      expect(push.hit).toBe(true);
+      expect(pointHitsStaticCollider(bunker.cx, midY, bunker.cz, bunker)).toBe(true);
+    }
   });
 });

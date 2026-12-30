@@ -161,111 +161,209 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
     return g;
   }
 
+  const hpBars = new Map<string, { barBg: THREE.Mesh; barFill: THREE.Mesh }>();
+
   function createEnemyMesh(enemy: EnemyState): THREE.Group {
     const g = new THREE.Group();
+    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.55, metalness: 0.75 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x4a3425, roughness: 0.88 });
+    const crimsonCloth = new THREE.MeshStandardMaterial({ color: 0x992e22, roughness: 0.85 });
 
     if (enemy.kind === 'raider') {
-      // Wasteland Raider Marauder (Red hood/scarf, scrap armor, desert rifle)
-      const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.38, 0.48, 1.35, 8),
-        new THREE.MeshStandardMaterial({ color: 0x8c2f23, roughness: 0.85 }),
-      );
-      body.position.y = 1.05;
-      body.castShadow = true;
-      g.add(body);
+      // Articulated Wasteland Raider Marauder (boots, legs, armored vest, cloak, arms, helmet + glowing visor, rifle)
+      for (const lx of [-0.18, 0.18]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.82, 0.24), leatherMat);
+        leg.position.set(lx, 0.41, 0);
+        leg.castShadow = true;
+        g.add(leg);
+      }
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.78, 0.42), crimsonCloth);
+      torso.position.set(0, 1.18, 0);
+      torso.castShadow = true;
+      g.add(torso);
 
-      const head = new THREE.Mesh(
-        new THREE.SphereGeometry(0.32, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0x3d3632, roughness: 0.7 }),
-      );
-      head.position.y = 1.95;
+      const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.46, 0.48), darkMetal);
+      chestPlate.position.set(0, 1.24, -0.02);
+      g.add(chestPlate);
+
+      const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.08), crimsonCloth);
+      cloak.position.set(0, 1.05, 0.26);
+      cloak.rotation.x = 0.14;
+      g.add(cloak);
+
+      const shoulderL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.55, 0.22), leatherMat);
+      shoulderL.position.set(-0.44, 1.22, -0.14);
+      shoulderL.rotation.x = 0.55;
+      g.add(shoulderL);
+
+      const shoulderR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.55, 0.22), leatherMat);
+      shoulderR.position.set(0.42, 1.22, -0.2);
+      shoulderR.rotation.x = 0.85;
+      g.add(shoulderR);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 10, 8), darkMetal);
+      head.position.set(0, 1.82, 0);
+      head.castShadow = true;
       g.add(head);
 
       const goggles = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.14, 0.18),
-        new THREE.MeshBasicMaterial({ color: 0xff9f1c }),
+        new THREE.BoxGeometry(0.38, 0.12, 0.16),
+        new THREE.MeshBasicMaterial({ color: 0xffa62b }),
       );
-      goggles.position.set(0, 1.98, -0.26);
+      goggles.position.set(0, 1.84, -0.22);
       g.add(goggles);
 
-      const rifle = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 0.16, 1.35),
-        new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.7 }),
-      );
-      rifle.position.set(0.36, 1.35, -0.55);
+      const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 1.25), darkMetal);
+      rifle.position.set(0.34, 1.28, -0.68);
       g.add(rifle);
     } else if (enemy.kind === 'skiff') {
-      // Fast Spiked Raider Sand-Skiff Desert Buggy
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 4.8), rustMat);
-      chassis.position.y = 1.05;
-      chassis.castShadow = true;
-      g.add(chassis);
+      // Tight, Grounded Spiked Raider Sand-Skiff Desert Buggy
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.9, 4.7), rustMat);
+      body.position.set(0, 0.98, 0);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      g.add(body);
 
-      const cage = new THREE.Mesh(
-        new THREE.BoxGeometry(2.1, 1.1, 2.2),
-        new THREE.MeshStandardMaterial({ color: 0x992b1f, roughness: 0.75 }),
-      );
-      cage.position.set(0, 2.0, 0.2);
-      cage.castShadow = true;
-      g.add(cage);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.55, 1.7), crimsonCloth);
+      hood.position.set(0, 1.48, -1.35);
+      hood.rotation.x = 0.14;
+      hood.castShadow = true;
+      g.add(hood);
 
-      const turret = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.16, 2.1, 6),
-        new THREE.MeshStandardMaterial({ color: 0x1e2024, metalness: 0.7 }),
-      );
+      // Front Ramming Bumper + Spikes
+      const ram = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.45, 0.35), darkMetal);
+      ram.position.set(0, 0.85, -2.5);
+      g.add(ram);
+      for (const sx of [-1.05, 0, 1.05]) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.8, 5), darkMetal);
+        spike.rotation.x = -Math.PI / 2;
+        spike.position.set(sx, 0.85, -2.95);
+        g.add(spike);
+      }
+
+      // Open Roll Cage & Gunner
+      for (const [rx, rz] of [[-1.05, -0.3], [1.05, -0.3], [-1.05, 1.6], [1.05, 1.6]]) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.3, 6), darkMetal);
+        bar.position.set(rx, 2.0, rz);
+        g.add(bar);
+      }
+      const roofFrame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 2.0), crimsonCloth);
+      roofFrame.position.set(0, 2.65, 0.65);
+      g.add(roofFrame);
+
+      const gunner = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.0, 8), leatherMat);
+      gunner.position.set(0, 1.95, 0.65);
+      g.add(gunner);
+
+      const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 2.2, 8), darkMetal);
       turret.rotation.x = Math.PI / 2;
-      turret.position.set(0, 2.7, -0.9);
+      turret.position.set(0, 2.85, -0.55);
       g.add(turret);
 
-      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.9 });
-      for (const [wx, wz] of [[-1.45, -1.5], [1.45, -1.5], [-1.45, 1.5], [1.45, 1.5]]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.45, 10), wheelMat);
+      const headlights = new THREE.Mesh(
+        new THREE.BoxGeometry(1.7, 0.2, 0.12),
+        new THREE.MeshBasicMaterial({ color: 0xffd166 }),
+      );
+      headlights.position.set(0, 1.15, -2.38);
+      g.add(headlights);
+
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.92 });
+      for (const [wx, wz] of [[-1.45, -1.55], [1.45, -1.55], [-1.45, 1.55], [1.45, 1.55]]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.5, 12), wheelMat);
         w.rotation.z = Math.PI / 2;
-        w.position.set(wx, 0.68, wz);
+        w.position.set(wx, 0.7, wz);
+        w.castShadow = true;
         g.add(w);
       }
     } else if (enemy.kind === 'stalker') {
-      // Chitinous 6-Legged Dune Stalker Desert Predator
-      const chitinMat = new THREE.MeshStandardMaterial({ color: 0x4b3526, roughness: 0.55, metalness: 0.2 });
-      const carapace = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), chitinMat);
-      carapace.scale.set(1.0, 0.65, 1.55);
-      carapace.position.y = 1.15;
-      carapace.castShadow = true;
-      g.add(carapace);
+      // Grounded Chitinous 6-Legged Dune Stalker with Mandibles & Armored Abdomen
+      const chitinMat = new THREE.MeshStandardMaterial({ color: 0x4b3526, roughness: 0.52, metalness: 0.25 });
+      const plateMat = new THREE.MeshStandardMaterial({ color: 0x6b4b34, roughness: 0.6 });
 
+      const thorax = new THREE.Mesh(new THREE.SphereGeometry(1.0, 10, 8), chitinMat);
+      thorax.scale.set(1.0, 0.62, 1.25);
+      thorax.position.set(0, 0.95, -0.2);
+      thorax.castShadow = true;
+      g.add(thorax);
+
+      const abdomen = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8), plateMat);
+      abdomen.scale.set(0.9, 0.7, 1.35);
+      abdomen.position.set(0, 1.05, 1.25);
+      abdomen.castShadow = true;
+      g.add(abdomen);
+
+      // Glowing Eye Cluster & Curved Mandibles
       const eyes = new THREE.Mesh(
-        new THREE.BoxGeometry(0.8, 0.25, 0.35),
+        new THREE.BoxGeometry(0.78, 0.22, 0.28),
         new THREE.MeshBasicMaterial({ color: 0xffb703 }),
       );
-      eyes.position.set(0, 1.25, -1.55);
+      eyes.position.set(0, 1.08, -1.35);
       g.add(eyes);
 
-      for (let side of [-1, 1]) {
+      for (const side of [-1, 1]) {
+        const fang = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.75, 5), darkMetal);
+        fang.rotation.x = -Math.PI / 2;
+        fang.rotation.z = side * 0.25;
+        fang.position.set(side * 0.42, 0.78, -1.6);
+        g.add(fang);
+
         for (let l = -1; l <= 1; l++) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.2, 0.2), chitinMat);
-          leg.position.set(side * 1.25, 0.75, l * 0.85);
-          leg.rotation.z = -side * 0.55;
-          g.add(leg);
+          // Upper femur + grounded lower tibia
+          const upper = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.18, 0.2), chitinMat);
+          upper.position.set(side * 1.05, 0.95, l * 0.85);
+          upper.rotation.z = side * 0.28;
+          g.add(upper);
+
+          const lower = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.95, 0.18), plateMat);
+          lower.position.set(side * 1.52, 0.48, l * 0.85);
+          lower.rotation.z = -side * 0.18;
+          g.add(lower);
         }
       }
     } else if (enemy.kind === 'wurm') {
-      // Apex Segmented Sand Wurm Leviathan
-      const skinMat = new THREE.MeshStandardMaterial({ color: 0x73492e, roughness: 0.8 });
-      for (let seg = 0; seg < 6; seg++) {
-        const rad = 2.1 - seg * 0.22;
-        const ring = new THREE.Mesh(new THREE.SphereGeometry(rad, 10, 10), skinMat);
-        ring.position.set(0, 1.8 + Math.sin(seg * 0.8) * 1.1, seg * 2.3);
+      // Apex Armored Segmented Sand Wurm with Dorsal Spines & Glowing Maw
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0x73492e, roughness: 0.78 });
+      const spineMat = new THREE.MeshStandardMaterial({ color: 0x3b271b, roughness: 0.65 });
+      for (let seg = 0; seg < 7; seg++) {
+        const rad = 2.15 - seg * 0.2;
+        const ring = new THREE.Mesh(new THREE.SphereGeometry(rad, 12, 10), skinMat);
+        const sy = Math.max(rad * 0.75, 1.85 + Math.sin(seg * 0.8) * 0.85);
+        ring.position.set(0, sy, seg * 2.15);
         ring.castShadow = true;
         g.add(ring);
+
+        const spine = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.1, 5), spineMat);
+        spine.position.set(0, sy + rad * 0.95, seg * 2.15);
+        g.add(spine);
       }
       const maw = new THREE.Mesh(
-        new THREE.TorusGeometry(1.5, 0.35, 8, 12),
+        new THREE.TorusGeometry(1.55, 0.38, 8, 14),
         new THREE.MeshBasicMaterial({ color: 0xff5a26 }),
       );
-      maw.position.set(0, 1.9, -1.8);
+      maw.position.set(0, 1.9, -1.75);
       g.add(maw);
     }
 
+    // Crisp World-Space Floating HP Bar (shown once enemy takes damage)
+    const barY = enemy.kind === 'wurm' ? 5.2 : enemy.kind === 'skiff' ? 3.8 : 2.55;
+    const barW = enemy.kind === 'wurm' ? 4.2 : enemy.kind === 'skiff' ? 2.8 : 1.6;
+    const barBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(barW, 0.22),
+      new THREE.MeshBasicMaterial({ color: 0x1a120d, side: THREE.DoubleSide }),
+    );
+    barBg.position.set(0, barY, 0);
+    barBg.visible = false;
+    g.add(barBg);
+
+    const barFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(barW - 0.08, 0.14),
+      new THREE.MeshBasicMaterial({ color: 0xff4d36, side: THREE.DoubleSide }),
+    );
+    barFill.position.set(0, barY, 0.02);
+    barFill.visible = false;
+    g.add(barFill);
+
+    hpBars.set(enemy.id, { barBg, barFill });
     return g;
   }
 
@@ -305,18 +403,27 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
         mesh.position.set(e.x, e.y, e.z);
         mesh.rotation.y = e.yaw;
 
-        // Subtle locomotion bob
         if (e.kind === 'stalker') {
-          mesh.position.y += Math.abs(Math.sin(clock * 10 + e.x)) * 0.25;
+          mesh.position.y += Math.abs(Math.sin(clock * 10 + e.x)) * 0.18;
         } else if (e.kind === 'wurm') {
-          mesh.position.y += Math.sin(clock * 3.5) * 0.6;
+          mesh.position.y += Math.sin(clock * 3.5) * 0.35;
         }
 
-        // Hit flash pulse
         if (e.hitFlash > 0) {
-          mesh.scale.setScalar(1.0 + e.hitFlash * 0.14);
+          mesh.scale.setScalar(1.0 + e.hitFlash * 0.12);
         } else {
           mesh.scale.setScalar(1.0);
+        }
+
+        const bar = hpBars.get(e.id);
+        if (bar) {
+          const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
+          const damaged = ratio < 0.999;
+          bar.barBg.visible = damaged;
+          bar.barFill.visible = damaged;
+          if (damaged) {
+            bar.barFill.scale.x = Math.max(0.02, ratio);
+          }
         }
       }
 
@@ -324,6 +431,7 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
         if (!aliveIds.has(id)) {
           enemyGroup.remove(mesh);
           enemyMeshes.delete(id);
+          hpBars.delete(id);
         }
       }
       void dt;

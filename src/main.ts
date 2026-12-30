@@ -439,7 +439,7 @@ function tick(now: number): void {
     }
   }
 
-  player.update(dt, sim, crawlerVisuals, mode, delta);
+  player.update(dt, sim, crawlerVisuals, mode, delta, combatAI.enemies);
 
   if (player.firing && player.pointerLocked) {
     if (mode === 'foot' && !player.isReloading()) {

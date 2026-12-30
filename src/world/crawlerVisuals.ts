@@ -453,13 +453,16 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
         g.add(sideW);
       }
 
-      // Front door flanking walls
+      // Front door flanking walls + doorway header lintel framing the 2.5m walk-in doorway
       for (const fx of [-2.55, 2.55]) {
         const frontW = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.7, 0.4), wrapMat(woodMat));
         frontW.position.set(fx, 1.95, 3.6);
         frontW.castShadow = !preview;
         g.add(frontW);
       }
+      const doorLintel = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.85, 0.48), wrapMat(woodDarkMat));
+      doorLintel.position.set(0, 3.4, 3.6);
+      g.add(doorLintel);
 
       // Warm Glowing Porch Lantern
       const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), wrapMat(lanternMat));
@@ -557,13 +560,21 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       hood.castShadow = !preview;
       g.add(hood);
 
-      // Heavy Forging Anvil on Timber Stump
+      // Heavy Forging Anvil on Timber Stump + Forging Hammer
       const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.72, 0.85, 8), wrapMat(woodDarkMat));
       stump.position.set(0.6, 0.42, 0.6);
       g.add(stump);
       const anvil = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 0.7), wrapMat(alloyMat));
       anvil.position.set(0.6, 1.1, 0.6);
       g.add(anvil);
+      const hammerHandle = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 0.08), wrapMat(woodMat));
+      hammerHandle.position.set(0.7, 1.42, 0.58);
+      hammerHandle.rotation.y = 0.4;
+      g.add(hammerHandle);
+      const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.32), wrapMat(darkSteelMat));
+      hammerHead.position.set(0.45, 1.44, 0.48);
+      hammerHead.rotation.y = 0.4;
+      g.add(hammerHead);
 
       // Quenching Water Barrel
       const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.25, 10), wrapMat(blueTankMat));

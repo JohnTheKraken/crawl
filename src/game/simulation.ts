@@ -1,4 +1,5 @@
-import { createInitialHarvestNodes, createInitialPOIs, getCrawlerSlopeAngles } from './terrain';
+import { buildWorldStaticColliders, resolveCircleVsStaticCollider, SolidCollider } from './collision';
+import { createInitialHarvestNodes, createInitialPOIs, getCrawlerSlopeAngles, getTerrainHeight } from './terrain';
 import {
   ARMOR_SPECS,
   ArmorId,
@@ -151,6 +152,7 @@ export class GameSimulation {
   weather: WeatherState;
   pois: POI[];
   nodes: HarvestNode[];
+  worldColliders: SolidCollider[];
   quests: Quest[];
   stats: GameStats;
   notifications: NotificationEntry[] = [];
@@ -162,6 +164,7 @@ export class GameSimulation {
   constructor() {
     this.pois = createInitialPOIs();
     this.nodes = createInitialHarvestNodes(this.pois);
+    this.worldColliders = buildWorldStaticColliders(this.pois, getTerrainHeight);
     this.quests = createInitialQuests();
     this.stats = {
       distanceCrawled: 0,
@@ -956,6 +959,26 @@ export class GameSimulation {
       if (this.crawler.throttle > 0) {
         this.crawler.throttle = 0;
         this.pushNotification('Canyon Rim reached — steer back toward the basin.', 'warn', 4.0);
+      }
+    }
+
+    // Prevent the massive Crawler from passing through sandstone Mesas, Outpost Bunkers, or huge Wrecks
+    const crawlerFootprintRadius = Math.max(this.crawler.cols, this.crawler.rows) * TILE_SIZE * 0.52;
+    for (const col of this.worldColliders) {
+      if (col.tag !== 'mesa' && col.tag !== 'outpost_bunker' && col.tag !== 'wreck_hull' && col.tag !== 'camp_tower') {
+        continue;
+      }
+      const res = resolveCircleVsStaticCollider(
+        this.crawler.x,
+        this.crawler.y,
+        this.crawler.z,
+        crawlerFootprintRadius,
+        8.0,
+        col,
+      );
+      if (res.hit) {
+        this.crawler.x = res.x;
+        this.crawler.z = res.z;
       }
     }
 
