@@ -1,0 +1,436 @@
+import * as THREE from 'three';
+import { GameSimulation } from '../game/simulation';
+import { getTerrainHeight } from '../game/terrain';
+import { EnemyKind, EnemyState } from '../game/types';
+import { CrawlerVisuals } from '../world/crawlerVisuals';
+import { EntitiesVisuals } from '../world/entitiesVisuals';
+
+export interface CombatCallbacks {
+  onRifleShot(): void;
+  onCannonShot(): void;
+  onExplosion(): void;
+  onHitMarker(): void;
+  onPlayerDamaged(): void;
+}
+
+export class CombatAISystem {
+  enemies: EnemyState[] = [];
+  private nextEnemySeq = 1;
+  private rifleCooldown = 0;
+  private manualCannonCooldown = 0;
+  private roamSpawnTimer = 42;
+
+  constructor(private sim: GameSimulation) {
+    this.seedInitialEnemies();
+  }
+
+  private spawnEnemy(kind: EnemyKind, x: number, z: number): EnemyState {
+    const specs: Record<EnemyKind, { hp: number; speed: number }> = {
+      raider: { hp: 55, speed: 5.4 },
+      skiff: { hp: 135, speed: 12.5 },
+      stalker: { hp: 75, speed: 8.8 },
+      wurm: { hp: 280, speed: 9.2 },
+    };
+    const spec = specs[kind];
+    const e: EnemyState = {
+      id: `enemy_${this.nextEnemySeq++}`,
+      kind,
+      x,
+      y: getTerrainHeight(x, z),
+      z,
+      yaw: Math.random() * Math.PI * 2,
+      hp: spec.hp,
+      maxHp: spec.hp,
+      speed: spec.speed,
+      attackCooldown: 1 + Math.random() * 1.5,
+      state: 'patrol',
+      homeX: x,
+      homeZ: z,
+      hitFlash: 0,
+      orbitDir: Math.random() > 0.5 ? 1 : -1,
+    };
+    this.enemies.push(e);
+    return e;
+  }
+
+  private seedInitialEnemies(): void {
+    this.enemies = [];
+    for (const poi of this.sim.pois) {
+      if (poi.kind === 'wreck') {
+        this.spawnEnemy('raider', poi.x + 14, poi.z - 10);
+        this.spawnEnemy('stalker', poi.x - 16, poi.z + 12);
+      } else if (poi.kind === 'oasis') {
+        this.spawnEnemy('stalker', poi.x + 12, poi.z + 9);
+        this.spawnEnemy('stalker', poi.x - 14, poi.z - 11);
+      } else if (poi.kind === 'raider_camp') {
+        this.spawnEnemy('raider', poi.x + 10, poi.z + 8);
+        this.spawnEnemy('raider', poi.x - 11, poi.z - 6);
+        this.spawnEnemy('skiff', poi.x + 22, poi.z - 14);
+      }
+    }
+    // Apex Sand Wurm lurking in the northern deep dunes!
+    this.spawnEnemy('wurm', -90, -350);
+    this.spawnEnemy('skiff', 95, -110);
+  }
+
+  firePlayerRifle(
+    camera: THREE.PerspectiveCamera,
+    entities: EntitiesVisuals,
+    cb: CombatCallbacks,
+  ): boolean {
+    if (this.rifleCooldown > 0) return false;
+    if (this.sim.player.magAmmo <= 0) return false;
+
+    this.rifleCooldown = 0.22;
+    this.sim.player.magAmmo -= 1;
+    cb.onRifleShot();
+
+    const origin = new THREE.Vector3();
+    const dir = new THREE.Vector3(0, 0, -1);
+    camera.getWorldPosition(origin);
+    dir.applyQuaternion(camera.quaternion).normalize();
+
+    // Fast glowing brass tracer slug
+    entities.spawnProjectile({
+      x: origin.x + dir.x * 1.1,
+      y: origin.y - 0.1 + dir.y * 1.1,
+      z: origin.z + dir.z * 1.1,
+      vx: dir.x * 145,
+      vy: dir.y * 145,
+      vz: dir.z * 145,
+      fromPlayer: true,
+      damage: 24,
+      splashRadius: 0,
+      color: 0xffe066,
+      radius: 0.14,
+    });
+    return true;
+  }
+
+  fireManualCannon(
+    moduleId: string,
+    crawlerVisuals: CrawlerVisuals,
+    entities: EntitiesVisuals,
+    cb: CombatCallbacks,
+  ): boolean {
+    if (this.manualCannonCooldown > 0) return false;
+    const muzzle = crawlerVisuals.getCannonMuzzleWorld(moduleId);
+    if (!muzzle) return false;
+
+    this.manualCannonCooldown = 0.92;
+    cb.onCannonShot();
+
+    const shellSpeed = 95;
+    entities.spawnProjectile({
+      x: muzzle.pos.x,
+      y: muzzle.pos.y,
+      z: muzzle.pos.z,
+      vx: muzzle.dir.x * shellSpeed,
+      vy: muzzle.dir.y * shellSpeed + 3.5,
+      vz: muzzle.dir.z * shellSpeed,
+      fromPlayer: true,
+      damage: 85,
+      splashRadius: 9.5,
+      color: 0xff8c2b,
+      radius: 0.36,
+    });
+    entities.spawnExplosion(muzzle.pos.x, muzzle.pos.y, muzzle.pos.z, 1.8, 0xffd266);
+    return true;
+  }
+
+  update(
+    dt: number,
+    playerPos: THREE.Vector3,
+    mountedCannonId: string | null,
+    crawlerVisuals: CrawlerVisuals,
+    entities: EntitiesVisuals,
+    cb: CombatCallbacks,
+  ): void {
+    const safeDt = Math.min(0.06, dt);
+    if (this.rifleCooldown > 0) this.rifleCooldown -= safeDt;
+    if (this.manualCannonCooldown > 0) this.manualCannonCooldown -= safeDt;
+
+    const crawler = this.sim.crawler;
+
+    // 1. Periodic desert ambush spawner (keeps the dunes exciting without overwhelming)
+    this.roamSpawnTimer -= safeDt;
+    if (this.roamSpawnTimer <= 0) {
+      this.roamSpawnTimer = 68;
+      const aliveCount = this.enemies.filter((e) => e.state !== 'dead').length;
+      if (aliveCount < 18) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 125 + Math.random() * 55;
+        const sx = crawler.x + Math.cos(ang) * dist;
+        const sz = crawler.z + Math.sin(ang) * dist;
+        // Avoid spawning right inside an outpost safe zone
+        const safe = !this.sim.pois.some((p) => p.kind === 'outpost' && Math.hypot(p.x - sx, p.z - sz) < 55);
+        if (safe) {
+          const roll = Math.random();
+          if (roll < 0.45) {
+            this.spawnEnemy('skiff', sx, sz);
+            this.sim.pushNotification('Raider Sand-Skiff spotted approaching on the dunes!', 'warn', 4.5);
+          } else if (roll < 0.85) {
+            this.spawnEnemy('stalker', sx, sz);
+            this.spawnEnemy('stalker', sx + 6, sz - 5);
+          } else {
+            this.spawnEnemy('raider', sx, sz);
+            this.spawnEnemy('raider', sx - 5, sz + 4);
+          }
+        }
+      }
+    }
+
+    // 2. Update All Enemy AI
+    for (const e of this.enemies) {
+      if (e.state === 'dead') continue;
+      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - safeDt * 5);
+      if (e.attackCooldown > 0) e.attackCooldown -= safeDt;
+
+      const dPlayer = Math.hypot(playerPos.x - e.x, playerPos.z - e.z);
+      const dCrawler = Math.hypot(crawler.x - e.x, crawler.z - e.z);
+      const aggroRange = e.kind === 'skiff' ? 145 : e.kind === 'wurm' ? 120 : 88;
+
+      // Target player if on foot and nearby, otherwise target the Crawler!
+      const targetPlayer = !this.sim.player.onCrawler && dPlayer < dCrawler + 15;
+      const tx = targetPlayer ? playerPos.x : crawler.x;
+      const tz = targetPlayer ? playerPos.z : crawler.z;
+      const ty = targetPlayer ? playerPos.y + 1.1 : crawler.y + 3.2;
+      const targetDist = Math.hypot(tx - e.x, tz - e.z);
+
+      if (Math.min(dPlayer, dCrawler) < aggroRange) {
+        e.state = 'chase';
+      } else if (Math.min(dPlayer, dCrawler) > aggroRange + 45) {
+        e.state = 'patrol';
+      }
+
+      if (e.state === 'patrol') {
+        const dx = e.homeX - e.x;
+        const dz = e.homeZ - e.z;
+        const dHome = Math.hypot(dx, dz);
+        if (dHome > 18) {
+          e.yaw = Math.atan2(-dx, -dz);
+          e.x += (dx / dHome) * e.speed * 0.45 * safeDt;
+          e.z += (dz / dHome) * e.speed * 0.45 * safeDt;
+        } else {
+          e.yaw += 0.4 * e.orbitDir * safeDt;
+          e.x += -Math.sin(e.yaw) * e.speed * 0.25 * safeDt;
+          e.z += -Math.cos(e.yaw) * e.speed * 0.25 * safeDt;
+        }
+      } else if (e.kind === 'skiff') {
+        // Skiffs circle the Crawler at ~40m like desert wolves & fire bursts!
+        const desiredDist = 42;
+        const toTargetAngle = Math.atan2(-(tx - e.x), -(tz - e.z));
+        const radialAdjust = targetDist > desiredDist + 8 ? 0.35 : targetDist < desiredDist - 8 ? -0.35 : 0;
+        const moveAngle = toTargetAngle + e.orbitDir * (Math.PI / 2 - radialAdjust);
+        e.yaw = moveAngle;
+        e.x += -Math.sin(moveAngle) * e.speed * safeDt;
+        e.z += -Math.cos(moveAngle) * e.speed * safeDt;
+
+        if (targetDist < 85 && e.attackCooldown <= 0) {
+          e.attackCooldown = 2.4;
+          const dx = tx - e.x;
+          const dy = ty - (e.y + 2.4);
+          const dz = tz - e.z;
+          const len = Math.max(1, Math.hypot(dx, dy, dz));
+          entities.spawnProjectile({
+            x: e.x,
+            y: e.y + 2.4,
+            z: e.z,
+            vx: (dx / len) * 68,
+            vy: (dy / len) * 68,
+            vz: (dz / len) * 68,
+            fromPlayer: false,
+            damage: targetPlayer ? 11 : 18,
+            splashRadius: 0,
+            color: 0xff4d36,
+            radius: 0.24,
+          });
+        }
+      } else if (e.kind === 'raider') {
+        // On-foot raiders advance to ~28m and fire carbine rounds
+        const dx = tx - e.x;
+        const dz = tz - e.z;
+        e.yaw = Math.atan2(-dx, -dz);
+        if (targetDist > 26) {
+          e.x += (dx / targetDist) * e.speed * safeDt;
+          e.z += (dz / targetDist) * e.speed * safeDt;
+        } else {
+          // Strafe
+          e.x += (-dz / targetDist) * e.speed * 0.45 * e.orbitDir * safeDt;
+          e.z += (dx / targetDist) * e.speed * 0.45 * e.orbitDir * safeDt;
+        }
+        if (targetDist < 68 && e.attackCooldown <= 0) {
+          e.attackCooldown = 1.9 + Math.random() * 0.6;
+          const dy = ty - (e.y + 1.5);
+          const len = Math.max(1, Math.hypot(dx, dy, dz));
+          entities.spawnProjectile({
+            x: e.x,
+            y: e.y + 1.5,
+            z: e.z,
+            vx: (dx / len) * 62,
+            vy: (dy / len) * 62,
+            vz: (dz / len) * 62,
+            fromPlayer: false,
+            damage: targetPlayer ? 9 : 10,
+            splashRadius: 0,
+            color: 0xff623d,
+            radius: 0.16,
+          });
+        }
+      } else {
+        // Melee Desert Creatures (Dune Stalker & Apex Sand Wurm)
+        const dx = tx - e.x;
+        const dz = tz - e.z;
+        const stopDist = targetPlayer ? 2.8 : 13.5;
+        e.yaw = Math.atan2(-dx, -dz);
+        if (targetDist > stopDist) {
+          e.x += (dx / targetDist) * e.speed * safeDt;
+          e.z += (dz / targetDist) * e.speed * safeDt;
+        } else if (e.attackCooldown <= 0) {
+          e.attackCooldown = e.kind === 'wurm' ? 1.8 : 1.35;
+          if (targetPlayer) {
+            this.sim.damagePlayer(e.kind === 'wurm' ? 22 : 12);
+            cb.onPlayerDamaged();
+          } else {
+            this.sim.damageCrawlerHull(e.kind === 'wurm' ? 36 : 14);
+          }
+        }
+      }
+
+      e.y = getTerrainHeight(e.x, e.z);
+    }
+
+    // 3. Autonomous Defense Assist for Unmanned Deck Cannons
+    for (const mod of crawler.modules) {
+      if (mod.type !== 'cannon' || mod.id === mountedCannonId) continue;
+
+      const tile = this.sim.getTileLocalCenter(mod.col, mod.row);
+      const cw = this.sim.localToWorld(tile.lx, tile.ly + 2.5, tile.lz);
+
+      // Find nearest live hostile within 115m
+      let nearest: EnemyState | null = null;
+      let nearestDist = 115;
+      for (const e of this.enemies) {
+        if (e.state === 'dead') continue;
+        const d = Math.hypot(e.x - cw.x, e.z - cw.z);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearest = e;
+        }
+      }
+
+      if (nearest) {
+        const worldAngle = Math.atan2(-(nearest.x - cw.x), -(nearest.z - cw.z));
+        const baseYaw = crawler.yaw + (mod.rotation * Math.PI) / 2;
+        const localYaw = worldAngle - baseYaw;
+        const dy = nearest.y + 1.4 - cw.y;
+        const pitch = Math.atan2(dy, nearestDist);
+        crawlerVisuals.setCannonAim(mod.id, localYaw, pitch);
+
+        if (mod.cooldown <= 0) {
+          mod.cooldown = 3.1; // Slower than manual gunnery so manning a cannon feels awesome!
+          const muzzle = crawlerVisuals.getCannonMuzzleWorld(mod.id);
+          if (muzzle) {
+            cb.onCannonShot();
+            const dx = nearest.x - muzzle.pos.x;
+            const dY = nearest.y + 1.2 - muzzle.pos.y;
+            const dz = nearest.z - muzzle.pos.z;
+            const len = Math.max(1, Math.hypot(dx, dY, dz));
+            entities.spawnProjectile({
+              x: muzzle.pos.x,
+              y: muzzle.pos.y,
+              z: muzzle.pos.z,
+              vx: (dx / len) * 86,
+              vy: (dY / len) * 86 + 2.2,
+              vz: (dz / len) * 86,
+              fromPlayer: true,
+              damage: 58,
+              splashRadius: 7.0,
+              color: 0xffa838,
+              radius: 0.3,
+            });
+          }
+        }
+      }
+    }
+
+    // 4. Advance Projectiles & Resolve Collisions
+    for (let i = entities.projectiles.length - 1; i >= 0; i--) {
+      const p = entities.projectiles[i];
+      p.life -= safeDt;
+      if (p.splashRadius > 0) {
+        p.vy -= 14.5 * safeDt; // Artillery gravity arc
+      }
+      p.x += p.vx * safeDt;
+      p.y += p.vy * safeDt;
+      p.z += p.vz * safeDt;
+      p.mesh.position.set(p.x, p.y, p.z);
+
+      let hit = false;
+      const groundY = getTerrainHeight(p.x, p.z);
+
+      if (p.fromPlayer) {
+        for (const e of this.enemies) {
+          if (e.state === 'dead') continue;
+          const hitRadius = e.kind === 'wurm' ? 4.2 : e.kind === 'skiff' ? 3.2 : 1.7;
+          const d = Math.hypot(p.x - e.x, p.y - (e.y + 1.5), p.z - e.z);
+          if (d < hitRadius) {
+            hit = true;
+            if (p.splashRadius <= 0) {
+              this.applyDamageToEnemy(e, p.damage, cb);
+            }
+            break;
+          }
+        }
+      } else {
+        // Enemy projectile hitting Player or Crawler Hull
+        const dPlayer = Math.hypot(p.x - playerPos.x, p.y - (playerPos.y + 1.1), p.z - playerPos.z);
+        if (dPlayer < 1.35) {
+          hit = true;
+          this.sim.damagePlayer(p.damage);
+          cb.onPlayerDamaged();
+        } else {
+          const local = this.sim.worldToLocal(p.x, p.y, p.z);
+          const halfW = (crawler.cols * 10) / 2;
+          const halfL = (crawler.rows * 10) / 2;
+          if (Math.abs(local.lx) < halfW && Math.abs(local.lz) < halfL && local.ly > 0 && local.ly < 8) {
+            hit = true;
+            this.sim.damageCrawlerHull(p.damage);
+            entities.spawnExplosion(p.x, p.y, p.z, 2.0, 0xff9b42);
+          }
+        }
+      }
+
+      if (p.y <= groundY) {
+        hit = true;
+      }
+
+      if (hit || p.life <= 0) {
+        if (hit && p.splashRadius > 0) {
+          entities.spawnExplosion(p.x, Math.max(p.y, groundY + 0.5), p.z, p.splashRadius * 0.65, 0xff7315);
+          cb.onExplosion();
+          for (const e of this.enemies) {
+            if (e.state === 'dead') continue;
+            const d = Math.hypot(e.x - p.x, e.z - p.z);
+            if (d <= p.splashRadius) {
+              const falloff = 1 - (d / p.splashRadius) * 0.45;
+              this.applyDamageToEnemy(e, p.damage * falloff, cb);
+            }
+          }
+        }
+        entities.removeProjectile(i);
+      }
+    }
+  }
+
+  private applyDamageToEnemy(e: EnemyState, dmg: number, cb: CombatCallbacks): void {
+    e.hp -= dmg;
+    e.hitFlash = 1.0;
+    e.state = 'chase';
+    cb.onHitMarker();
+    if (e.hp <= 0) {
+      e.state = 'dead';
+      this.sim.registerEnemyDefeated(e.kind);
+    }
+  }
+}
