@@ -1,4 +1,15 @@
-import { DECK_HEIGHT, EnemyKind, PlacedModule, POI, TILE_SIZE, WORLD_RADIUS } from './types';
+import {
+  BOW_APRON,
+  DECK_HEIGHT,
+  EnemyKind,
+  getDeckHalfLength,
+  getDeckHalfWidth,
+  PlacedModule,
+  POI,
+  RAMP_HALF_WIDTH,
+  TILE_SIZE,
+  WORLD_RADIUS,
+} from './types';
 
 export interface CircleCollider {
   kind: 'circle';
@@ -25,7 +36,7 @@ export interface OBBCollider {
 export type SolidCollider = CircleCollider | OBBCollider;
 
 /**
- * Local-space box collider inside a 10m x 10m deck plot before applying mod.rotation.
+ * Local-space box collider inside a deck plot before applying mod.rotation.
  */
 export interface LocalBox {
   minX: number;
@@ -46,8 +57,8 @@ export const ENEMY_COLLISION_RADIUS: Record<EnemyKind, number> = {
 export const PLAYER_RADIUS = 0.52;
 
 /**
- * Deterministic scenic mesas & scattered rocks shared by BOTH rendering (desertWorld.ts)
- * and physical collision (collision.ts) so meshes and colliders match 1:1.
+ * Deterministic monumental mesas & scattered rocks shared by BOTH rendering (desertWorld.ts)
+ * and physical collision (collision.ts) across the 7.2 km desert expanse.
  */
 export interface ScenicMesaSpec {
   x: number;
@@ -65,33 +76,37 @@ export interface ScenicPropSpec {
 }
 
 export const SCENIC_MESAS: ScenicMesaSpec[] = [
-  { x: -1460, z: -1280, radius: 130, height: 74 },
-  { x: 1580, z: -1320, radius: 155, height: 86 },
-  { x: 1520, z: 1420, radius: 140, height: 78 },
-  { x: -1580, z: 1340, radius: 165, height: 92 },
-  { x: 0, z: -1820, radius: 170, height: 88 },
-  { x: 1840, z: 140, radius: 120, height: 68 },
-  { x: -1820, z: -260, radius: 135, height: 76 },
-  { x: 640, z: 1580, radius: 115, height: 64 },
-  { x: -720, z: -620, radius: 68, height: 42 },
-  { x: 960, z: -480, radius: 74, height: 46 },
+  { x: -2320, z: -2060, radius: 195, height: 112 },
+  { x: 2480, z: -2140, radius: 225, height: 128 },
+  { x: 2380, z: 2240, radius: 210, height: 118 },
+  { x: -2460, z: 2180, radius: 240, height: 132 },
+  { x: 0, z: -2880, radius: 250, height: 126 },
+  { x: 2940, z: 240, radius: 185, height: 102 },
+  { x: -2920, z: -420, radius: 205, height: 114 },
+  { x: 960, z: 2520, radius: 175, height: 96 },
+  { x: -1080, z: -940, radius: 96, height: 58 },
+  { x: 1460, z: -680, radius: 105, height: 64 },
+  { x: -520, z: 1480, radius: 115, height: 68 },
+  { x: 1720, z: 1020, radius: 120, height: 72 },
+  { x: -1940, z: -1540, radius: 130, height: 78 },
+  { x: 640, z: -1760, radius: 110, height: 66 },
 ];
 
 export function generateScenicProps(pois: POI[]): ScenicPropSpec[] {
   const props: ScenicPropSpec[] = [];
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 150; i++) {
     const ang = i * 2.39996;
-    const dist = 160 + ((i * 197) % (WORLD_RADIUS - 360));
+    const dist = 220 + ((i * 257) % (WORLD_RADIUS - 520));
     const rx = Math.cos(ang) * dist;
     const rz = Math.sin(ang) * dist;
-    if (pois.some((p) => Math.hypot(p.x - rx, p.z - rz) < p.radius + 26)) continue;
+    if (pois.some((p) => Math.hypot(p.x - rx, p.z - rz) < p.radius + 36)) continue;
 
     if (i % 10 === 0) {
-      props.push({ kind: 'ribs', x: rx, z: rz, angle: ang, radius: 2.2 });
+      props.push({ kind: 'ribs', x: rx, z: rz, angle: ang, radius: 2.5 });
     } else if (i % 8 === 0) {
-      props.push({ kind: 'pylon', x: rx, z: rz, angle: ang, radius: 1.0 });
+      props.push({ kind: 'pylon', x: rx, z: rz, angle: ang, radius: 1.1 });
     } else {
-      const s = 1.8 + (i % 5) * 1.4;
+      const s = 2.0 + (i % 5) * 1.65;
       props.push({ kind: 'rock', x: rx, z: rz, angle: ang, radius: s });
     }
   }
@@ -99,7 +114,7 @@ export function generateScenicProps(pois: POI[]): ScenicPropSpec[] {
 }
 
 /**
- * Generates exact static world colliders matching all Mesas, Rocks, Pylons, and POI structures.
+ * Generates exact static world colliders matching all Mesas, Rocks, Pylons, Major Towns, and POI structures.
  */
 export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: number) => number): SolidCollider[] {
   const colliders: SolidCollider[] = [];
@@ -111,7 +126,7 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
       x: m.x,
       z: m.z,
       radius: m.radius * 0.88,
-      minY: y - 5,
+      minY: y - 6,
       maxY: y + m.height,
       tag: 'mesa',
     });
@@ -135,9 +150,9 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
         kind: 'circle',
         x: p.x,
         z: p.z,
-        radius: 0.85,
+        radius: 0.9,
         minY: y - 1,
-        maxY: y + 15,
+        maxY: y + 18,
         tag: 'pylon',
       });
     }
@@ -145,7 +160,80 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
 
   for (const poi of pois) {
     const py = getY(poi.x, poi.z);
-    if (poi.kind === 'outpost') {
+    if (poi.kind === 'town') {
+      // Sprawling 120m x 120m Walled Major Desert Town with N/S/E/W wide avenues & 10 solid district buildings!
+      for (const [dx, dz, hw, hd] of [
+        [-60, -34, 2.2, 26],
+        [-60, 34, 2.2, 26],
+        [60, -34, 2.2, 26],
+        [60, 34, 2.2, 26],
+        [-34, -60, 26, 2.2],
+        [34, -60, 26, 2.2],
+        [-34, 60, 26, 2.2],
+        [34, 60, 26, 2.2],
+      ]) {
+        colliders.push({
+          kind: 'obb',
+          cx: poi.x + dx,
+          cz: poi.z + dz,
+          halfW: hw,
+          halfD: hd,
+          rotY: 0,
+          minY: py - 3,
+          maxY: py + 11.5,
+          tag: 'town_wall',
+        });
+      }
+      for (const [bx, bz] of [[-60, -60], [60, -60], [-60, 60], [60, 60]]) {
+        colliders.push({
+          kind: 'circle',
+          x: poi.x + bx,
+          z: poi.z + bz,
+          radius: 4.5,
+          minY: py - 3,
+          maxY: py + 18,
+          tag: 'town_tower',
+        });
+      }
+      // District Buildings along the broad town streets
+      const townBuildings: Array<[number, number, number, number, number, string]> = [
+        [-24, -24, 9.0, 7.0, 12.0, 'town_hall'],
+        [25, -24, 9.5, 7.0, 8.2, 'town_market'],
+        [-26, 24, 9.0, 6.5, 7.5, 'town_garage'],
+        [26, 26, 7.0, 7.0, 16.5, 'town_watertower'],
+        [-44, 0, 6.5, 11.0, 10.0, 'town_inn'],
+        [44, 0, 6.5, 11.0, 9.5, 'town_foundry'],
+        [-22, -47, 8.0, 4.5, 6.5, 'town_shop'],
+        [22, -47, 8.0, 4.5, 6.5, 'town_shop'],
+        [-22, 48, 8.0, 4.5, 6.5, 'town_shop'],
+        [22, 48, 8.0, 4.5, 6.5, 'town_shop'],
+      ];
+      for (const [dx, dz, hw, hd, h, tag] of townBuildings) {
+        colliders.push({
+          kind: 'obb',
+          cx: poi.x + dx,
+          cz: poi.z + dz,
+          halfW: hw,
+          halfD: hd,
+          rotY: 0,
+          minY: py - 2,
+          maxY: py + h,
+          tag,
+        });
+      }
+      // Trade Terminal Kiosk in the central plaza
+      colliders.push({
+        kind: 'obb',
+        cx: poi.x + 11,
+        cz: poi.z - 12,
+        halfW: 1.4,
+        halfD: 1.0,
+        rotY: 0,
+        minY: py - 1,
+        maxY: py + 3.6,
+        tag: 'kiosk',
+      });
+    } else if (poi.kind === 'outpost') {
       colliders.push({
         kind: 'obb',
         cx: poi.x - 4,
@@ -231,14 +319,14 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
         });
       }
     } else if (poi.kind === 'fortress') {
-      // Massive four-walled desert fortress with front & back gates + central keep
+      // Massive 68m x 68m four-walled desert citadel with wide front & back gates + towering central keep
       for (const [dx, dz, hw, hd] of [
-        [-22, 0, 2.2, 22],
-        [22, 0, 2.2, 22],
-        [-13, -22, 9.5, 2.2],
-        [13, -22, 9.5, 2.2],
-        [-13, 22, 9.5, 2.2],
-        [13, 22, 9.5, 2.2],
+        [-34, 0, 2.8, 34],
+        [34, 0, 2.8, 34],
+        [-20, -34, 14.5, 2.8],
+        [20, -34, 14.5, 2.8],
+        [-20, 34, 14.5, 2.8],
+        [20, 34, 14.5, 2.8],
       ]) {
         colliders.push({
           kind: 'obb',
@@ -247,20 +335,20 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
           halfW: hw,
           halfD: hd,
           rotY: 0,
-          minY: py - 2,
-          maxY: py + 11,
+          minY: py - 3,
+          maxY: py + 14,
           tag: 'fortress_wall',
         });
       }
       colliders.push({
         kind: 'obb',
         cx: poi.x,
-        cz: poi.z - 6,
-        halfW: 5.2,
-        halfD: 4.5,
+        cz: poi.z - 10,
+        halfW: 7.5,
+        halfD: 6.5,
         rotY: 0,
-        minY: py - 1,
-        maxY: py + 16,
+        minY: py - 2,
+        maxY: py + 22,
         tag: 'outpost_bunker',
       });
     } else if (poi.kind === 'cave') {
@@ -549,13 +637,13 @@ export function resolveDeckCollisionsLocal(
   let curZ = lz;
   let anyHit = false;
 
-  const deckW = cols * TILE_SIZE;
-  const deckL = rows * TILE_SIZE;
+  const gridW = cols * TILE_SIZE;
+  const gridL = rows * TILE_SIZE;
 
-  // 1. All placed deck modules (with per-building rotation!)
+  // 1. All placed deck modules (with per-building rotation, centered on the 12.2m plot grid!)
   for (const mod of modules) {
-    const tileX = -deckW / 2 + (mod.col + 0.5) * TILE_SIZE;
-    const tileZ = -deckL / 2 + (mod.row + 0.5) * TILE_SIZE;
+    const tileX = -gridW / 2 + (mod.col + 0.5) * TILE_SIZE;
+    const tileZ = -gridL / 2 + (mod.row + 0.5) * TILE_SIZE;
     const rot = (mod.rotation * Math.PI) / 2;
     const cosR = Math.cos(rot);
     const sinR = Math.sin(rot);
@@ -579,7 +667,7 @@ export function resolveDeckCollisionsLocal(
 
   // 2. Solid Helm Console Desk on forward apron
   if (relY < 1.5) {
-    const helmRes = resolveCircleAABB2D(curX, curZ, radius, -1.45, 1.45, helmLocalZ - 0.7, helmLocalZ + 0.7);
+    const helmRes = resolveCircleAABB2D(curX, curZ, radius, -1.65, 1.65, helmLocalZ - 0.8, helmLocalZ + 0.8);
     if (helmRes.hit) {
       curX = helmRes.x;
       curZ = helmRes.z;
@@ -587,11 +675,12 @@ export function resolveDeckCollisionsLocal(
     }
   }
 
-  // 3. Perimeter Deck Safety Railings (prevent walking casually through side/rear railings; jumping over still works!)
+  // 3. Perimeter Deck Safety Railings along the wide outer promenade (leaving the rear ramp gateway cleanly open)
   if (relY < 0.95 && relY > -0.45) {
-    const halfW = deckW / 2;
-    const halfL = deckL / 2;
-    const bowEdgeZ = -halfL - 4.15;
+    const halfW = getDeckHalfWidth(cols);
+    const halfL = getDeckHalfLength(rows);
+    const deckW = halfW * 2;
+    const bowEdgeZ = -halfL - BOW_APRON + 0.05;
 
     // Only clamp railings when inside the main deck area (not on the rear ramp)
     if (curZ <= halfL + 0.1) {
@@ -607,7 +696,7 @@ export function resolveDeckCollisionsLocal(
         }
       } else {
         // Bow apron sides & front bumper rail
-        const apronHalfW = Math.min(deckW, 14) / 2;
+        const apronHalfW = Math.min(deckW, 18) / 2;
         if (curX < -apronHalfW + 0.2 + radius) {
           curX = -apronHalfW + 0.2 + radius;
           anyHit = true;
@@ -622,8 +711,8 @@ export function resolveDeckCollisionsLocal(
         }
       }
 
-      // Rear railings flanking the 5.2m wide rear ramp opening (|x| > 2.65)
-      if (Math.abs(curX) > 2.55 && curZ > halfL - 0.2 - radius) {
+      // Rear railings flanking the wide rear ramp opening
+      if (Math.abs(curX) > RAMP_HALF_WIDTH - 0.35 && curZ > halfL - 0.2 - radius) {
         curZ = halfL - 0.2 - radius;
         anyHit = true;
       }

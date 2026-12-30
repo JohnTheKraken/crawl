@@ -13,12 +13,15 @@ import { createInitialHarvestNodes, createInitialPOIs, getCrawlerSlopeAngles, ge
 import {
   ARMOR_SPECS,
   ArmorId,
+  BOW_APRON,
   CHASSIS_TIERS,
   CrawlerState,
   DECK_HEIGHT,
   FUEL_MODE_SPECS,
   FuelMode,
   GameStats,
+  getDeckHalfLength,
+  getDeckHalfWidth,
   HarvestNode,
   MaterialCost,
   MODULE_DEFS,
@@ -199,22 +202,29 @@ export class GameSimulation {
     autoAddItemToContainer(this.wornBackpack, 'food', 20);
     autoAddItemToContainer(this.wornBackpack, 'canteen', 1);
 
-    // Spawn 3 abandoned desert backpacks at major vast-desert POIs (Caravan, Bandit Camp, Fortress!)
+    // Spawn 4 abandoned desert backpacks at major 7.2 km POIs (Caravan, Ironspire Free City, Bandit Camp, Citadel!)
     this.deployedBackpacks = [];
-    this.spawnAbandonedPack('scavenger', "Caravan Scout's Pack", -129, -141, [
+    this.spawnAbandonedPack('scavenger', "Caravan Scout's Pack", -198, -208, [
       ['fuel', 16],
       ['food', 24],
       ['alloy', 10],
       ['medkit', 1],
     ]);
-    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", 188, -1034, [
+    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", 268, -1612, [
       ['fuel', 24],
       ['alloy', 16],
       ['cloth', 16],
       ['ammo', 24],
       ['relic', 1],
     ]);
-    this.spawnAbandonedPack('expedition', 'Citadel Expedition Pack', -914, -1452, [
+    this.spawnAbandonedPack('hauler', "Ironspire Merchant's Pack", 1302, -492, [
+      ['fuel', 20],
+      ['food', 28],
+      ['alloy', 14],
+      ['cloth', 18],
+      ['medkit', 1],
+    ]);
+    this.spawnAbandonedPack('expedition', 'Citadel Expedition Pack', -1412, -2050, [
       ['relic', 1],
       ['fuel', 28],
       ['alloy', 22],
@@ -236,7 +246,13 @@ export class GameSimulation {
     };
 
     const starterTier = CHASSIS_TIERS[0];
-    const slope = getCrawlerSlopeAngles(0, 0, 0, (starterTier.rows * TILE_SIZE) / 2, (starterTier.cols * TILE_SIZE) / 2);
+    const slope = getCrawlerSlopeAngles(
+      0,
+      0,
+      0,
+      getDeckHalfLength(starterTier.rows),
+      getDeckHalfWidth(starterTier.cols),
+    );
 
     this.crawler = {
       x: 0,
@@ -427,14 +443,20 @@ export class GameSimulation {
   }
 
   /**
-   * Convert Crawler-local (lx, lz) into a deck plot index if inside the grid.
+   * Convert Crawler-local (lx, lz) into a deck plot index if standing on the plot's buildable pad
+   * (returns null while walking down the central deck streets or outer perimeter promenade!).
    */
   getTileAtLocal(lx: number, lz: number): { col: number; row: number } | null {
-    const deckW = this.crawler.cols * TILE_SIZE;
-    const deckL = this.crawler.rows * TILE_SIZE;
-    const col = Math.floor((lx + deckW / 2) / TILE_SIZE);
-    const row = Math.floor((lz + deckL / 2) / TILE_SIZE);
+    const gridW = this.crawler.cols * TILE_SIZE;
+    const gridL = this.crawler.rows * TILE_SIZE;
+    const col = Math.floor((lx + gridW / 2) / TILE_SIZE);
+    const row = Math.floor((lz + gridL / 2) / TILE_SIZE);
     if (col < 0 || col >= this.crawler.cols || row < 0 || row >= this.crawler.rows) {
+      return null;
+    }
+    const center = this.getTileLocalCenter(col, row);
+    const padHalf = TILE_SIZE / 2 - 1.3; // 4.8m pad radius leaving wide walkable streets between plots
+    if (Math.abs(lx - center.lx) > padHalf || Math.abs(lz - center.lz) > padHalf) {
       return null;
     }
     return { col, row };
@@ -990,10 +1012,10 @@ export class GameSimulation {
 
     if (this.player.onCrawler) {
       const local = this.worldToLocal(wx, playerY, wz);
-      const halfW = (this.crawler.cols * TILE_SIZE) / 2 - 0.8;
-      const halfL = (this.crawler.rows * TILE_SIZE) / 2 - 0.8;
+      const halfW = getDeckHalfWidth(this.crawler.cols) - 0.8;
+      const halfL = getDeckHalfLength(this.crawler.rows) - 0.8;
       const clx = Math.max(-halfW, Math.min(halfW, local.lx));
-      const clz = Math.max(-halfL - 3.5, Math.min(halfL, local.lz));
+      const clz = Math.max(-halfL - BOW_APRON + 0.8, Math.min(halfL, local.lz));
       const clampedW = this.localToWorld(clx, DECK_HEIGHT, clz);
       this.deployedBackpacks.push({
         backpack: pack,
@@ -1626,8 +1648,8 @@ export class GameSimulation {
       }
     }
 
-    // Prevent the massive Crawler from passing through sandstone Mesas, Outpost Bunkers, Fortresses, or Wrecks
-    const crawlerFootprintRadius = Math.max(this.crawler.cols, this.crawler.rows) * TILE_SIZE * 0.52;
+    // Prevent the colossal Crawler from passing through sandstone Mesas, Major Town Walls, Outposts, Fortresses, or Wrecks
+    const crawlerFootprintRadius = Math.max(getDeckHalfWidth(this.crawler.cols), getDeckHalfLength(this.crawler.rows)) * 0.92;
     for (const col of this.worldColliders) {
       if (
         col.tag !== 'mesa' &&
@@ -1635,7 +1657,10 @@ export class GameSimulation {
         col.tag !== 'wreck_hull' &&
         col.tag !== 'camp_tower' &&
         col.tag !== 'fortress_wall' &&
-        col.tag !== 'cave_rock'
+        col.tag !== 'cave_rock' &&
+        col.tag !== 'town_wall' &&
+        col.tag !== 'town_tower' &&
+        col.tag !== 'town_hall'
       ) {
         continue;
       }
@@ -1644,7 +1669,7 @@ export class GameSimulation {
         this.crawler.y,
         this.crawler.z,
         crawlerFootprintRadius,
-        8.0,
+        9.5,
         col,
       );
       if (res.hit) {
@@ -1661,8 +1686,8 @@ export class GameSimulation {
       this.crawler.x,
       this.crawler.z,
       this.crawler.yaw,
-      (this.crawler.rows * TILE_SIZE) / 2,
-      (this.crawler.cols * TILE_SIZE) / 2,
+      getDeckHalfLength(this.crawler.rows),
+      getDeckHalfWidth(this.crawler.cols),
     );
     this.crawler.y += (slope.centerY - this.crawler.y) * Math.min(1, safeDt * 6.0);
     this.crawler.pitch += (slope.pitch - this.crawler.pitch) * Math.min(1, safeDt * 3.5);
@@ -1711,7 +1736,7 @@ export class GameSimulation {
       if (mod.cooldown > 0) mod.cooldown = Math.max(0, mod.cooldown - safeDt);
     }
 
-    // Player Survival Simulation (Water + Food + Sandstorm Shelter including Desert Caves!)
+    // Player Survival Simulation (Water + Food + Sandstorm Shelter including Major Towns, Outposts & Caves!)
     this.player.distanceFromCrawler = Math.hypot(
       playerWorldX - this.crawler.x,
       playerWorldZ - this.crawler.z,
@@ -1719,16 +1744,17 @@ export class GameSimulation {
 
     const inNaturalShelter = this.pois.some(
       (p) =>
-        (p.kind === 'outpost' || p.kind === 'cave') &&
-        Math.hypot(playerWorldX - p.x, playerWorldZ - p.z) < p.radius + 6,
+        (p.kind === 'town' || p.kind === 'outpost' || p.kind === 'cave') &&
+        Math.hypot(playerWorldX - p.x, playerWorldZ - p.z) < p.radius + 8,
     );
 
-    // Wider horizon discovery range (220m) fitting the vast 4.8km desert scale!
+    // Horizon skyline discovery range across the 7.2 km expanse (Major Towns spot from 420m, Fortresses 320m!)
     for (const poi of this.pois) {
       if (!poi.discovered) {
         const dPlayer = Math.hypot(playerWorldX - poi.x, playerWorldZ - poi.z);
         const dCrawler = Math.hypot(this.crawler.x - poi.x, this.crawler.z - poi.z);
-        if (Math.min(dPlayer, dCrawler) < 220) {
+        const discoverDist = poi.kind === 'town' ? 420 : poi.kind === 'fortress' ? 320 : 250;
+        if (Math.min(dPlayer, dCrawler) < discoverDist) {
           poi.discovered = true;
           this.pushNotification(`Discovered ${poi.name}`, 'info', 4.5);
         }

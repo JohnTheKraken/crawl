@@ -8,7 +8,16 @@ import {
 } from '../game/collision';
 import { GameSimulation } from '../game/simulation';
 import { getTerrainHeight } from '../game/terrain';
-import { DECK_HEIGHT, EnemyKind, EnemyState, MODULE_DEFS, PlacedModule, TILE_SIZE, WEAPON_SPECS } from '../game/types';
+import {
+  DECK_HEIGHT,
+  EnemyKind,
+  EnemyState,
+  getDeckHalfLength,
+  getDeckHalfWidth,
+  MODULE_DEFS,
+  PlacedModule,
+  WEAPON_SPECS,
+} from '../game/types';
 import { CrawlerVisuals } from '../world/crawlerVisuals';
 import { EntitiesVisuals } from '../world/entitiesVisuals';
 
@@ -111,7 +120,12 @@ export class CombatAISystem {
   private seedInitialEnemies(): void {
     this.enemies = [];
     for (const poi of this.sim.pois) {
-      if (poi.kind === 'wreck') {
+      if (poi.kind === 'town' && poi.id === 'town_basalt') {
+        // Raiders patrolling outside the outer gates of Basalt Spire Metropolis
+        this.spawnEnemy('raider', poi.x - 12, poi.z + 74);
+        this.spawnEnemy('raider', poi.x + 12, poi.z + 74);
+        this.spawnEnemy('skiff', poi.x + 76, poi.z - 22);
+      } else if (poi.kind === 'wreck') {
         this.spawnEnemy('raider', poi.x + 15, poi.z - 11);
         this.spawnEnemy('stalker', poi.x - 16, poi.z + 12);
       } else if (poi.kind === 'caravan') {
@@ -120,10 +134,10 @@ export class CombatAISystem {
         this.spawnEnemy('raider', poi.x + 10, poi.z - 8);
         this.spawnEnemy('skiff', poi.x - 24, poi.z + 14);
       } else if (poi.kind === 'fortress') {
-        this.spawnEnemy('raider', poi.x - 10, poi.z + 8);
-        this.spawnEnemy('raider', poi.x + 10, poi.z + 8);
-        this.spawnEnemy('raider', poi.x, poi.z - 12);
-        this.spawnEnemy('skiff', poi.x + 30, poi.z + 24);
+        this.spawnEnemy('raider', poi.x - 14, poi.z + 14);
+        this.spawnEnemy('raider', poi.x + 14, poi.z + 14);
+        this.spawnEnemy('raider', poi.x, poi.z - 18);
+        this.spawnEnemy('skiff', poi.x + 44, poi.z + 36);
       } else if (poi.kind === 'cave') {
         this.spawnEnemy('stalker', poi.x + 4, poi.z + 6);
         this.spawnEnemy('stalker', poi.x - 5, poi.z - 4);
@@ -136,9 +150,10 @@ export class CombatAISystem {
         this.spawnEnemy('skiff', poi.x + 24, poi.z - 14);
       }
     }
-    // Deep-desert Apex Sand Wurms patrolling outer dune seas!
-    this.spawnEnemy('wurm', -540, -1120);
-    this.spawnEnemy('wurm', 1120, -480);
+    // Deep-desert Apex Sand Wurms patrolling outer 7.2 km dune seas!
+    this.spawnEnemy('wurm', -860, -1680);
+    this.spawnEnemy('wurm', 1740, -760);
+    this.spawnEnemy('wurm', -680, 2120);
   }
 
   firePlayerRifle(
@@ -372,9 +387,9 @@ export class CombatAISystem {
       // Enforce solid Enemy vs Crawler Tracks/Chassis collision so enemies never drive/clip through your rig!
       const enemyRadius = ENEMY_COLLISION_RADIUS[e.kind];
       const localE = this.sim.worldToLocal(e.x, e.y, e.z);
-      const cHalfW = (crawler.cols * TILE_SIZE) / 2 + 1.3;
-      const cHalfL = (crawler.rows * TILE_SIZE) / 2 + 0.6;
-      const crawlerPush = resolveCircleAABB2D(localE.lx, localE.lz, enemyRadius, -cHalfW, cHalfW, -cHalfL - 4.5, cHalfL + 0.5);
+      const cHalfW = getDeckHalfWidth(crawler.cols) + 1.5;
+      const cHalfL = getDeckHalfLength(crawler.rows) + 0.7;
+      const crawlerPush = resolveCircleAABB2D(localE.lx, localE.lz, enemyRadius, -cHalfW, cHalfW, -cHalfL - 5.8, cHalfL + 0.5);
       if (crawlerPush.hit) {
         const pushedW = this.sim.localToWorld(crawlerPush.x, 0, crawlerPush.z);
         e.x = pushedW.x;
@@ -530,8 +545,8 @@ export class CombatAISystem {
             this.sim.damagePlayer(p.damage);
             cb.onPlayerDamaged();
           } else {
-            const halfW = (crawler.cols * TILE_SIZE) / 2;
-            const halfL = (crawler.rows * TILE_SIZE) / 2;
+            const halfW = getDeckHalfWidth(crawler.cols);
+            const halfL = getDeckHalfLength(crawler.rows);
             if (Math.abs(local.lx) < halfW && Math.abs(local.lz) < halfL && local.ly > 0 && local.ly < DECK_HEIGHT) {
               hit = true;
               this.sim.damageCrawlerHull(p.damage);

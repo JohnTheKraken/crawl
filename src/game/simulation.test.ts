@@ -226,30 +226,44 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     );
     expect(doorwayPass.hit).toBe(false);
 
-    // Side deck railing blocks walking off the side edge
+    // Side deck railing along the wide outer promenade blocks walking off the side edge
     const sideRailHit = resolveDeckCollisionsLocal(
-      -10.0,
+      -15.0,
       DECK_HEIGHT,
       0,
       PLAYER_RADIUS,
       sim.crawler.cols,
       sim.crawler.rows,
       sim.crawler.modules,
-      -12.1,
+      -17.0,
     );
     expect(sideRailHit.hit).toBe(true);
-    expect(sideRailHit.lx).toBeGreaterThan(-9.5);
+    expect(sideRailHit.lx).toBeGreaterThan(-14.2);
 
-    // Rear central ramp gateway (lx=0, lz=10) remains cleanly open
+    // Wide 4m central deck street (lx=0, lz=0) between building plots stays cleanly walkable!
+    const streetPass = resolveDeckCollisionsLocal(
+      0,
+      DECK_HEIGHT,
+      0,
+      PLAYER_RADIUS,
+      sim.crawler.cols,
+      sim.crawler.rows,
+      sim.crawler.modules,
+      -17.0,
+    );
+    expect(streetPass.hit).toBe(false);
+    expect(sim.getTileAtLocal(0, 0)).toBeNull();
+
+    // Rear central ramp gateway (lx=0, lz=14.1) remains cleanly open
     const rampPass = resolveDeckCollisionsLocal(
       0,
       DECK_HEIGHT,
-      9.9,
+      14.1,
       PLAYER_RADIUS,
       sim.crawler.cols,
       sim.crawler.rows,
       sim.crawler.modules,
-      -12.1,
+      -17.0,
     );
     expect(rampPass.hit).toBe(false);
   });
@@ -375,9 +389,10 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.setFuelMode('biofuel').ok).toBe(true);
   });
 
-  it('populates a vast 4.8 km desert with Dead Caravans, Raid Leftovers, Fortresses, Caves, and enforces Food survival & Cave shelter', () => {
+  it('populates a vast 7.2 km desert with sprawling Major Desert Towns, massive Fortresses, Caravans, Caves, and enforces Food survival & Town/Cave shelter', () => {
     const sim = new GameSimulation();
     const kinds = new Set(sim.pois.map((p) => p.kind));
+    expect(kinds.has('town')).toBe(true);
     expect(kinds.has('caravan')).toBe(true);
     expect(kinds.has('raid_site')).toBe(true);
     expect(kinds.has('fortress')).toBe(true);
@@ -386,9 +401,18 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(kinds.has('oasis')).toBe(true);
     expect(kinds.has('outpost')).toBe(true);
 
-    // Far-flung POIs span well beyond 1500m across the vast basin
+    // 3 Major Desert Towns with solid multi-building colliders & rich street caches!
+    const towns = sim.pois.filter((p) => p.kind === 'town');
+    expect(towns.length).toBeGreaterThanOrEqual(3);
+    const ironspire = towns.find((t) => t.id === 'town_ironspire')!;
+    const townCaches = sim.nodes.filter((n) => n.poiId === ironspire.id);
+    expect(townCaches.length).toBeGreaterThanOrEqual(7);
+    expect(sim.worldColliders.some((c) => c.tag === 'town_hall')).toBe(true);
+    expect(sim.worldColliders.some((c) => c.tag === 'town_wall')).toBe(true);
+
+    // Far-flung POIs span well beyond 2600m across the 7.2 km expanse!
     const maxPoiDist = Math.max(...sim.pois.map((p) => Math.hypot(p.x, p.z)));
-    expect(maxPoiDist).toBeGreaterThan(1600);
+    expect(maxPoiDist).toBeGreaterThan(2600);
 
     // Food / Hunger drains over time and eating restores nutrition from Crawler food reserve
     const startNutr = sim.player.nutrition;
@@ -403,15 +427,19 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(sim.player.nutrition).toBeGreaterThan(70);
     expect(sim.crawler.foodReserve).toBeLessThan(foodBefore);
 
-    // Natural Desert Cave shelters the player on foot from haboob sandstorms!
-    const cave = sim.pois.find((p) => p.kind === 'cave')!;
-    expect(cave).toBeDefined();
+    // Major Desert Towns AND Caves both shelter the player on foot from haboob sandstorms!
     sim.player.onCrawler = false;
     sim.weather.phase = 'storm';
     sim.weather.intensity = 1.0;
-    const hpBefore = sim.player.health;
+    const hpTown = sim.player.health;
+    sim.step(0.1, ironspire.x, ironspire.z, false);
+    expect(sim.player.sheltered).toBe(true);
+    expect(sim.player.health).toBe(hpTown);
+
+    const cave = sim.pois.find((p) => p.kind === 'cave')!;
+    const hpCave = sim.player.health;
     sim.step(0.1, cave.x, cave.z, false);
     expect(sim.player.sheltered).toBe(true);
-    expect(sim.player.health).toBe(hpBefore);
+    expect(sim.player.health).toBe(hpCave);
   });
 });

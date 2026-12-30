@@ -214,37 +214,37 @@ export class GameHUD {
     this.root.innerHTML = `
       <div class="title-overlay">
         <div>
-          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.4</span>
+          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.5</span>
         </div>
         <div class="title-hero">
           <div class="title-logo">CRAWL</div>
           <p class="title-sub">
-            Command a colossal tracked fortress crawling across a vast 4.8 km desert wasteland.
-            Gasoline is scarce—scavenge dead caravans, raid leftovers, desert caves, bandit camps, and fortresses for
-            food, water, and fuel, adapt your engine to Bio-Fuel or Relic Fusion, or construct Solar Panel Arrays to creep across the dunes on sunlight alone.
+            Command a colossal, street-gridded tracked fortress crawling across a vast 7.2 km desert wasteland.
+            Gasoline is scarce—chart expeditions to sprawling Major Desert Towns, massive Fortresses, Dead Caravans,
+            Raid Leftovers, Bandit Camps, and Rock Caves for food, water, and fuel, or build Solar Panel Arrays to creep on sunlight alone.
           </p>
           <div class="title-pillars">
             <div class="pillar-card">
+              <strong>COLOSSAL STREET-GRID PLATFORM</strong>
+              Towering 5.8m-high chassis with broad 4m steel streets between building modules and wide outer boardwalk promenades.
+            </div>
+            <div class="pillar-card">
+              <strong>VAST 7.2 KM DESERT &amp; MAJOR TOWNS</strong>
+              Explore endless dunes to stumble upon walled Desert Cities, 68m Citadels, Caravans, Raid Sites, Caves &amp; Oases.
+            </div>
+            <div class="pillar-card">
               <strong>MULTI-FUEL &amp; SOLAR PANELS</strong>
-              Starts on scarce Gasoline. Craft fuel, adapt to Bio-Fuel or Fusion, or build a Solar Panel Array to crawl at Level 1 speed on zero fuel.
+              Starts on scarce Gasoline. Refine fuel, adapt to Bio-Fuel or Fusion, or build Solar Panels for zero-fuel Level 1 CREEP.
             </div>
             <div class="pillar-card">
-              <strong>VAST SCARCE DESERT (4.8 KM)</strong>
-              Navigate wide open dunes between Dead Caravans, Raid Leftovers, Fortresses, Bandit Camps, Rock Caves &amp; Oases.
-            </div>
-            <div class="pillar-card">
-              <strong>FOOD, WATER &amp; BACKPACKS</strong>
-              Balance Food, Hydration, and Fuel. Drop your 3D Tarkov backpack [G] to pack loot grids and haul supplies back to your rig.
-            </div>
-            <div class="pillar-card">
-              <strong>MODULAR DECK FORTRESS</strong>
-              Build Solar Arrays, Cannons, blocking Bulwark Walls, Crew Houses, Armories &amp; Smithies directly on your plots [B].
+              <strong>FOOD, WATER &amp; TARKOV PACKS</strong>
+              Balance Food, Water, and Fuel. Drop your 3D backpack [G] on the sand to pack multi-cell loot grids and haul it home.
             </div>
           </div>
           <button id="btn-start-crawl" class="btn-primary">BOARD THE CRAWLER</button>
         </div>
         <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);">
-          WASD Move · G Deploy Backpack · I Rig/Pack · E Search/Build · V Switch Fuel · Q Drink · C Eat · TAB Map &amp; Engine Bay
+          WASD Move · G Deploy Backpack · I Rig/Pack · E Search/Build · V Switch Fuel · Q Drink · C Eat · TAB 7.2 km Radar &amp; Engine Bay
         </div>
       </div>
     `;
@@ -304,37 +304,41 @@ export class GameHUD {
       const dist = Math.hypot(poi.x - playerX, poi.z - playerZ);
       const ang = Math.atan2(-(poi.x - playerX), -(poi.z - playerZ));
       const tag =
-        poi.kind === 'outpost'
-          ? `◆ ${poi.name.split(' ')[0]} ${Math.round(dist)}m`
-          : poi.kind === 'caravan'
-            ? `◈ Caravan ${Math.round(dist)}m`
-            : poi.kind === 'raid_site'
-              ? `✕ Raid ${Math.round(dist)}m`
-              : poi.kind === 'fortress'
-                ? `♜ Fortress ${Math.round(dist)}m`
-                : poi.kind === 'cave'
-                  ? `⌂ Cave ${Math.round(dist)}m`
-                  : poi.kind === 'wreck'
-                    ? `✦ Wreck ${Math.round(dist)}m`
-                    : poi.kind === 'oasis'
-                      ? `● Oasis ${Math.round(dist)}m`
-                      : `☠ Camp ${Math.round(dist)}m`;
+        poi.kind === 'town'
+          ? `★ ${poi.name.split(' ')[0]} City ${Math.round(dist)}m`
+          : poi.kind === 'outpost'
+            ? `◆ ${poi.name.split(' ')[0]} ${Math.round(dist)}m`
+            : poi.kind === 'caravan'
+              ? `◈ Caravan ${Math.round(dist)}m`
+              : poi.kind === 'raid_site'
+                ? `✕ Raid ${Math.round(dist)}m`
+                : poi.kind === 'fortress'
+                  ? `♜ Fortress ${Math.round(dist)}m`
+                  : poi.kind === 'cave'
+                    ? `⌂ Cave ${Math.round(dist)}m`
+                    : poi.kind === 'wreck'
+                      ? `✦ Wreck ${Math.round(dist)}m`
+                      : poi.kind === 'oasis'
+                        ? `● Oasis ${Math.round(dist)}m`
+                        : `☠ Camp ${Math.round(dist)}m`;
       const color =
-        poi.kind === 'outpost'
-          ? '#38e2b5'
-          : poi.kind === 'caravan'
-            ? '#e8b44c'
-            : poi.kind === 'raid_site'
-              ? '#ff8b42'
-              : poi.kind === 'fortress'
-                ? '#ff4f42'
-                : poi.kind === 'cave'
-                  ? '#5be3ff'
-                  : poi.kind === 'oasis'
-                    ? '#46b6ff'
-                    : poi.kind === 'raider_camp'
-                      ? '#ff6b57'
-                      : '#f0a43b';
+        poi.kind === 'town'
+          ? '#ffe066'
+          : poi.kind === 'outpost'
+            ? '#38e2b5'
+            : poi.kind === 'caravan'
+              ? '#e8b44c'
+              : poi.kind === 'raid_site'
+                ? '#ff8b42'
+                : poi.kind === 'fortress'
+                  ? '#ff4f42'
+                  : poi.kind === 'cave'
+                    ? '#5be3ff'
+                    : poi.kind === 'oasis'
+                      ? '#46b6ff'
+                      : poi.kind === 'raider_camp'
+                        ? '#ff6b57'
+                        : '#f0a43b';
       compassMarkers.push({ label: tag, angle: ang, color });
     }
 
@@ -559,6 +563,7 @@ export class GameHUD {
     selType: ModuleType,
     rotation: number,
   ): void {
+    const prevScrollTop = this.root.querySelector<HTMLElement>('.module-list')?.scrollTop ?? 0;
     const c = sim.crawler;
     const occupied = sim.getModuleAt(selCol, selRow);
     const canBuild = sim.canPlaceModule(selType, selCol, selRow);
@@ -636,6 +641,11 @@ export class GameHUD {
         </div>
       </div>
     `;
+
+    const modListEl = this.root.querySelector<HTMLElement>('.module-list');
+    if (modListEl && prevScrollTop > 0) {
+      modListEl.scrollTop = prevScrollTop;
+    }
 
     this.root.querySelector('#btn-close-build')?.addEventListener('click', () => this.cb.onCloseModal());
     this.root.querySelector('#btn-construct')?.addEventListener('click', () => this.cb.onBuildModule());
@@ -1311,7 +1321,7 @@ export class GameHUD {
       <div class="modal-backdrop">
         <div class="modal-card">
           <div class="modal-head">
-            <h2>VAST BASIN RADAR (4.8 KM) · ENGINE BAY · CHASSIS</h2>
+            <h2>VAST BASIN RADAR (7.2 KM) · ENGINE BAY · CHASSIS</h2>
             <button id="btn-close-ledger" class="btn-secondary">CLOSE [TAB]</button>
           </div>
           <div class="ledger-cols">
@@ -1320,13 +1330,13 @@ export class GameHUD {
               <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-dim);text-align:center;line-height:1.6;">
                 <span style="color:#ffb703">▲ Crawler</span> ·
                 <span style="color:#ffffff">● You</span> ·
-                <span style="color:#38e2b5">◆ Outpost</span> ·
-                <span style="color:#e8b44c">◈ Caravan</span><br>
+                <span style="color:#ffe066">★ Major Town</span> ·
+                <span style="color:#38e2b5">◆ Outpost</span><br>
+                <span style="color:#e8b44c">◈ Caravan</span> ·
                 <span style="color:#ff8b42">✕ Raid</span> ·
                 <span style="color:#ff3b2f">♜ Fortress</span> ·
                 <span style="color:#5be3ff">⌂ Cave</span> ·
-                <span style="color:#46b6ff">● Oasis</span> ·
-                <span style="color:#ff6b57">☠ Camp</span>
+                <span style="color:#46b6ff">● Oasis</span>
               </div>
             </div>
             <div style="display:flex;flex-direction:column;gap:12px;">
@@ -1436,36 +1446,46 @@ export class GameHUD {
       const px = cx + poi.x * scale;
       const py = cy + poi.z * scale;
       ctx.fillStyle = !poi.discovered
-        ? 'rgba(180, 163, 138, 0.28)'
-        : poi.kind === 'outpost'
-          ? '#38e2b5'
-          : poi.kind === 'caravan'
-            ? '#e8b44c'
-            : poi.kind === 'raid_site'
-              ? '#ff8b42'
-              : poi.kind === 'fortress'
-                ? '#ff3b2f'
-                : poi.kind === 'cave'
-                  ? '#5be3ff'
-                  : poi.kind === 'oasis'
-                    ? '#46b6ff'
-                    : poi.kind === 'raider_camp'
-                      ? '#ff6b57'
-                      : '#f0a43b';
+        ? 'rgba(180, 163, 138, 0.26)'
+        : poi.kind === 'town'
+          ? '#ffe066'
+          : poi.kind === 'outpost'
+            ? '#38e2b5'
+            : poi.kind === 'caravan'
+              ? '#e8b44c'
+              : poi.kind === 'raid_site'
+                ? '#ff8b42'
+                : poi.kind === 'fortress'
+                  ? '#ff3b2f'
+                  : poi.kind === 'cave'
+                    ? '#5be3ff'
+                    : poi.kind === 'oasis'
+                      ? '#46b6ff'
+                      : poi.kind === 'raider_camp'
+                        ? '#ff6b57'
+                        : '#f0a43b';
+      const dotR = poi.kind === 'town' ? 5.5 : poi.kind === 'outpost' || poi.kind === 'fortress' ? 4.4 : 3.0;
       ctx.beginPath();
-      ctx.arc(px, py, poi.kind === 'outpost' || poi.kind === 'fortress' ? 4.6 : 3.2, 0, Math.PI * 2);
+      ctx.arc(px, py, dotR, 0, Math.PI * 2);
       ctx.fill();
+      if (poi.discovered && poi.kind === 'town') {
+        ctx.strokeStyle = '#ffe066';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(px, py, 8.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       if (poi.discovered) {
-        ctx.fillStyle = '#e8d7bc';
-        ctx.font = '8.5px monospace';
-        ctx.fillText(poi.name.split(' ')[0], px + 6, py + 3);
+        ctx.fillStyle = poi.kind === 'town' ? '#ffe066' : '#e8d7bc';
+        ctx.font = poi.kind === 'town' ? 'bold 9px monospace' : '8.5px monospace';
+        ctx.fillText(poi.name.split(' ')[0], px + 7, py + 3);
       }
     }
 
     ctx.fillStyle = '#ff5442';
     for (const e of enemies) {
       if (e.state === 'dead') continue;
-      if (Math.hypot(e.x - sim.crawler.x, e.z - sim.crawler.z) > 420) continue;
+      if (Math.hypot(e.x - sim.crawler.x, e.z - sim.crawler.z) > 580) continue;
       ctx.fillRect(cx + e.x * scale - 1.5, cy + e.z * scale - 1.5, 3, 3);
     }
 

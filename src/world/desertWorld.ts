@@ -22,8 +22,8 @@ export function createDesertWorld(
   const group = new THREE.Group();
   scene.add(group);
 
-  // Atmospheric Desert Fog & Sky Color (vast desert horizon when clear, blinding in haboobs)
-  const fog = new THREE.FogExp2(0xe4b986, 0.00072);
+  // Atmospheric Desert Fog & Sky Color (vast 7.2 km horizon when clear, blinding in haboobs)
+  const fog = new THREE.FogExp2(0xe4b986, 0.00046);
   scene.fog = fog;
   scene.background = new THREE.Color(0xdca874);
 
@@ -37,7 +37,7 @@ export function createDesertWorld(
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 20;
   sunLight.shadow.camera.far = 520;
-  const shadowSpan = 120;
+  const shadowSpan = 135;
   sunLight.shadow.camera.left = -shadowSpan;
   sunLight.shadow.camera.right = shadowSpan;
   sunLight.shadow.camera.top = shadowSpan;
@@ -48,14 +48,14 @@ export function createDesertWorld(
 
   // Blazing Desert Sun Disc
   const sunDisc = new THREE.Mesh(
-    new THREE.SphereGeometry(52, 16, 16),
+    new THREE.SphereGeometry(76, 16, 16),
     new THREE.MeshBasicMaterial({ color: 0xfff5cc, fog: false }),
   );
   scene.add(sunDisc);
 
-  // High-resolution displaced vast desert terrain mesh (4.8 km+ basin)
-  const terrainSize = WORLD_RADIUS * 2.15;
-  const segments = 240;
+  // High-resolution displaced vast desert terrain mesh (7.2 km+ basin)
+  const terrainSize = WORLD_RADIUS * 2.12;
+  const segments = 260;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, segments, segments);
   terrainGeo.rotateX(-Math.PI / 2);
 
@@ -72,10 +72,10 @@ export function createDesertWorld(
     const y = getTerrainHeight(x, z);
     posAttr.setY(i, y);
 
-    if (y > 14) {
-      tmpColor.copy(cMid).lerp(cHigh, Math.min(1, (y - 14) / 22));
+    if (y > 16) {
+      tmpColor.copy(cMid).lerp(cHigh, Math.min(1, (y - 16) / 28));
     } else {
-      const t = Math.max(0, Math.min(1, (y + 6) / 16));
+      const t = Math.max(0, Math.min(1, (y + 8) / 20));
       tmpColor.copy(cLow).lerp(cMid, t);
     }
     colors[i * 3] = tmpColor.r;
@@ -87,7 +87,7 @@ export function createDesertWorld(
 
   const sandTex = textures.sand.clone();
   sandTex.needsUpdate = true;
-  sandTex.repeat.set(220, 220);
+  sandTex.repeat.set(340, 340);
 
   const terrainMat = new THREE.MeshStandardMaterial({
     map: sandTex,
@@ -102,10 +102,15 @@ export function createDesertWorld(
   // Scenic Mesas, Boulders, Ancient Rib Bones & Rusted Pylons (1:1 synced with collision.ts)
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x9b5d3b, roughness: 0.92, metalness: 0.05 });
   const sandstoneDarkMat = new THREE.MeshStandardMaterial({ color: 0x7a472c, roughness: 0.94, metalness: 0.04 });
+  const adobeMat = new THREE.MeshStandardMaterial({ color: 0xc28f5b, roughness: 0.9, metalness: 0.04 });
+  const plazaMat = new THREE.MeshStandardMaterial({ color: 0x69594a, roughness: 0.95, metalness: 0.08 });
   const charredMat = new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.92, metalness: 0.3 });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x7d5533, roughness: 0.9, metalness: 0.04 });
   const boneMat = new THREE.MeshStandardMaterial({ color: 0xe3d7be, roughness: 0.85, metalness: 0.02 });
   const rustMat = new THREE.MeshStandardMaterial({ map: textures.rustPlate, roughness: 0.82, metalness: 0.45 });
+  const waterTowerMat = new THREE.MeshStandardMaterial({ color: 0x2a7eb8, roughness: 0.5, metalness: 0.35 });
+  const fuelSiloMat = new THREE.MeshStandardMaterial({ color: 0xdca528, roughness: 0.5, metalness: 0.4 });
+  const warmWindowMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
 
   for (const m of SCENIC_MESAS) {
     const my = getTerrainHeight(m.x, m.z);
@@ -127,8 +132,8 @@ export function createDesertWorld(
       ribGroup.position.set(prop.x, ry, prop.z);
       ribGroup.rotation.y = prop.angle;
       for (let r = 0; r < 4; r++) {
-        const rib = new THREE.Mesh(new THREE.TorusGeometry(6 + r * 0.5, 0.45, 6, 14, Math.PI * 0.72), boneMat);
-        rib.position.set(0, -1.2, r * 3.8);
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(6.8 + r * 0.55, 0.5, 6, 14, Math.PI * 0.72), boneMat);
+        rib.position.set(0, -1.2, r * 4.2);
         rib.rotation.z = -0.3;
         rib.castShadow = true;
         ribGroup.add(rib);
@@ -138,12 +143,12 @@ export function createDesertWorld(
       const pylon = new THREE.Group();
       pylon.position.set(prop.x, ry, prop.z);
       pylon.rotation.set(0.14, prop.angle, 0.1);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.65, 16, 6), rustMat);
-      pole.position.y = 7.5;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.75, 19, 6), rustMat);
+      pole.position.y = 9.0;
       pole.castShadow = true;
       pylon.add(pole);
-      const cross = new THREE.Mesh(new THREE.BoxGeometry(7, 0.45, 0.45), rustMat);
-      cross.position.y = 13.5;
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.5, 0.5), rustMat);
+      cross.position.y = 16.0;
       pylon.add(cross);
       group.add(pylon);
     } else {
@@ -157,7 +162,7 @@ export function createDesertWorld(
     }
   }
 
-  // Build 3D Structures for Every POI (Outposts, Wrecks, Caravans, Raid Sites, Fortresses, Caves, Oases, Raider Camps)
+  // Build 3D Structures for Every POI (Major Towns, Outposts, Wrecks, Caravans, Raid Sites, Fortresses, Caves, Oases, Raider Camps)
   const beaconLights: THREE.Mesh[] = [];
   const tarpMat = new THREE.MeshStandardMaterial({ map: textures.canvasTarp, roughness: 0.9, side: THREE.DoubleSide });
   const steelMat = new THREE.MeshStandardMaterial({ map: textures.corrugated, roughness: 0.7, metalness: 0.5 });
@@ -167,7 +172,177 @@ export function createDesertWorld(
     const poiGroup = new THREE.Group();
     poiGroup.position.set(poi.x, py, poi.z);
 
-    if (poi.kind === 'outpost') {
+    if (poi.kind === 'town') {
+      // SPRAWLING 120m x 120m MAJOR DESERT TOWN (1:1 aligned with collision.ts!)
+      // 1. Paved Octagonal Central Plaza + Grand Cross-Avenue Boulevards
+      const plaza = new THREE.Mesh(new THREE.CylinderGeometry(36, 39, 0.8, 8), plazaMat);
+      plaza.position.y = 0.2;
+      plaza.receiveShadow = true;
+      poiGroup.add(plaza);
+
+      const aveNS = new THREE.Mesh(new THREE.BoxGeometry(16, 0.6, 124), plazaMat);
+      aveNS.position.y = 0.15;
+      aveNS.receiveShadow = true;
+      poiGroup.add(aveNS);
+
+      const aveEW = new THREE.Mesh(new THREE.BoxGeometry(124, 0.6, 16), plazaMat);
+      aveEW.position.y = 0.15;
+      aveEW.receiveShadow = true;
+      poiGroup.add(aveEW);
+
+      // 2. Outer City Walls with 4 Wide Monumental Gateways (N, S, E, W)
+      for (const [dx, dz, w, d] of [
+        [-60, -34, 4.4, 52],
+        [-60, 34, 4.4, 52],
+        [60, -34, 4.4, 52],
+        [60, 34, 4.4, 52],
+        [-34, -60, 52, 4.4],
+        [34, -60, 52, 4.4],
+        [-34, 60, 52, 4.4],
+        [34, 60, 52, 4.4],
+      ]) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 10.5, d), sandstoneDarkMat);
+        wall.position.set(dx, 5.25, dz);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        poiGroup.add(wall);
+
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.9, d + 0.5), rustMat);
+        trim.position.set(dx, 10.9, dz);
+        poiGroup.add(trim);
+      }
+
+      // 4 Towering Gate Arch Lintels spanning the 16m roadways
+      for (const [gx, gz, gw, gd] of [
+        [0, -60, 18, 4.8],
+        [0, 60, 18, 4.8],
+        [-60, 0, 4.8, 18],
+        [60, 0, 4.8, 18],
+      ]) {
+        const arch = new THREE.Mesh(new THREE.BoxGeometry(gw, 2.4, gd), rustMat);
+        arch.position.set(gx, 11.4, gz);
+        arch.castShadow = true;
+        poiGroup.add(arch);
+      }
+
+      // 4 Corner Guard Bastion Towers
+      for (const [bx, bz] of [[-60, -60], [60, -60], [-60, 60], [60, 60]]) {
+        const bastion = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 4.8, 18, 8), rockMat);
+        bastion.position.set(bx, 9, bz);
+        bastion.castShadow = true;
+        poiGroup.add(bastion);
+
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 8), warmWindowMat);
+        lamp.position.set(bx, 18.8, bz);
+        poiGroup.add(lamp);
+      }
+
+      // 3. Town Hall / Guild Exchange (NW) + Soaring 52m City Radio Spire!
+      const townHall = new THREE.Mesh(new THREE.BoxGeometry(18, 12, 14), adobeMat);
+      townHall.position.set(-24, 6, -24);
+      townHall.castShadow = true;
+      townHall.receiveShadow = true;
+      poiGroup.add(townHall);
+      const hallRoof = new THREE.Mesh(new THREE.BoxGeometry(19.2, 1.1, 15.2), rustMat);
+      hallRoof.position.set(-24, 12.4, -24);
+      poiGroup.add(hallRoof);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 3.2, 52, 6), rustMat);
+      spire.position.set(-28, 26, -28);
+      spire.castShadow = true;
+      poiGroup.add(spire);
+      const cityBeacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(2.6, 0),
+        new THREE.MeshBasicMaterial({ color: 0xffe066 }),
+      );
+      cityBeacon.position.set(-28, 53.5, -28);
+      poiGroup.add(cityBeacon);
+      beaconLights.push(cityBeacon);
+
+      // 4. Grand Market Pavilion (NE) + Canvas Bazaar Awning + Trade Broker Kiosk
+      const market = new THREE.Mesh(new THREE.BoxGeometry(19, 8.2, 14), steelMat);
+      market.position.set(25, 4.1, -24);
+      market.castShadow = true;
+      poiGroup.add(market);
+      const marketCanopy = new THREE.Mesh(new THREE.PlaneGeometry(24, 16), tarpMat);
+      marketCanopy.rotation.x = -Math.PI / 2 + 0.1;
+      marketCanopy.position.set(18, 7.6, -15);
+      poiGroup.add(marketCanopy);
+
+      const kiosk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 1.8), steelMat);
+      kiosk.position.set(11, 1.8, -12);
+      poiGroup.add(kiosk);
+      const kioskScreen = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 1.1, 0.2),
+        new THREE.MeshBasicMaterial({ color: 0x38ef7d }),
+      );
+      kioskScreen.position.set(11, 2.3, -11.0);
+      poiGroup.add(kioskScreen);
+
+      // 5. Mechanic's Garage & Fuel Depot (SW) + Twin Yellow Gasoline Silos
+      const garage = new THREE.Mesh(new THREE.BoxGeometry(18, 7.5, 13), rustMat);
+      garage.position.set(-26, 3.75, 24);
+      garage.castShadow = true;
+      poiGroup.add(garage);
+      for (const sz of [20, 28]) {
+        const silo = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 11, 12), fuelSiloMat);
+        silo.position.set(-38, 5.5, sz);
+        silo.castShadow = true;
+        poiGroup.add(silo);
+      }
+
+      // 6. Aquifer Water Tower & Cistern Hall (SE)
+      const cisternBase = new THREE.Mesh(new THREE.BoxGeometry(14, 7.0, 14), adobeMat);
+      cisternBase.position.set(26, 3.5, 26);
+      cisternBase.castShadow = true;
+      poiGroup.add(cisternBase);
+      const waterTank = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 5.8, 8.5, 14), waterTowerMat);
+      waterTank.position.set(26, 12.2, 26);
+      waterTank.castShadow = true;
+      poiGroup.add(waterTank);
+
+      // 7. Drifter's Inn & Tavern (West Avenue) + Glowing Windows
+      const inn = new THREE.Mesh(new THREE.BoxGeometry(13, 10.0, 22), woodMat);
+      inn.position.set(-44, 5.0, 0);
+      inn.castShadow = true;
+      poiGroup.add(inn);
+      for (const wz of [-6, 0, 6]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.8, 2.4), warmWindowMat);
+        win.position.set(-37.4, 5.5, wz);
+        poiGroup.add(win);
+      }
+
+      // 8. Refinery Foundry Row (East Avenue) + Twin Smokestacks
+      const foundry = new THREE.Mesh(new THREE.BoxGeometry(13, 9.5, 22), steelMat);
+      foundry.position.set(44, 4.75, 0);
+      foundry.castShadow = true;
+      poiGroup.add(foundry);
+      for (const fz of [-5, 5]) {
+        const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.3, 18, 8), charredMat);
+        stack.position.set(45, 14, fz);
+        stack.castShadow = true;
+        poiGroup.add(stack);
+      }
+
+      // 9. North & South Bazaar Shophouses + Street Lanterns lining the Main Avenues
+      for (const [sx, sz] of [[-22, -47], [22, -47], [-22, 48], [22, 48]]) {
+        const shop = new THREE.Mesh(new THREE.BoxGeometry(16, 6.5, 9), adobeMat);
+        shop.position.set(sx, 3.25, sz);
+        shop.castShadow = true;
+        poiGroup.add(shop);
+        const awning = new THREE.Mesh(new THREE.BoxGeometry(15, 0.25, 4.0), tarpMat);
+        awning.position.set(sx, 4.2, sz > 0 ? sz - 5.5 : sz + 5.5);
+        poiGroup.add(awning);
+      }
+
+      for (const [lx, lz] of [[-10, -28], [10, -28], [-10, 28], [10, 28], [-28, -10], [28, -10]]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 7.5, 6), rustMat);
+        pole.position.set(lx, 3.75, lz);
+        poiGroup.add(pole);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.45, 6, 6), warmWindowMat);
+        bulb.position.set(lx, 7.6, lz);
+        poiGroup.add(bulb);
+      }
+    } else if (poi.kind === 'outpost') {
       // Raised sandstone / steel trading plaza
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(20, 23, 1.4, 10), steelMat);
       pad.position.y = 0.4;
@@ -207,16 +382,16 @@ export function createDesertWorld(
       poiGroup.add(screen);
 
       // Towering Radio Beacon Spire (visible from across the desert!)
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 2.4, 36, 4), rustMat);
-      tower.position.set(-9, 18, -7);
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 2.4, 38, 4), rustMat);
+      tower.position.set(-9, 19, -7);
       tower.castShadow = true;
       poiGroup.add(tower);
 
       const beacon = new THREE.Mesh(
-        new THREE.SphereGeometry(1.6, 10, 10),
+        new THREE.SphereGeometry(1.7, 10, 10),
         new THREE.MeshBasicMaterial({ color: 0x4ef2a1 }),
       );
-      beacon.position.set(-9, 36.8, -7);
+      beacon.position.set(-9, 38.8, -7);
       poiGroup.add(beacon);
       beaconLights.push(beacon);
     } else if (poi.kind === 'wreck') {
@@ -328,50 +503,50 @@ export function createDesertWorld(
       poiGroup.add(ember);
       beaconLights.push(ember);
     } else if (poi.kind === 'fortress') {
-      // Desert Fortress: 4 tall sandstone-and-iron walls with open N/S gates, corner bastions & central fortified keep
+      // Massive 68m x 68m Desert Fortress Citadel: 4 huge walls with open N/S gates, corner bastions & 22m keep!
       for (const [dx, dz, w, d] of [
-        [-22, 0, 4.4, 44],
-        [22, 0, 4.4, 44],
-        [-13, -22, 19, 4.4],
-        [13, -22, 19, 4.4],
-        [-13, 22, 19, 4.4],
-        [13, 22, 19, 4.4],
+        [-34, 0, 5.6, 68],
+        [34, 0, 5.6, 68],
+        [-20, -34, 29, 5.6],
+        [20, -34, 29, 5.6],
+        [-20, 34, 29, 5.6],
+        [20, 34, 29, 5.6],
       ]) {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 10.5, d), sandstoneDarkMat);
-        wall.position.set(dx, 5.25, dz);
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 13.5, d), sandstoneDarkMat);
+        wall.position.set(dx, 6.75, dz);
         wall.castShadow = true;
         wall.receiveShadow = true;
         poiGroup.add(wall);
 
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.9, d + 0.5), rustMat);
-        cap.position.set(dx, 10.8, dz);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 1.1, d + 0.6), rustMat);
+        cap.position.set(dx, 13.9, dz);
         poiGroup.add(cap);
       }
 
-      // 4 Corner Watch Bastions
-      for (const [bx, bz] of [[-22, -22], [22, -22], [-22, 22], [22, 22]]) {
-        const bastion = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.0, 14.5, 8), rockMat);
-        bastion.position.set(bx, 7.25, bz);
+      // 4 Towering Corner Watch Bastions
+      for (const [bx, bz] of [[-34, -34], [34, -34], [-34, 34], [34, 34]]) {
+        const bastion = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.4, 19.5, 8), rockMat);
+        bastion.position.set(bx, 9.75, bz);
         bastion.castShadow = true;
         poiGroup.add(bastion);
       }
 
       // Central Fortified Keep + High War Signal Spire
-      const keep = new THREE.Mesh(new THREE.BoxGeometry(10.4, 15.5, 9.0), rustMat);
-      keep.position.set(0, 7.75, -6);
+      const keep = new THREE.Mesh(new THREE.BoxGeometry(15.0, 21.5, 13.0), rustMat);
+      keep.position.set(0, 10.75, -10);
       keep.castShadow = true;
       keep.receiveShadow = true;
       poiGroup.add(keep);
 
-      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.75, 16, 6), steelMat);
-      spire.position.set(0, 23, -6);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, 22, 6), steelMat);
+      spire.position.set(0, 32, -10);
       poiGroup.add(spire);
 
       const signal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(1.9, 0),
+        new THREE.OctahedronGeometry(2.4, 0),
         new THREE.MeshBasicMaterial({ color: 0xff3b2f }),
       );
-      signal.position.set(0, 31.5, -6);
+      signal.position.set(0, 44, -10);
       poiGroup.add(signal);
       beaconLights.push(signal);
     } else if (poi.kind === 'cave') {
@@ -538,9 +713,9 @@ export function createDesertWorld(
       sunLight.target.updateMatrixWorld();
 
       sunDisc.position.set(
-        cameraPos.x + sunHoriz * 2.2,
-        Math.max(-60, sunHeight * 1.9),
-        cameraPos.z - 880,
+        cameraPos.x + sunHoriz * 3.2,
+        Math.max(-80, sunHeight * 2.5),
+        cameraPos.z - 1400,
       );
 
       // Blend sky & fog based on time of day + Sandstorm intensity
@@ -556,7 +731,7 @@ export function createDesertWorld(
       currentSky.lerp(stormSky, stormI * 0.88);
       (scene.background as THREE.Color).copy(currentSky);
       fog.color.copy(currentSky);
-      fog.density = 0.00068 + stormI * 0.016; // Vast open dunes when clear; blinding haboob during storms!
+      fog.density = 0.00046 + stormI * 0.0165; // Monumental 7.2 km clear-sky visibility; blinding in haboobs!
 
       sunLight.intensity = (0.7 + dayFactor * 1.65) * (1 - stormI * 0.62);
       hemiLight.intensity = (0.45 + dayFactor * 0.55) * (1 - stormI * 0.35);

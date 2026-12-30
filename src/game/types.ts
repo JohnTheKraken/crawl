@@ -510,11 +510,11 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     creditCost: 0,
     relicCost: 0,
     baseHull: 450,
-    baseFuelCap: 140,
+    baseFuelCap: 160,
     baseWaterCap: 120,
     baseScrapCap: 250,
     speedBonus: 1.0,
-    description: 'Compact 20m × 20m twin-track desert rig. Agile enough to slip between dunes.',
+    description: 'Massive 28m × 28m twin-track desert rig with wide 4m deck streets and perimeter promenade.',
   },
   {
     tier: 2,
@@ -525,11 +525,11 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     creditCost: 90,
     relicCost: 1,
     baseHull: 680,
-    baseFuelCap: 210,
+    baseFuelCap: 230,
     baseWaterCap: 170,
     baseScrapCap: 420,
     speedBonus: 1.05,
-    description: 'Expanded 30m × 20m beam deck with reinforced outer sponsons and 6 module bays.',
+    description: 'Expanded 41m × 28m beam deck with reinforced outer sponsons, wide avenues, and 6 module plots.',
   },
   {
     tier: 3,
@@ -540,11 +540,11 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     creditCost: 190,
     relicCost: 2,
     baseHull: 980,
-    baseFuelCap: 300,
+    baseFuelCap: 330,
     baseWaterCap: 240,
     baseScrapCap: 650,
     speedBonus: 1.08,
-    description: 'Towering 30m × 30m mobile fortress with 9 full-scale module plots.',
+    description: 'Towering 41m × 41m mobile fortress with gridded steel streets and 9 full-scale module plots.',
   },
   {
     tier: 4,
@@ -555,11 +555,11 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     creditCost: 340,
     relicCost: 4,
     baseHull: 1350,
-    baseFuelCap: 420,
+    baseFuelCap: 460,
     baseWaterCap: 320,
     baseScrapCap: 950,
     speedBonus: 1.12,
-    description: 'Colossal 40m × 30m tracked citadel dominating the salt horizon.',
+    description: 'Colossal 53m × 41m tracked citadel dominating the salt horizon.',
   },
   {
     tier: 5,
@@ -570,17 +570,29 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     creditCost: 550,
     relicCost: 6,
     baseHull: 1850,
-    baseFuelCap: 560,
+    baseFuelCap: 620,
     baseWaterCap: 450,
     baseScrapCap: 1400,
     speedBonus: 1.15,
-    description: 'Apex 40m × 40m desert city-carrier with 16 modular building blocks.',
+    description: 'Apex 53m × 53m moving desert city-carrier with 16 modular blocks separated by broad steel streets.',
   },
 ];
 
-export const TILE_SIZE = 10; // 10m x 10m per building module slot!
-export const DECK_HEIGHT = 4.4; // 4.4m above desert floor atop giant treads
-export const WORLD_RADIUS = 2400; // Vast 4.8km x 4.8km desert basin!
+export const TILE_SIZE = 12.2; // 12.2m plot pitch (~4.0m walkable streets between ~8.2m building modules!)
+export const DECK_MARGIN = 2.0; // Extra outer perimeter promenade so edges have wide ~4.0m boardwalks around buildings
+export const DECK_HEIGHT = 5.8; // Towering 5.8m above desert floor atop colossal caterpillar treads (+32% scale!)
+export const BOW_APRON = 5.6; // Forward Helm Bridge apron length
+export const RAMP_LENGTH = 12.4; // Longer rear hydraulic boarding ramp matching taller 5.8m deck
+export const RAMP_HALF_WIDTH = 3.1; // Wide rear ramp gateway opening
+export const WORLD_RADIUS = 3600; // Vast 7.2km x 7.2km desert expanse (+50% vastness!)
+
+export function getDeckHalfWidth(cols: number): number {
+  return (cols * TILE_SIZE) / 2 + DECK_MARGIN;
+}
+
+export function getDeckHalfLength(rows: number): number {
+  return (rows * TILE_SIZE) / 2 + DECK_MARGIN;
+}
 
 export interface PlacedModule {
   id: string;
@@ -605,6 +617,7 @@ export interface WeatherState {
 }
 
 export type POIKind =
+  | 'town'
   | 'outpost'
   | 'wreck'
   | 'caravan'

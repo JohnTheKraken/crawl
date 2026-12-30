@@ -24,7 +24,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.15, 2800);
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.15, 4200);
 scene.add(camera);
 
 const textures = createProceduralTextures();
@@ -132,7 +132,7 @@ function resetWholeGame(): void {
   mode = 'foot';
   requestLock();
   sim.pushNotification(
-    'Gasoline is scarce across the 4.8 km basin! Build Solar Panels [B] for free CREEP speed, adapt engines [TAB], and raid Caravans/Caves for Food [C], Water [Q] & Fuel!',
+    'Welcome aboard your colossal deck! Explore the 7.2 km desert toward Ironspire Free City, Rustgate, or the Stranded Salt Caravan—watch Fuel, Food [C] & Water [Q]!',
     'info',
     8.5,
   );
@@ -145,7 +145,7 @@ const hud = new GameHUD(uiRoot, {
     player.resetOnDeck(sim);
     requestLock();
     sim.pushNotification(
-      'Gasoline is scarce across this vast desert! Build a Solar Panel Array [B] to crawl on sunlight, or steer NW toward the Stranded Salt Caravan for Food, Water & Fuel!',
+      'Walk the deck streets, build Solar Panels [B] for free CREEP speed, or steer across the 7.2 km desert toward Ironspire Free City & the Stranded Salt Caravan!',
       'info',
       8.5,
     );

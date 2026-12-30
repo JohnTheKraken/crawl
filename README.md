@@ -6,18 +6,17 @@
 
 Command a colossal, building-scale tracked mobile base grinding slowly across a vast, sun-scorched desert basin. Set your Crawler's throttle and heading from the forward Helm, then step off while the rig keeps rolling—leaping down the rear hydraulic ramp to scavenge **Scrap, Desert Timber, Hardened Alloy, Cloth, Fuel, Water, and Relics**, then return aboard to construct defensive walls, artillery cannons, crew quarters, armories, and smithy forges directly on your platform's plots.
 
-## Key Features (v0.4.0)
+## Key Features (v0.5.0)
 
+- **Colossal Street-Grid Tracked Platform (+30% Scale, `2×2` → `4×4`)**:
+  - Towering `5.8m`-tall deck atop enlarged caterpillar treads, growing from `28.4m × 28.4m` (`2×2`) up to a `52.8m × 52.8m` (`4×4`) Leviathan Sovereign.
+  - Features broad **`~4.0m` walkable steel streets** between every building plot and a wide **`~4.0m` outer perimeter promenade** around all four edges inside the safety railings.
+- **Vast 7.2 km × 7.2 km Scarce Desert & Sprawling Major Desert Towns**:
+  - Expanded 50% further (`WORLD_RADIUS = 3600`, over 40 sq km) so open desert crossings feel monumental and lonely.
+  - Discover **3 sprawling 120m × 120m walled Major Desert Towns** (*Ironspire Free City*, *Sunreach Grand Bazaar*, *Basalt Spire Metropolis*) complete with cross-avenue boulevards, Town Hall radio spires, Market Pavilions, Fuel Depots, Aquifer Water Towers, Taverns, Foundries, Trade Brokers, sandstorm shelter, and district alley caches — alongside expanded **68m Desert Fortresses**, **Dead Caravans**, **Raid Leftovers**, **Bandit Camps**, **Natural Rock Caves**, **Derelict Wrecks**, **Oases**, and **Frontier Outposts**.
 - **Multi-Fuel Crawler Engine & Solar Panel Array**:
-  - Starts on scarce **Gasoline** that you must scavenge or refine (`14 Scrap + 4 Alloy`).
-  - Construct a **Solar Panel Array** on your deck plots (`[B]`) to unlock **Solar Electric Drive**: Level 1 (1 panel) lets your Crawler move at lowest speed (`CREEP`) in sunlight with **zero gasoline burn**, while 2+ panels unlock `CRUISE` and larger daytime capacitor storage.
-  - Adapt your engine in the **Engine & Multi-Fuel Bay** (`[TAB]`) to run on **Bio-Fuel** (brewed from Timber + Water) or an endgame **Relic Fusion Drive**, and switch drive modes anytime with `[V]`.
-- **Vast 4.8 km Scarce Desert & Diverse Points of Interest**:
-  - Traverse a wide, unforgiving **4.8 km × 4.8 km** desert basin where resources and fuel are genuinely scarce.
-  - Navigate long stretches between **Dead Caravans**, **Raid Leftovers**, **Desert Fortresses**, **Bandit Camps**, **Natural Rock Caves** (natural sandstorm shelter!), **Derelict Wrecks**, **Desert Oases**, and **Frontier Outposts**.
-- **Food, Water & Fuel Survival Simulation**: Manage **Nutrition (Food)** (`[C]`), **Hydration (Water)** (`[Q]`), scarce **Fuel**, Crawler Hull Integrity, Building HP, Player Health, and dynamic **Haboob Sandstorms**.
-- **Deployable Escape-from-Tarkov–Style 2D Grid Backpack**: Drop your 3D backpack onto the sand or deck (`[G]`), search loot caches (`[E]`), rotate (`[R]`) and pack multi-cell items, strap your pack back on (`[E]`), loot/swap abandoned desert packs, and offload at the Deck Cargo Locker.
-- **Building-Scale Modular Tracked Platform (`2×2` → `4×4`) & 10 Deck Buildings**: Construct **Solar Panel Arrays**, **Deck Cannons**, projectile-blocking **Bulwark Walls**, **Crew Houses**, **Armories**, **Smithy Forges**, **Medical Centers**, **Moisture Condensers**, **Fuel Refineries**, and **Cargo Silos** directly on deck plots (`[E]` / `[B]`).
+  - Starts on scarce **Gasoline** (find or refine); build **Solar Panel Arrays** (`[B]`) to unlock **Solar Electric Drive** (Level 1 powers lowest `CREEP` speed on sunlight with zero gasoline burn; 2+ unlock `CRUISE`), or adapt your engine (`[TAB]`) to **Bio-Fuel** or **Relic Fusion** and switch drives anytime with `[V]`.
+- **Food, Water & Fuel Survival + Deployable Tarkov 2D Grid Backpacks**: Manage Nutrition (`[C]`), Hydration (`[Q]`), scarce Fuel, and Haboob Sandstorms; drop your 3D backpack (`[G]`), rotate (`[R]`) and pack loot grids, strap it back on (`[E]`), loot/swap abandoned packs, and offload at the Deck Cargo Locker.
 
 ## Controls
 

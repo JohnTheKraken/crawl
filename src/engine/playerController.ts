@@ -9,13 +9,17 @@ import {
 import { GameSimulation } from '../game/simulation';
 import { getTerrainHeight } from '../game/terrain';
 import {
+  BOW_APRON,
   ControlMode,
   DECK_HEIGHT,
   EnemyState,
+  getDeckHalfLength,
+  getDeckHalfWidth,
   MODULE_DEFS,
   PlacedModule,
   POI,
-  TILE_SIZE,
+  RAMP_HALF_WIDTH,
+  RAMP_LENGTH,
   WeaponId,
   WORLD_RADIUS,
 } from '../game/types';
@@ -31,7 +35,7 @@ export type InteractTarget =
   | { kind: 'outpost'; poi: POI; label: string };
 
 export class PlayerController {
-  pos = new THREE.Vector3(0, DECK_HEIGHT + 0.1, 4.5);
+  pos = new THREE.Vector3(0, DECK_HEIGHT + 0.1, 5.2);
   vel = new THREE.Vector3();
   yaw = 0;
   pitch = -0.05;
@@ -154,7 +158,8 @@ export class PlayerController {
   }
 
   resetOnDeck(sim: GameSimulation): void {
-    const startWorld = sim.localToWorld(0, DECK_HEIGHT + 0.05, 4.2);
+    // Spawn right on the central steel street avenue looking forward toward the Helm bridge!
+    const startWorld = sim.localToWorld(0, DECK_HEIGHT + 0.05, 5.2);
     this.pos.set(startWorld.x, startWorld.y, startWorld.z);
     this.vel.set(0, 0, 0);
     this.yaw = sim.crawler.yaw;
@@ -192,10 +197,10 @@ export class PlayerController {
 
   private getCrawlerSupportY(sim: GameSimulation, wx: number, wz: number): { onSurface: boolean; surfaceY: number } {
     const local = sim.worldToLocal(wx, this.pos.y, wz);
-    const halfW = (sim.crawler.cols * TILE_SIZE) / 2;
-    const halfL = (sim.crawler.rows * TILE_SIZE) / 2;
-    const bowApron = 4.2;
-    const rampLen = 9.2;
+    const halfW = getDeckHalfWidth(sim.crawler.cols);
+    const halfL = getDeckHalfLength(sim.crawler.rows);
+    const bowApron = BOW_APRON;
+    const rampLen = RAMP_LENGTH;
 
     const onMainDeck =
       Math.abs(local.lx) <= halfW + 0.35 &&
@@ -207,7 +212,7 @@ export class PlayerController {
       return { onSurface: true, surfaceY: sim.crawler.y + DECK_HEIGHT + tiltOffset };
     }
 
-    if (Math.abs(local.lx) <= 2.9 && local.lz > halfL && local.lz <= halfL + rampLen + 0.6) {
+    if (Math.abs(local.lx) <= RAMP_HALF_WIDTH + 0.15 && local.lz > halfL && local.lz <= halfL + rampLen + 0.7) {
       const t = Math.max(0, Math.min(1, (local.lz - halfL) / rampLen));
       const rampY = sim.crawler.y + DECK_HEIGHT * (1 - t);
       return { onSurface: true, surfaceY: rampY };
@@ -450,17 +455,25 @@ export class PlayerController {
       } else {
         // Solid Crawler track pods & underbelly collision when on the desert floor
         const local = sim.worldToLocal(this.pos.x, this.pos.y, this.pos.z);
-        const halfW = (sim.crawler.cols * TILE_SIZE) / 2 + 1.15;
-        const halfL = (sim.crawler.rows * TILE_SIZE) / 2 + 0.4;
+        const halfW = getDeckHalfWidth(sim.crawler.cols) + 1.45;
+        const halfL = getDeckHalfLength(sim.crawler.rows) + 0.55;
         if (this.pos.y < sim.crawler.y + DECK_HEIGHT - 1.1) {
-          const trackRes = resolveCircleAABB2D(local.lx, local.lz, PLAYER_RADIUS, -halfW, halfW, -halfL - 4.4, halfL);
+          const trackRes = resolveCircleAABB2D(
+            local.lx,
+            local.lz,
+            PLAYER_RADIUS,
+            -halfW,
+            halfW,
+            -halfL - BOW_APRON - 0.3,
+            halfL,
+          );
           if (trackRes.hit) {
             const pushed = sim.localToWorld(trackRes.x, 0, trackRes.z);
             this.pos.x = pushed.x;
             this.pos.z = pushed.z;
           }
         }
-        // Solid desert rocks, mesas, wrecks, outposts, camp walls, AND enemies!
+        // Solid desert rocks, mesas, towns, wrecks, outposts, camp walls, AND enemies!
         this.resolveWorldAndEnemyCollisions(sim, enemies);
       }
 
@@ -504,8 +517,9 @@ export class PlayerController {
       this.weaponGroup.rotation.y = isSprinting ? 0.22 : 0;
     } else if (mode === 'build') {
       this.weaponGroup.visible = false;
-      const distBack = Math.max(sim.crawler.cols, sim.crawler.rows) * TILE_SIZE * 0.85 + 10;
-      const camLocal = new THREE.Vector3(0, DECK_HEIGHT + distBack * 0.92, distBack * 0.62);
+      const maxSpan = Math.max(getDeckHalfWidth(sim.crawler.cols), getDeckHalfLength(sim.crawler.rows)) * 2;
+      const distBack = maxSpan * 0.88 + 12;
+      const camLocal = new THREE.Vector3(0, DECK_HEIGHT + distBack * 0.94, distBack * 0.64);
       const camW = sim.localToWorld(camLocal.x, camLocal.y, camLocal.z);
       const lookW = sim.localToWorld(0, DECK_HEIGHT + 1, 0);
       this.camera.position.set(camW.x, camW.y, camW.z);
@@ -513,13 +527,13 @@ export class PlayerController {
     } else if (mode === 'title') {
       this.weaponGroup.visible = false;
       const t = performance.now() * 0.00018;
-      const orbitR = 36;
+      const orbitR = 46;
       this.camera.position.set(
         sim.crawler.x + Math.cos(t) * orbitR,
-        sim.crawler.y + 16,
+        sim.crawler.y + 20,
         sim.crawler.z + Math.sin(t) * orbitR,
       );
-      this.camera.lookAt(sim.crawler.x, sim.crawler.y + 6, sim.crawler.z);
+      this.camera.lookAt(sim.crawler.x, sim.crawler.y + 7.5, sim.crawler.z);
     }
 
     return { isSprinting };
@@ -552,7 +566,7 @@ export class PlayerController {
         crawlerVisuals.helmLocalPos.z,
       );
       const dHelm = Math.hypot(this.pos.x - helmW.x, this.pos.z - helmW.z);
-      if (dHelm < 4.4) {
+      if (dHelm < 4.6) {
         return { kind: 'helm', label: '[E] Take Helm — Pilot Crawler' };
       }
 
@@ -563,13 +577,13 @@ export class PlayerController {
         crawlerVisuals.cargoLockerLocalPos.z,
       );
       const dLocker = Math.hypot(this.pos.x - lockerW.x, this.pos.z - lockerW.z);
-      if (dLocker < 4.2) {
+      if (dLocker < 4.4) {
         return { kind: 'cargo_locker', label: '[E] Crawler Cargo Locker — Offload Backpack' };
       }
 
       // 2. Interactive Deck Buildings (Cannon, House, Armory, Smithy, Medbay, Condenser, Refinery, Cargo Silo)
       let bestMod: PlacedModule | null = null;
-      let bestModDist = 5.6;
+      let bestModDist = 5.8;
       for (const mod of sim.crawler.modules) {
         const def = MODULE_DEFS[mod.type];
         if (!def.interactPrompt && mod.type !== 'cargo') continue;
@@ -592,7 +606,7 @@ export class PlayerController {
         };
       }
 
-      // 3. Standing directly on an EMPTY deck plot -> prompt to build right on that plot!
+      // 3. Standing directly on an EMPTY deck plot pad (not out on the streets!) -> prompt to build right on that plot!
       const local = sim.worldToLocal(this.pos.x, this.pos.y, this.pos.z);
       const plot = sim.getTileAtLocal(local.lx, local.lz);
       if (plot && !sim.getModuleAt(plot.col, plot.row)) {
@@ -638,12 +652,20 @@ export class PlayerController {
       return { kind: 'node', nodeId: bestNodeId, label: bestNodeLabel };
     }
 
-    // 5. Outpost Trade Terminals
+    // 5. Frontier Outpost & Major Desert Town Trade Brokers
     for (const poi of sim.pois) {
-      if (poi.kind !== 'outpost') continue;
+      if (poi.kind !== 'outpost' && poi.kind !== 'town') continue;
       const d = Math.hypot(this.pos.x - poi.x, this.pos.z - poi.z);
-      if (d < 22) {
-        return { kind: 'outpost', poi, label: `[E] Trade & Contracts — ${poi.name}` };
+      const interactR = poi.kind === 'town' ? 42 : 24;
+      if (d < interactR) {
+        return {
+          kind: 'outpost',
+          poi,
+          label:
+            poi.kind === 'town'
+              ? `[E] Town Broker & Contracts — ${poi.name}`
+              : `[E] Trade & Contracts — ${poi.name}`,
+        };
       }
     }
 
