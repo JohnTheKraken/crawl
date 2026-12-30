@@ -9,7 +9,7 @@ import {
 import { canPlaceGridItem, moveItemToPosition, quickTransferItem } from './inventory';
 import { GameSimulation } from './simulation';
 import { getTerrainHeight } from './terrain';
-import { ARMOR_SPECS, DECK_HEIGHT, MODULE_DEFS, WEAPON_SPECS } from './types';
+import { ARMOR_SPECS, DECK_HEIGHT, MODULE_DEFS, MODULE_SCALE, WEAPON_SPECS } from './types';
 
 describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
   it('starts on a 2x2 Mk I chassis with scavenged starter materials and Moisture Condenser', () => {
@@ -59,8 +59,13 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     const wallMod = sim.getModuleAt(1, 0)!;
     const tile = sim.getTileLocalCenter(1, 0);
 
-    // Point right on the Bulwark Wall's forward -Z rampart shield
-    const hit = hitTestDeckModules(sim, tile.lx, DECK_HEIGHT + 1.8, tile.lz - 3.5);
+    // Point right on the Bulwark Wall's forward -Z rampart shield (scaled by MODULE_SCALE)
+    const hit = hitTestDeckModules(
+      sim,
+      tile.lx,
+      DECK_HEIGHT + 1.8 * MODULE_SCALE,
+      tile.lz - 3.5 * MODULE_SCALE,
+    );
     expect(hit?.id).toBe(wallMod.id);
 
     const hpBefore = wallMod.hp;
@@ -202,45 +207,45 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
 
     // Pushing into the Crew House solid side wall should collide and push outward
     const sideWallHit = resolveDeckCollisionsLocal(
-      tile.lx - 3.7,
+      tile.lx - 3.7 * MODULE_SCALE,
       DECK_HEIGHT,
       tile.lz,
       PLAYER_RADIUS,
       sim.crawler.cols,
       sim.crawler.rows,
       sim.crawler.modules,
-      -12.1,
+      -52.0,
     );
     expect(sideWallHit.hit).toBe(true);
 
-    // Walking right through the center front doorway (rx=0, rz=3.6) should pass cleanly!
+    // Walking right through the center front doorway should pass cleanly!
     const doorwayPass = resolveDeckCollisionsLocal(
       tile.lx,
       DECK_HEIGHT,
-      tile.lz + 3.6,
+      tile.lz + 3.6 * MODULE_SCALE,
       PLAYER_RADIUS,
       sim.crawler.cols,
       sim.crawler.rows,
       sim.crawler.modules,
-      -12.1,
+      -52.0,
     );
     expect(doorwayPass.hit).toBe(false);
 
-    // Side deck railing along the wide outer promenade blocks walking off the side edge
+    // Side deck railing along the wide outer boulevard blocks walking off the side edge (halfW = 43.0)
     const sideRailHit = resolveDeckCollisionsLocal(
-      -15.0,
+      -44.0,
       DECK_HEIGHT,
       0,
       PLAYER_RADIUS,
       sim.crawler.cols,
       sim.crawler.rows,
       sim.crawler.modules,
-      -17.0,
+      -52.0,
     );
     expect(sideRailHit.hit).toBe(true);
-    expect(sideRailHit.lx).toBeGreaterThan(-14.2);
+    expect(sideRailHit.lx).toBeGreaterThan(-43.0);
 
-    // Wide 4m central deck street (lx=0, lz=0) between building plots stays cleanly walkable!
+    // Monumental 14m central deck avenue (lx=0, lz=0) between building plots stays cleanly walkable!
     const streetPass = resolveDeckCollisionsLocal(
       0,
       DECK_HEIGHT,
@@ -249,21 +254,21 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
       sim.crawler.cols,
       sim.crawler.rows,
       sim.crawler.modules,
-      -17.0,
+      -52.0,
     );
     expect(streetPass.hit).toBe(false);
     expect(sim.getTileAtLocal(0, 0)).toBeNull();
 
-    // Rear central ramp gateway (lx=0, lz=14.1) remains cleanly open
+    // Rear central ramp gateway (lx=0, lz=42.9) remains cleanly open
     const rampPass = resolveDeckCollisionsLocal(
       0,
       DECK_HEIGHT,
-      14.1,
+      42.9,
       PLAYER_RADIUS,
       sim.crawler.cols,
       sim.crawler.rows,
       sim.crawler.modules,
-      -17.0,
+      -52.0,
     );
     expect(rampPass.hit).toBe(false);
   });
@@ -401,14 +406,27 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     expect(kinds.has('oasis')).toBe(true);
     expect(kinds.has('outpost')).toBe(true);
 
-    // 3 Major Desert Towns with solid multi-building colliders & rich street caches!
+    // 50% sparser 7.2 km desert (12 POIs) while preserving 2 sprawling Major Desert Towns & all 9 archetypes!
+    expect(sim.pois.length).toBe(12);
     const towns = sim.pois.filter((p) => p.kind === 'town');
-    expect(towns.length).toBeGreaterThanOrEqual(3);
+    expect(towns.length).toBe(2);
     const ironspire = towns.find((t) => t.id === 'town_ironspire')!;
     const townCaches = sim.nodes.filter((n) => n.poiId === ironspire.id);
     expect(townCaches.length).toBeGreaterThanOrEqual(7);
     expect(sim.worldColliders.some((c) => c.tag === 'town_hall')).toBe(true);
     expect(sim.worldColliders.some((c) => c.tag === 'town_wall')).toBe(true);
+
+    // Dramatic rolling sand dunes & sculpted desert floor relief (>45m elevation swing across basin)
+    let minH = Infinity;
+    let maxH = -Infinity;
+    for (let gx = -2400; gx <= 2400; gx += 200) {
+      for (let gz = -2400; gz <= 2400; gz += 200) {
+        const h = getTerrainHeight(gx, gz);
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+    expect(maxH - minH).toBeGreaterThan(45);
 
     // Far-flung POIs span well beyond 2600m across the 7.2 km expanse!
     const maxPoiDist = Math.max(...sim.pois.map((p) => Math.hypot(p.x, p.z)));

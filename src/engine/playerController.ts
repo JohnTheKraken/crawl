@@ -158,8 +158,8 @@ export class PlayerController {
   }
 
   resetOnDeck(sim: GameSimulation): void {
-    // Spawn right on the central steel street avenue looking forward toward the Helm bridge!
-    const startWorld = sim.localToWorld(0, DECK_HEIGHT + 0.05, 5.2);
+    // Spawn on the broad 14m central steel avenue looking forward toward the Command Bridge & rolling dunes!
+    const startWorld = sim.localToWorld(0, DECK_HEIGHT + 0.05, 16.0);
     this.pos.set(startWorld.x, startWorld.y, startWorld.z);
     this.vel.set(0, 0, 0);
     this.yaw = sim.crawler.yaw;
@@ -203,18 +203,20 @@ export class PlayerController {
     const rampLen = RAMP_LENGTH;
 
     const onMainDeck =
-      Math.abs(local.lx) <= halfW + 0.35 &&
-      local.lz >= -halfL - bowApron - 0.25 &&
-      local.lz <= halfL + 0.25;
+      Math.abs(local.lx) <= halfW + 0.45 &&
+      local.lz >= -halfL - bowApron - 0.35 &&
+      local.lz <= halfL + 0.35;
 
     if (onMainDeck) {
       const tiltOffset = -local.lz * Math.sin(sim.crawler.pitch) + local.lx * Math.sin(sim.crawler.roll);
       return { onSurface: true, surfaceY: sim.crawler.y + DECK_HEIGHT + tiltOffset };
     }
 
-    if (Math.abs(local.lx) <= RAMP_HALF_WIDTH + 0.15 && local.lz > halfL && local.lz <= halfL + rampLen + 0.7) {
+    if (Math.abs(local.lx) <= RAMP_HALF_WIDTH + 0.25 && local.lz > halfL && local.lz <= halfL + rampLen + 1.2) {
       const t = Math.max(0, Math.min(1, (local.lz - halfL) / rampLen));
-      const rampY = sim.crawler.y + DECK_HEIGHT * (1 - t);
+      const terrainY = getTerrainHeight(wx, wz);
+      const topY = sim.crawler.y + DECK_HEIGHT - halfL * Math.sin(sim.crawler.pitch);
+      const rampY = topY * (1 - t) + terrainY * t;
       return { onSurface: true, surfaceY: rampY };
     }
 
@@ -455,16 +457,16 @@ export class PlayerController {
       } else {
         // Solid Crawler track pods & underbelly collision when on the desert floor
         const local = sim.worldToLocal(this.pos.x, this.pos.y, this.pos.z);
-        const halfW = getDeckHalfWidth(sim.crawler.cols) + 1.45;
-        const halfL = getDeckHalfLength(sim.crawler.rows) + 0.55;
-        if (this.pos.y < sim.crawler.y + DECK_HEIGHT - 1.1) {
+        const halfW = getDeckHalfWidth(sim.crawler.cols) + 3.8;
+        const halfL = getDeckHalfLength(sim.crawler.rows) + 1.5;
+        if (this.pos.y < sim.crawler.y + DECK_HEIGHT - 2.0) {
           const trackRes = resolveCircleAABB2D(
             local.lx,
             local.lz,
             PLAYER_RADIUS,
             -halfW,
             halfW,
-            -halfL - BOW_APRON - 0.3,
+            -halfL - BOW_APRON - 1.2,
             halfL,
           );
           if (trackRes.hit) {
@@ -518,22 +520,22 @@ export class PlayerController {
     } else if (mode === 'build') {
       this.weaponGroup.visible = false;
       const maxSpan = Math.max(getDeckHalfWidth(sim.crawler.cols), getDeckHalfLength(sim.crawler.rows)) * 2;
-      const distBack = maxSpan * 0.88 + 12;
-      const camLocal = new THREE.Vector3(0, DECK_HEIGHT + distBack * 0.94, distBack * 0.64);
+      const distBack = maxSpan * 0.92 + 18;
+      const camLocal = new THREE.Vector3(0, DECK_HEIGHT + distBack * 0.92, distBack * 0.66);
       const camW = sim.localToWorld(camLocal.x, camLocal.y, camLocal.z);
-      const lookW = sim.localToWorld(0, DECK_HEIGHT + 1, 0);
+      const lookW = sim.localToWorld(0, DECK_HEIGHT + 2, 0);
       this.camera.position.set(camW.x, camW.y, camW.z);
       this.camera.lookAt(lookW.x, lookW.y, lookW.z);
     } else if (mode === 'title') {
       this.weaponGroup.visible = false;
       const t = performance.now() * 0.00018;
-      const orbitR = 46;
+      const orbitR = 115;
       this.camera.position.set(
         sim.crawler.x + Math.cos(t) * orbitR,
-        sim.crawler.y + 20,
+        sim.crawler.y + 52,
         sim.crawler.z + Math.sin(t) * orbitR,
       );
-      this.camera.lookAt(sim.crawler.x, sim.crawler.y + 7.5, sim.crawler.z);
+      this.camera.lookAt(sim.crawler.x, sim.crawler.y + 18, sim.crawler.z);
     }
 
     return { isSprinting };
@@ -583,7 +585,7 @@ export class PlayerController {
 
       // 2. Interactive Deck Buildings (Cannon, House, Armory, Smithy, Medbay, Condenser, Refinery, Cargo Silo)
       let bestMod: PlacedModule | null = null;
-      let bestModDist = 5.8;
+      let bestModDist = 14.5;
       for (const mod of sim.crawler.modules) {
         const def = MODULE_DEFS[mod.type];
         if (!def.interactPrompt && mod.type !== 'cargo') continue;

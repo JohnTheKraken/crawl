@@ -567,7 +567,8 @@ window.addEventListener('keydown', (e) => {
     const res = sim.useMedkit();
     sound.playUI(res.ok ? 'loot' : 'warn');
   } else if (e.code === 'KeyF') {
-    if (!sim.player.onCrawler && sim.player.distanceFromCrawler > 18) {
+    const nearHullDist = Math.max(sim.crawler.cols, sim.crawler.rows) * 18 + 26;
+    if (!sim.player.onCrawler && sim.player.distanceFromCrawler > nearHullDist) {
       sim.pushNotification('Get closer to your Crawler to weld hull plates.', 'warn');
     } else {
       const res = sim.repairHullWithScrap(12, 40);

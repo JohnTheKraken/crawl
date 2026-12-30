@@ -514,7 +514,7 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     baseWaterCap: 120,
     baseScrapCap: 250,
     speedBonus: 1.0,
-    description: 'Massive 28m × 28m twin-track desert rig with wide 4m deck streets and perimeter promenade.',
+    description: 'Megalithic 86m × 86m tracked mobile city-block towering 16.5m above the dunes with 14m streets and outer boulevards.',
   },
   {
     tier: 2,
@@ -529,7 +529,7 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     baseWaterCap: 170,
     baseScrapCap: 420,
     speedBonus: 1.05,
-    description: 'Expanded 41m × 28m beam deck with reinforced outer sponsons, wide avenues, and 6 module plots.',
+    description: 'Colossal 122m × 86m beam deck with reinforced outer sponsons, wide avenues, and 6 city-block module plots.',
   },
   {
     tier: 3,
@@ -544,7 +544,7 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     baseWaterCap: 240,
     baseScrapCap: 650,
     speedBonus: 1.08,
-    description: 'Towering 41m × 41m mobile fortress with gridded steel streets and 9 full-scale module plots.',
+    description: 'Towering 122m × 122m mobile fortress-city with broad gridded steel avenues and 9 monumental module plots.',
   },
   {
     tier: 4,
@@ -559,7 +559,7 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     baseWaterCap: 320,
     baseScrapCap: 950,
     speedBonus: 1.12,
-    description: 'Colossal 53m × 41m tracked citadel dominating the salt horizon.',
+    description: 'Titanic 158m × 122m tracked citadel dominating the rolling dune horizon.',
   },
   {
     tier: 5,
@@ -574,17 +574,18 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
     baseWaterCap: 450,
     baseScrapCap: 1400,
     speedBonus: 1.15,
-    description: 'Apex 53m × 53m moving desert city-carrier with 16 modular blocks separated by broad steel streets.',
+    description: 'Apex 158m × 158m Traction City-Carrier with 16 modular industrial districts separated by 14m steel avenues.',
   },
 ];
 
-export const TILE_SIZE = 12.2; // 12.2m plot pitch (~4.0m walkable streets between ~8.2m building modules!)
-export const DECK_MARGIN = 2.0; // Extra outer perimeter promenade so edges have wide ~4.0m boardwalks around buildings
-export const DECK_HEIGHT = 5.8; // Towering 5.8m above desert floor atop colossal caterpillar treads (+32% scale!)
-export const BOW_APRON = 5.6; // Forward Helm Bridge apron length
-export const RAMP_LENGTH = 12.4; // Longer rear hydraulic boarding ramp matching taller 5.8m deck
-export const RAMP_HALF_WIDTH = 3.1; // Wide rear ramp gateway opening
-export const WORLD_RADIUS = 3600; // Vast 7.2km x 7.2km desert expanse (+50% vastness!)
+export const TILE_SIZE = 36; // 300% colossal city-block plot pitch (~14m broad avenues between 2.2x scaled buildings!)
+export const DECK_MARGIN = 7.0; // Wide outer perimeter promenade (~14m boardwalk from outer buildings to railing!)
+export const DECK_HEIGHT = 16.5; // Towering 16.5m (~5 stories!) above the dunes atop titanic caterpillar treads
+export const BOW_APRON = 16.0; // Grand forward Command Bridge deck apron
+export const RAMP_LENGTH = 36.0; // Monumental 36m rear hydraulic boarding ramp matching 16.5m elevation
+export const RAMP_HALF_WIDTH = 7.5; // 15m-wide grand rear ramp gateway
+export const MODULE_SCALE = 2.2; // Industrial building scale factor matching the 300% platform
+export const WORLD_RADIUS = 3600; // Vast 7.2km x 7.2km desert expanse (world scale preserved)
 
 export function getDeckHalfWidth(cols: number): number {
   return (cols * TILE_SIZE) / 2 + DECK_MARGIN;

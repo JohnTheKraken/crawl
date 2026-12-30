@@ -31,13 +31,13 @@ export function createDesertWorld(
   const hemiLight = new THREE.HemisphereLight(0xffe6bd, 0x8f5d32, 0.92);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff1d0, 2.15);
-  sunLight.position.set(160, 210, -110);
+  const sunLight = new THREE.DirectionalLight(0xfff1d0, 2.2);
+  sunLight.position.set(220, 290, -160);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 20;
-  sunLight.shadow.camera.far = 520;
-  const shadowSpan = 135;
+  sunLight.shadow.camera.far = 760;
+  const shadowSpan = 220;
   sunLight.shadow.camera.left = -shadowSpan;
   sunLight.shadow.camera.right = shadowSpan;
   sunLight.shadow.camera.top = shadowSpan;
@@ -53,17 +53,18 @@ export function createDesertWorld(
   );
   scene.add(sunDisc);
 
-  // High-resolution displaced vast desert terrain mesh (7.2 km+ basin)
+  // High-resolution displaced vast desert terrain mesh (7.2 km+ rolling dune sea!)
   const terrainSize = WORLD_RADIUS * 2.12;
-  const segments = 260;
+  const segments = 280;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, segments, segments);
   terrainGeo.rotateX(-Math.PI / 2);
 
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(posAttr.count * 3);
-  const cLow = new THREE.Color(0xc58d52);
-  const cMid = new THREE.Color(0xdba86e);
-  const cHigh = new THREE.Color(0xa8643c); // Red-rock canyon rim
+  const cValley = new THREE.Color(0xae723f); // Deep sunken valley ochre
+  const cMid = new THREE.Color(0xdba86e); // Warm golden dune slope
+  const cCrest = new THREE.Color(0xf0c78b); // Sun-bleached rolling dune crest
+  const cRim = new THREE.Color(0x9e5936); // Red-rock outer canyon rim
   const tmpColor = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -72,11 +73,13 @@ export function createDesertWorld(
     const y = getTerrainHeight(x, z);
     posAttr.setY(i, y);
 
-    if (y > 16) {
-      tmpColor.copy(cMid).lerp(cHigh, Math.min(1, (y - 16) / 28));
+    if (y > 48) {
+      tmpColor.copy(cCrest).lerp(cRim, Math.min(1, (y - 48) / 48));
+    } else if (y > 12) {
+      tmpColor.copy(cMid).lerp(cCrest, Math.min(1, (y - 12) / 36));
     } else {
-      const t = Math.max(0, Math.min(1, (y + 8) / 20));
-      tmpColor.copy(cLow).lerp(cMid, t);
+      const t = Math.max(0, Math.min(1, (y + 32) / 44));
+      tmpColor.copy(cValley).lerp(cMid, t);
     }
     colors[i * 3] = tmpColor.r;
     colors[i * 3 + 1] = tmpColor.g;

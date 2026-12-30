@@ -9,6 +9,7 @@ import {
 import { GameSimulation } from '../game/simulation';
 import { getTerrainHeight } from '../game/terrain';
 import {
+  BOW_APRON,
   DECK_HEIGHT,
   EnemyKind,
   EnemyState,
@@ -41,7 +42,7 @@ export function hitTestDeckModules(
   lz: number,
 ): PlacedModule | null {
   const relY = ly - DECK_HEIGHT;
-  if (relY < -0.3 || relY > 5.0) return null;
+  if (relY < -0.4 || relY > 12.5) return null;
 
   // Test Bulwark Walls first so outer ramparts always intercept fire before interior buildings
   for (const pass of ['wall', 'other'] as const) {
@@ -61,12 +62,12 @@ export function hitTestDeckModules(
       const boxes = getModuleLocalBoxes(mod.type);
       for (const box of boxes) {
         if (
-          rx >= box.minX - 0.15 &&
-          rx <= box.maxX + 0.15 &&
-          rz >= box.minZ - 0.15 &&
-          rz <= box.maxZ + 0.15 &&
-          relY >= box.minY - 0.15 &&
-          relY <= box.maxY + 0.25
+          rx >= box.minX - 0.2 &&
+          rx <= box.maxX + 0.2 &&
+          rz >= box.minZ - 0.2 &&
+          rz <= box.maxZ + 0.2 &&
+          relY >= box.minY - 0.2 &&
+          relY <= box.maxY + 0.35
         ) {
           return mod;
         }
@@ -82,7 +83,7 @@ export class CombatAISystem {
   private nextEnemySeq = 1;
   private rifleCooldown = 0;
   private manualCannonCooldown = 0;
-  private roamSpawnTimer = 42;
+  private roamSpawnTimer = 58;
 
   constructor(private sim: GameSimulation) {
     this.seedInitialEnemies();
@@ -120,12 +121,7 @@ export class CombatAISystem {
   private seedInitialEnemies(): void {
     this.enemies = [];
     for (const poi of this.sim.pois) {
-      if (poi.kind === 'town' && poi.id === 'town_basalt') {
-        // Raiders patrolling outside the outer gates of Basalt Spire Metropolis
-        this.spawnEnemy('raider', poi.x - 12, poi.z + 74);
-        this.spawnEnemy('raider', poi.x + 12, poi.z + 74);
-        this.spawnEnemy('skiff', poi.x + 76, poi.z - 22);
-      } else if (poi.kind === 'wreck') {
+      if (poi.kind === 'wreck') {
         this.spawnEnemy('raider', poi.x + 15, poi.z - 11);
         this.spawnEnemy('stalker', poi.x - 16, poi.z + 12);
       } else if (poi.kind === 'caravan') {
@@ -150,10 +146,9 @@ export class CombatAISystem {
         this.spawnEnemy('skiff', poi.x + 24, poi.z - 14);
       }
     }
-    // Deep-desert Apex Sand Wurms patrolling outer 7.2 km dune seas!
-    this.spawnEnemy('wurm', -860, -1680);
-    this.spawnEnemy('wurm', 1740, -760);
-    this.spawnEnemy('wurm', -680, 2120);
+    // Deep-desert Apex Sand Wurms patrolling outer rolling dune seas (sparser!)
+    this.spawnEnemy('wurm', -960, -1720);
+    this.spawnEnemy('wurm', 1840, -820);
   }
 
   firePlayerRifle(
@@ -368,7 +363,9 @@ export class CombatAISystem {
       } else {
         const dx = tx - e.x;
         const dz = tz - e.z;
-        const stopDist = targetPlayer ? 2.8 : 13.5;
+        const stopDist = targetPlayer
+          ? 2.8
+          : Math.max(getDeckHalfWidth(crawler.cols), getDeckHalfLength(crawler.rows)) + 9.5;
         e.yaw = Math.atan2(-dx, -dz);
         if (targetDist > stopDist) {
           e.x += (dx / targetDist) * e.speed * safeDt;
@@ -387,9 +384,17 @@ export class CombatAISystem {
       // Enforce solid Enemy vs Crawler Tracks/Chassis collision so enemies never drive/clip through your rig!
       const enemyRadius = ENEMY_COLLISION_RADIUS[e.kind];
       const localE = this.sim.worldToLocal(e.x, e.y, e.z);
-      const cHalfW = getDeckHalfWidth(crawler.cols) + 1.5;
-      const cHalfL = getDeckHalfLength(crawler.rows) + 0.7;
-      const crawlerPush = resolveCircleAABB2D(localE.lx, localE.lz, enemyRadius, -cHalfW, cHalfW, -cHalfL - 5.8, cHalfL + 0.5);
+      const cHalfW = getDeckHalfWidth(crawler.cols) + 3.8;
+      const cHalfL = getDeckHalfLength(crawler.rows) + 1.5;
+      const crawlerPush = resolveCircleAABB2D(
+        localE.lx,
+        localE.lz,
+        enemyRadius,
+        -cHalfW,
+        cHalfW,
+        -cHalfL - BOW_APRON - 1.2,
+        cHalfL + 0.8,
+      );
       if (crawlerPush.hit) {
         const pushedW = this.sim.localToWorld(crawlerPush.x, 0, crawlerPush.z);
         e.x = pushedW.x;

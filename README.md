@@ -6,14 +6,14 @@
 
 Command a colossal, building-scale tracked mobile base grinding slowly across a vast, sun-scorched desert basin. Set your Crawler's throttle and heading from the forward Helm, then step off while the rig keeps rolling—leaping down the rear hydraulic ramp to scavenge **Scrap, Desert Timber, Hardened Alloy, Cloth, Fuel, Water, and Relics**, then return aboard to construct defensive walls, artillery cannons, crew quarters, armories, and smithy forges directly on your platform's plots.
 
-## Key Features (v0.5.0)
+## Key Features (v0.6.0)
 
-- **Colossal Street-Grid Tracked Platform (+30% Scale, `2×2` → `4×4`)**:
-  - Towering `5.8m`-tall deck atop enlarged caterpillar treads, growing from `28.4m × 28.4m` (`2×2`) up to a `52.8m × 52.8m` (`4×4`) Leviathan Sovereign.
-  - Features broad **`~4.0m` walkable steel streets** between every building plot and a wide **`~4.0m` outer perimeter promenade** around all four edges inside the safety railings.
-- **Vast 7.2 km × 7.2 km Scarce Desert & Sprawling Major Desert Towns**:
-  - Expanded 50% further (`WORLD_RADIUS = 3600`, over 40 sq km) so open desert crossings feel monumental and lonely.
-  - Discover **3 sprawling 120m × 120m walled Major Desert Towns** (*Ironspire Free City*, *Sunreach Grand Bazaar*, *Basalt Spire Metropolis*) complete with cross-avenue boulevards, Town Hall radio spires, Market Pavilions, Fuel Depots, Aquifer Water Towers, Taverns, Foundries, Trade Brokers, sandstorm shelter, and district alley caches — alongside expanded **68m Desert Fortresses**, **Dead Caravans**, **Raid Leftovers**, **Bandit Camps**, **Natural Rock Caves**, **Derelict Wrecks**, **Oases**, and **Frontier Outposts**.
+- **Megalithic 300%-Scale Tracked Platform (`2×2` → `4×4`)**:
+  - Towering `16.5m`-high deck atop colossal `11.5m`-wide caterpillar treads, growing from `86m × 86m` (`2×2` Mk I) up to a `158m × 158m` (`4×4` Mk V) Leviathan Sovereign—kept to true human scale next to the `1.75m` player, Helm console, and Cargo Locker.
+  - Features monumental **`~14m`-wide walkable steel avenues** between every `2.2×`-scaled deck building and wide **`~14m` outer perimeter boulevards** around all four edges inside the safety railings, plus a `36m`-long rear boarding ramp that adapts seamlessly to sloped dunes.
+- **Rolling Desert Dunes & 50% Sparser Landmarks (`7.2 km × 7.2 km`)**:
+  - Sculpted rolling sand dunes, windward ridges, elevated desert plateaus, and sunken valleys (`~76m` vertical floor relief) with 4-stop elevation terrain shading and crest-clearing Crawler pitch/roll suspension.
+  - Preserves the vast `7.2 km` desert (`WORLD_RADIUS = 3600`) while cutting POI & world prop density by **50%** (`12` rare landmarks, `15` open-desert caches, `7` mesas, `75` scenic props) so discovering walled **120m Major Desert Towns** (*Ironspire Free City*, *Sunreach Grand Bazaar*), **68m Fortresses**, **Dead Caravans**, **Raid Sites**, **Bandit Camps**, **Rock Caves**, **Wrecks**, and **Oases** feels genuinely earned.
 - **Multi-Fuel Crawler Engine & Solar Panel Array**:
   - Starts on scarce **Gasoline** (find or refine); build **Solar Panel Arrays** (`[B]`) to unlock **Solar Electric Drive** (Level 1 powers lowest `CREEP` speed on sunlight with zero gasoline burn; 2+ unlock `CRUISE`), or adapt your engine (`[TAB]`) to **Bio-Fuel** or **Relic Fusion** and switch drives anytime with `[V]`.
 - **Food, Water & Fuel Survival + Deployable Tarkov 2D Grid Backpacks**: Manage Nutrition (`[C]`), Hydration (`[Q]`), scarce Fuel, and Haboob Sandstorms; drop your 3D backpack (`[G]`), rotate (`[R]`) and pack loot grids, strap it back on (`[E]`), loot/swap abandoned packs, and offload at the Deck Cargo Locker.

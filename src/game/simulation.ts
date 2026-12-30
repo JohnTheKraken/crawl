@@ -202,29 +202,29 @@ export class GameSimulation {
     autoAddItemToContainer(this.wornBackpack, 'food', 20);
     autoAddItemToContainer(this.wornBackpack, 'canteen', 1);
 
-    // Spawn 4 abandoned desert backpacks at major 7.2 km POIs (Caravan, Ironspire Free City, Bandit Camp, Citadel!)
+    // Spawn 4 abandoned desert backpacks at major 7.2 km POIs (Caravan, Bandit Camp, Ironspire Free City, Citadel!)
     this.deployedBackpacks = [];
-    this.spawnAbandonedPack('scavenger', "Caravan Scout's Pack", -198, -208, [
+    this.spawnAbandonedPack('scavenger', "Caravan Scout's Pack", -252, -272, [
       ['fuel', 16],
       ['food', 24],
       ['alloy', 10],
       ['medkit', 1],
     ]);
-    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", 268, -1612, [
+    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", -1112, 1952, [
       ['fuel', 24],
       ['alloy', 16],
       ['cloth', 16],
       ['ammo', 24],
       ['relic', 1],
     ]);
-    this.spawnAbandonedPack('hauler', "Ironspire Merchant's Pack", 1302, -492, [
+    this.spawnAbandonedPack('hauler', "Ironspire Merchant's Pack", 1442, -532, [
       ['fuel', 20],
       ['food', 28],
       ['alloy', 14],
       ['cloth', 18],
       ['medkit', 1],
     ]);
-    this.spawnAbandonedPack('expedition', 'Citadel Expedition Pack', -1412, -2050, [
+    this.spawnAbandonedPack('expedition', 'Citadel Expedition Pack', -1472, -2130, [
       ['relic', 1],
       ['fuel', 28],
       ['alloy', 22],
@@ -455,7 +455,7 @@ export class GameSimulation {
       return null;
     }
     const center = this.getTileLocalCenter(col, row);
-    const padHalf = TILE_SIZE / 2 - 1.3; // 4.8m pad radius leaving wide walkable streets between plots
+    const padHalf = TILE_SIZE / 2 - 4.5; // 13.5m pad radius leaving massive 14m walkable avenues between plots
     if (Math.abs(lx - center.lx) > padHalf || Math.abs(lz - center.lz) > padHalf) {
       return null;
     }
@@ -877,7 +877,7 @@ export class GameSimulation {
       return { ok: false, message: 'Not hungry right now.' };
     }
     // Check pockets first when exploring far from Crawler
-    if (!this.player.onCrawler && this.player.distanceFromCrawler > 20) {
+    if (!this.player.onCrawler && this.player.distanceFromCrawler > getDeckHalfLength(this.crawler.rows) + 24) {
       const pocketFood = this.pockets.items.find((i) => i.kind === 'food');
       if (pocketFood) {
         return this.useGridItem(this.pockets, pocketFood.id);
@@ -1633,7 +1633,7 @@ export class GameSimulation {
     const nextZ = this.crawler.z + forwardZ * this.crawler.speed * safeDt;
 
     const distFromOrigin = Math.hypot(nextX, nextZ);
-    const maxCrawlerRadius = WORLD_RADIUS - 160;
+    const maxCrawlerRadius = WORLD_RADIUS - 220;
     if (distFromOrigin < maxCrawlerRadius) {
       this.crawler.x = nextX;
       this.crawler.z = nextZ;

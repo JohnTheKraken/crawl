@@ -214,23 +214,23 @@ export class GameHUD {
     this.root.innerHTML = `
       <div class="title-overlay">
         <div>
-          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.5</span>
+          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.6</span>
         </div>
         <div class="title-hero">
           <div class="title-logo">CRAWL</div>
           <p class="title-sub">
-            Command a colossal, street-gridded tracked fortress crawling across a vast 7.2 km desert wasteland.
-            Gasoline is scarce—chart expeditions to sprawling Major Desert Towns, massive Fortresses, Dead Caravans,
-            Raid Leftovers, Bandit Camps, and Rock Caves for food, water, and fuel, or build Solar Panel Arrays to creep on sunlight alone.
+            Command a megalithic, 300%-scale tracked landship crawling across sweeping, rolling desert dunes.
+            Landmarks are scarce across the 7.2 km basin—chart long expeditions between rare walled Desert Cities,
+            Fortresses, Dead Caravans, Raid Sites, and Caves for fuel, food, and water, or build Solar Panel Arrays to creep on sunlight alone.
           </p>
           <div class="title-pillars">
             <div class="pillar-card">
-              <strong>COLOSSAL STREET-GRID PLATFORM</strong>
-              Towering 5.8m-high chassis with broad 4m steel streets between building modules and wide outer boardwalk promenades.
+              <strong>300% MEGALITHIC PLATFORM</strong>
+              Towering 16.5m-high, 86m–158m tracked landship with 14m steel avenues between colossal deck buildings and wide outer boulevards.
             </div>
             <div class="pillar-card">
-              <strong>VAST 7.2 KM DESERT &amp; MAJOR TOWNS</strong>
-              Explore endless dunes to stumble upon walled Desert Cities, 68m Citadels, Caravans, Raid Sites, Caves &amp; Oases.
+              <strong>ROLLING DUNES &amp; RARE LANDMARKS</strong>
+              Traverse dramatic sculpted dunes, high ridges, and deep desert valleys with 50% sparser POIs making every discovery count.
             </div>
             <div class="pillar-card">
               <strong>MULTI-FUEL &amp; SOLAR PANELS</strong>
@@ -269,11 +269,11 @@ export class GameHUD {
     const armorSpec = ARMOR_SPECS[p.equippedArmor];
     const fuelSpec = FUEL_MODE_SPECS[c.fuelMode];
 
-    const compassMarkers: Array<{ label: string; angle: number; color: string }> = [
-      { label: 'N', angle: 0, color: '#f5ebd8' },
-      { label: 'E', angle: -Math.PI / 2, color: '#b4a38a' },
-      { label: 'S', angle: Math.PI, color: '#b4a38a' },
-      { label: 'W', angle: Math.PI / 2, color: '#b4a38a' },
+    const compassMarkers: Array<{ label: string; angle: number; color: string; cardinal?: boolean }> = [
+      { label: 'N', angle: 0, color: '#f5ebd8', cardinal: true },
+      { label: 'E', angle: -Math.PI / 2, color: '#b4a38a', cardinal: true },
+      { label: 'S', angle: Math.PI, color: '#b4a38a', cardinal: true },
+      { label: 'W', angle: Math.PI / 2, color: '#b4a38a', cardinal: true },
     ];
 
     if (!p.onCrawler) {
@@ -349,7 +349,8 @@ export class GameHUD {
         while (diff < -Math.PI) diff += Math.PI * 2;
         if (Math.abs(diff) > 1.3) return '';
         const pct = 50 - (diff / 1.3) * 48;
-        return `<span class="compass-marker" style="left:${pct.toFixed(1)}%;color:${m.color}">${m.label}</span>`;
+        const cls = m.cardinal ? 'compass-marker compass-cardinal' : 'compass-marker';
+        return `<span class="${cls}" style="left:${pct.toFixed(1)}%;color:${m.color}">${m.label}</span>`;
       })
       .join('');
 

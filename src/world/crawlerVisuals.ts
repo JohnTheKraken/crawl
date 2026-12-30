@@ -6,6 +6,7 @@ import {
   getDeckHalfLength,
   getDeckHalfWidth,
   MODULE_DEFS,
+  MODULE_SCALE,
   ModuleType,
   PlacedModule,
   RAMP_HALF_WIDTH,
@@ -56,7 +57,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
   const rustMat = new THREE.MeshStandardMaterial({ map: textures.rustPlate, roughness: 0.78, metalness: 0.52 });
   const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.7, metalness: 0.65 });
   const streetMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.85, metalness: 0.42 });
-  const streetStripeMat = new THREE.MeshBasicMaterial({ color: 0xd99b38, transparent: true, opacity: 0.55 });
+  const streetStripeMat = new THREE.MeshBasicMaterial({ color: 0xd99b38, transparent: true, opacity: 0.6 });
   const hazardMat = new THREE.MeshStandardMaterial({ map: textures.hazard, roughness: 0.68, metalness: 0.35 });
   const corrugatedMat = new THREE.MeshStandardMaterial({ map: textures.corrugated, roughness: 0.75, metalness: 0.5 });
   const tarpMat = new THREE.MeshStandardMaterial({ map: textures.canvasTarp, roughness: 0.9, side: THREE.DoubleSide });
@@ -79,8 +80,8 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
   });
   const solarGlowMat = new THREE.MeshBasicMaterial({ color: 0x38e2ff });
 
-  const helmLocalPos = new THREE.Vector3(0, DECK_HEIGHT, -16);
-  const cargoLockerLocalPos = new THREE.Vector3(4.8, DECK_HEIGHT, 12.6);
+  const helmLocalPos = new THREE.Vector3(0, DECK_HEIGHT, -50);
+  const cargoLockerLocalPos = new THREE.Vector3(10.5, DECK_HEIGHT, 40);
   const cannonRefs = new Map<string, CannonVisualRef>();
   const wheelMeshes: THREE.Mesh[] = [];
   const exhaustStacks: THREE.Vector3[] = [];
@@ -96,7 +97,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     maxLife: number;
   }
   const smokePuffs: SmokePuff[] = [];
-  const smokeGeo = new THREE.DodecahedronGeometry(0.85, 0);
+  const smokeGeo = new THREE.DodecahedronGeometry(2.1, 0);
   let smokeTimer = 0;
 
   let builtCols = -1;
@@ -124,126 +125,127 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     const gridL = rows * TILE_SIZE;
     const bowApron = BOW_APRON;
 
-    // 1. Massive Steel Main Deck Plate (scaled +30% with wide outer promenade & interior streets!)
+    // 1. MEGALITHIC STEEL MAIN DECK PLATE (300% scale: 86m x 86m Mk I up to 158m x 158m Mk V!)
     const deckTex = textures.deckSteel.clone();
     deckTex.needsUpdate = true;
     deckTex.repeat.set(Math.round(deckW / 6), Math.round(deckL / 6));
     const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.72, metalness: 0.55 });
 
-    const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 0.95, deckL), deckMat);
-    mainDeck.position.set(0, DECK_HEIGHT - 0.475, 0);
+    const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 2.4, deckL), deckMat);
+    mainDeck.position.set(0, DECK_HEIGHT - 1.2, 0);
     mainDeck.castShadow = true;
     mainDeck.receiveShadow = true;
     chassisGroup.add(mainDeck);
 
-    // 1b. Deck Street Grid & Outer Perimeter Promenade Lanes (visual steel avenues between every building plot!)
-    const streetW = 2.8;
-    // Interior N-S streets between columns
+    // 1b. Broad City-Carrier Deck Avenues (10m-wide interior streets + 9.5m outer perimeter boulevards!)
+    const streetW = 10.0;
     for (let c = 1; c < cols; c++) {
       const sx = -gridW / 2 + c * TILE_SIZE;
-      const lane = new THREE.Mesh(new THREE.PlaneGeometry(streetW, deckL - 1.2), streetMat);
+      const lane = new THREE.Mesh(new THREE.PlaneGeometry(streetW, deckL - 2.0), streetMat);
       lane.rotation.x = -Math.PI / 2;
-      lane.position.set(sx, DECK_HEIGHT + 0.015, 0);
+      lane.position.set(sx, DECK_HEIGHT + 0.02, 0);
       lane.receiveShadow = true;
       chassisGroup.add(lane);
 
-      const centerDash = new THREE.Mesh(new THREE.PlaneGeometry(0.18, deckL - 3.0), streetStripeMat);
-      centerDash.rotation.x = -Math.PI / 2;
-      centerDash.position.set(sx, DECK_HEIGHT + 0.022, 0);
-      chassisGroup.add(centerDash);
+      for (const offset of [-0.35, 0.35]) {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.22, deckL - 6.0), streetStripeMat);
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(sx + offset, DECK_HEIGHT + 0.03, 0);
+        chassisGroup.add(stripe);
+      }
     }
-    // Interior E-W streets between rows
     for (let r = 1; r < rows; r++) {
       const sz = -gridL / 2 + r * TILE_SIZE;
-      const lane = new THREE.Mesh(new THREE.PlaneGeometry(deckW - 1.2, streetW), streetMat);
+      const lane = new THREE.Mesh(new THREE.PlaneGeometry(deckW - 2.0, streetW), streetMat);
       lane.rotation.x = -Math.PI / 2;
-      lane.position.set(0, DECK_HEIGHT + 0.015, sz);
+      lane.position.set(0, DECK_HEIGHT + 0.02, sz);
       lane.receiveShadow = true;
       chassisGroup.add(lane);
 
-      const centerDash = new THREE.Mesh(new THREE.PlaneGeometry(deckW - 3.0, 0.18), streetStripeMat);
-      centerDash.rotation.x = -Math.PI / 2;
-      centerDash.position.set(0, DECK_HEIGHT + 0.022, sz);
-      chassisGroup.add(centerDash);
+      for (const offset of [-0.35, 0.35]) {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(deckW - 6.0, 0.22), streetStripeMat);
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(0, DECK_HEIGHT + 0.03, sz + offset);
+        chassisGroup.add(stripe);
+      }
     }
-    // Perimeter Promenade Boardwalk Lanes along all 4 outer edges of the platform
-    const promW = 2.6;
+    const promW = 9.2;
     for (const side of [-1, 1]) {
-      const sideProm = new THREE.Mesh(new THREE.PlaneGeometry(promW, deckL - 0.8), streetMat);
+      const sideProm = new THREE.Mesh(new THREE.PlaneGeometry(promW, deckL - 1.6), streetMat);
       sideProm.rotation.x = -Math.PI / 2;
-      sideProm.position.set(side * (halfW - promW / 2 - 0.25), DECK_HEIGHT + 0.014, 0);
+      sideProm.position.set(side * (halfW - promW / 2 - 0.5), DECK_HEIGHT + 0.018, 0);
       chassisGroup.add(sideProm);
 
-      const fbProm = new THREE.Mesh(new THREE.PlaneGeometry(deckW - 0.8, promW), streetMat);
+      const fbProm = new THREE.Mesh(new THREE.PlaneGeometry(deckW - 1.6, promW), streetMat);
       fbProm.rotation.x = -Math.PI / 2;
-      fbProm.position.set(0, DECK_HEIGHT + 0.014, side * (halfL - promW / 2 - 0.25));
+      fbProm.position.set(0, DECK_HEIGHT + 0.018, side * (halfL - promW / 2 - 0.5));
       chassisGroup.add(fbProm);
     }
 
-    // Forward Helm Bridge Apron
-    const apronW = Math.min(deckW, 18);
-    const apron = new THREE.Mesh(new THREE.BoxGeometry(apronW, 0.95, bowApron), rustMat);
-    apron.position.set(0, DECK_HEIGHT - 0.475, -halfL - bowApron / 2);
+    // Forward Command Bridge Apron (16m deep, 44m wide!)
+    const apronW = Math.min(deckW, 44);
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(apronW, 2.4, bowApron), rustMat);
+    apron.position.set(0, DECK_HEIGHT - 1.2, -halfL - bowApron / 2);
     apron.castShadow = true;
     apron.receiveShadow = true;
     chassisGroup.add(apron);
 
-    // Front Heavy Hazard Bumper
-    const bumper = new THREE.Mesh(new THREE.BoxGeometry(deckW + 1.6, 1.7, 1.35), hazardMat);
-    bumper.position.set(0, DECK_HEIGHT - 0.5, -halfL - bowApron - 0.4);
+    // Massive Front Hazard Ram-Bumper
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(deckW + 3.6, 4.4, 3.2), hazardMat);
+    bumper.position.set(0, DECK_HEIGHT - 1.6, -halfL - bowApron - 1.0);
     bumper.castShadow = true;
     chassisGroup.add(bumper);
 
-    // Massive Under-Deck Steel Subframe
-    const underbelly = new THREE.Mesh(new THREE.BoxGeometry(deckW * 0.76, 2.5, deckL * 0.88), darkSteelMat);
-    underbelly.position.set(0, DECK_HEIGHT - 2.05, 0);
+    // Colossal Under-Deck Structural Hull Subframe
+    const underbelly = new THREE.Mesh(new THREE.BoxGeometry(deckW * 0.74, 7.2, deckL * 0.88), darkSteelMat);
+    underbelly.position.set(0, DECK_HEIGHT - 5.6, 0);
     underbelly.castShadow = true;
     chassisGroup.add(underbelly);
 
-    // 2. COLOSSAL TWIN CATERPILLAR TRACK PODS (+30% taller and wider!)
-    const trackWidth = 4.4;
-    const trackHeight = 4.6;
-    const trackLength = deckL + bowApron + 4.2;
-    const trackOffsetX = halfW - 1.5;
+    // 2. TITANIC TWIN CATERPILLAR TRACK PODS (13m tall, 11.5m wide!)
+    const trackWidth = 11.5;
+    const trackHeight = 13.0;
+    const trackLength = deckL + bowApron + 11.0;
+    const trackOffsetX = halfW - 3.6;
 
     for (const side of [-1, 1]) {
       const pod = new THREE.Group();
       pod.position.set(side * trackOffsetX, trackHeight / 2, -bowApron * 0.35);
 
-      const core = new THREE.Mesh(new THREE.BoxGeometry(trackWidth, trackHeight, trackLength - 3.4), treadMat);
+      const core = new THREE.Mesh(new THREE.BoxGeometry(trackWidth, trackHeight, trackLength - 9.0), treadMat);
       core.castShadow = true;
       core.receiveShadow = true;
       pod.add(core);
 
       const frontDrum = new THREE.Mesh(
-        new THREE.CylinderGeometry(trackHeight * 0.5, trackHeight * 0.5, trackWidth + 0.18, 14),
+        new THREE.CylinderGeometry(trackHeight * 0.5, trackHeight * 0.5, trackWidth + 0.4, 16),
         treadMat,
       );
       frontDrum.rotation.z = Math.PI / 2;
-      frontDrum.position.set(0, 0, -(trackLength - 3.4) / 2);
+      frontDrum.position.set(0, 0, -(trackLength - 9.0) / 2);
       frontDrum.castShadow = true;
       pod.add(frontDrum);
       wheelMeshes.push(frontDrum);
 
       const rearDrum = new THREE.Mesh(
-        new THREE.CylinderGeometry(trackHeight * 0.5, trackHeight * 0.5, trackWidth + 0.18, 14),
+        new THREE.CylinderGeometry(trackHeight * 0.5, trackHeight * 0.5, trackWidth + 0.4, 16),
         treadMat,
       );
       rearDrum.rotation.z = Math.PI / 2;
-      rearDrum.position.set(0, 0, (trackLength - 3.4) / 2);
+      rearDrum.position.set(0, 0, (trackLength - 9.0) / 2);
       rearDrum.castShadow = true;
       pod.add(rearDrum);
       wheelMeshes.push(rearDrum);
 
-      const fender = new THREE.Mesh(new THREE.BoxGeometry(trackWidth + 0.8, 0.72, trackLength - 1.2), rustMat);
-      fender.position.set(side * 0.3, trackHeight * 0.52, 0);
+      const fender = new THREE.Mesh(new THREE.BoxGeometry(trackWidth + 2.2, 2.0, trackLength - 3.0), rustMat);
+      fender.position.set(side * 0.8, trackHeight * 0.52, 0);
       fender.castShadow = true;
       pod.add(fender);
 
-      const wheelCount = Math.max(5, rows * 2 + 2);
+      const wheelCount = Math.max(6, rows * 3 + 2);
       for (let w = 0; w < wheelCount; w++) {
         const wz = -trackLength * 0.38 + (w / (wheelCount - 1)) * trackLength * 0.76;
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, trackWidth + 0.42, 10), darkSteelMat);
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, trackWidth + 1.0, 12), darkSteelMat);
         wheel.rotation.z = Math.PI / 2;
         wheel.position.set(0, -trackHeight * 0.24, wz);
         pod.add(wheel);
@@ -251,148 +253,148 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       }
 
       for (let st = -1; st <= 1; st++) {
-        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 2.3, 8), brassMat);
-        strut.position.set(-side * 0.75, trackHeight * 0.65, st * (deckL * 0.34));
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, 6.2, 8), brassMat);
+        strut.position.set(-side * 2.1, trackHeight * 0.68, st * (deckL * 0.34));
         pod.add(strut);
       }
 
       chassisGroup.add(pod);
     }
 
-    // 3. TWIN TOWERING INDUSTRIAL EXHAUST STACKS
+    // 3. TWIN COLOSSAL INDUSTRIAL EXHAUST STACKS (22m tall!)
     for (const side of [-1, 1]) {
-      const exX = side * (halfW - 1.0);
-      const exZ = halfL - 0.9;
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 8.2, 8), darkSteelMat);
-      pipe.position.set(exX, DECK_HEIGHT + 3.4, exZ);
+      const exX = side * (halfW - 2.6);
+      const exZ = halfL - 2.4;
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.55, 22, 10), darkSteelMat);
+      pipe.position.set(exX, DECK_HEIGHT + 9.5, exZ);
       pipe.castShadow = true;
       chassisGroup.add(pipe);
-      exhaustStacks.push(new THREE.Vector3(exX, DECK_HEIGHT + 7.7, exZ));
+      exhaustStacks.push(new THREE.Vector3(exX, DECK_HEIGHT + 21.0, exZ));
     }
 
-    // 4. HIGH-VISIBILITY CRAWLER BEACON MAST
-    const mastX = -Math.min(halfW - 1.5, 7.2);
-    const mastZ = -halfL - bowApron + 1.3;
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.34, 16.5, 6), rustMat);
-    mast.position.set(mastX, DECK_HEIGHT + 8.2, mastZ);
+    // 4. SOARING 42m CRAWLER BEACON MAST & BANNER (spotted miles across rolling dunes!)
+    const mastX = -Math.min(halfW - 4.0, 17.5);
+    const mastZ = -halfL - bowApron + 3.2;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, 42, 8), rustMat);
+    mast.position.set(mastX, DECK_HEIGHT + 21, mastZ);
     mast.castShadow = true;
     chassisGroup.add(mast);
     const mastLamp = new THREE.Mesh(
-      new THREE.SphereGeometry(0.72, 10, 10),
+      new THREE.SphereGeometry(1.85, 12, 12),
       new THREE.MeshBasicMaterial({ color: 0xffb338 }),
     );
-    mastLamp.position.set(mastX, DECK_HEIGHT + 16.8, mastZ);
+    mastLamp.position.set(mastX, DECK_HEIGHT + 42.8, mastZ);
     chassisGroup.add(mastLamp);
     const flag = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.2, 1.7),
+      new THREE.PlaneGeometry(11.0, 4.4),
       new THREE.MeshBasicMaterial({ color: 0xd9532f, side: THREE.DoubleSide }),
     );
-    flag.position.set(mastX + 2.15, DECK_HEIGHT + 15.2, mastZ);
+    flag.position.set(mastX + 5.6, DECK_HEIGHT + 38.2, mastZ);
     chassisGroup.add(flag);
     sailMeshes.push(flag);
 
-    // 5. HELM CONTROL BRIDGE CONSOLE
-    const helmZ = -halfL - bowApron * 0.52;
+    // 5. HUMAN-SCALED HELM COMMAND CONSOLE INSIDE A GRAND BRIDGE PAVILION
+    const helmZ = -halfL - bowApron * 0.56;
     helmLocalPos.set(0, DECK_HEIGHT, helmZ);
     const helmGroup = new THREE.Group();
     helmGroup.position.set(0, DECK_HEIGHT, helmZ);
 
-    const consoleBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.3, 1.45), darkSteelMat);
+    const consoleBase = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.3, 1.5), darkSteelMat);
     consoleBase.position.y = 0.65;
     consoleBase.castShadow = true;
     helmGroup.add(consoleBase);
 
-    const canopyTop = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.28, 2.8), rustMat);
-    canopyTop.position.set(0, 3.2, -0.2);
+    const canopyTop = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.42, 4.8), rustMat);
+    canopyTop.position.set(0, 4.2, -0.3);
     canopyTop.castShadow = true;
     helmGroup.add(canopyTop);
-    for (const sx of [-2.2, 2.2]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 3.2, 6), darkSteelMat);
-      post.position.set(sx, 1.6, -1.35);
+    for (const [sx, sz] of [[-3.2, -2.2], [3.2, -2.2], [-3.2, 1.6], [3.2, 1.6]]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 4.2, 6), darkSteelMat);
+      post.position.set(sx, 2.1, sz);
       helmGroup.add(post);
     }
 
-    const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.065, 8, 16), brassMat);
-    wheelRing.position.set(0, 1.42, 0.48);
+    const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.07, 8, 16), brassMat);
+    wheelRing.position.set(0, 1.44, 0.5);
     wheelRing.rotation.x = 0.45;
     helmGroup.add(wheelRing);
 
     const dashGlow = new THREE.Mesh(
-      new THREE.BoxGeometry(1.25, 0.32, 0.12),
+      new THREE.BoxGeometry(1.3, 0.34, 0.12),
       new THREE.MeshBasicMaterial({ color: 0xffa733 }),
     );
-    dashGlow.position.set(-0.78, 1.34, 0.22);
+    dashGlow.position.set(-0.82, 1.34, 0.24);
     dashGlow.rotation.x = -0.6;
     helmGroup.add(dashGlow);
 
     const throttleLever = new THREE.Mesh(
-      new THREE.BoxGeometry(0.13, 0.56, 0.13),
+      new THREE.BoxGeometry(0.14, 0.58, 0.14),
       new THREE.MeshStandardMaterial({ color: 0xd93b2b }),
     );
-    throttleLever.position.set(0.95, 1.45, 0.12);
+    throttleLever.position.set(0.98, 1.45, 0.12);
     helmGroup.add(throttleLever);
 
     chassisGroup.add(helmGroup);
 
-    // 6. PERIMETER SAFETY RAILINGS (bounding the wide outer promenade!)
-    const railH = 1.2;
+    // 6. PERIMETER SAFETY RAILINGS (human-height 1.25m railings bounding the 86m-158m outer promenade!)
+    const railH = 1.25;
     for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, deckL), darkSteelMat);
-      rail.position.set(side * (halfW - 0.16), DECK_HEIGHT + railH, 0);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, deckL), darkSteelMat);
+      rail.position.set(side * (halfW - 0.22), DECK_HEIGHT + railH, 0);
       chassisGroup.add(rail);
-      for (let z = -halfL; z <= halfL; z += 5.5) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, railH, 0.18), darkSteelMat);
-        post.position.set(side * (halfW - 0.16), DECK_HEIGHT + railH / 2, z);
+      for (let z = -halfL; z <= halfL; z += 7.5) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, railH, 0.22), darkSteelMat);
+        post.position.set(side * (halfW - 0.22), DECK_HEIGHT + railH / 2, z);
         chassisGroup.add(post);
       }
     }
     const rearSideLen = Math.max(0.5, halfW - RAMP_HALF_WIDTH);
     for (const side of [-1, 1]) {
-      const rRail = new THREE.Mesh(new THREE.BoxGeometry(rearSideLen, 0.13, 0.18), darkSteelMat);
-      rRail.position.set(side * (RAMP_HALF_WIDTH + rearSideLen / 2), DECK_HEIGHT + railH, halfL - 0.16);
+      const rRail = new THREE.Mesh(new THREE.BoxGeometry(rearSideLen, 0.15, 0.22), darkSteelMat);
+      rRail.position.set(side * (RAMP_HALF_WIDTH + rearSideLen / 2), DECK_HEIGHT + railH, halfL - 0.22);
       chassisGroup.add(rRail);
     }
 
-    // 7. GIANT REAR HYDRAULIC BOARDING RAMP (scaled for the towering 5.8m deck!)
+    // 7. MONUMENTAL 36m REAR HYDRAULIC BOARDING RAMP (15m wide!)
     const rampHorizLen = RAMP_LENGTH;
     const rampSlopeLen = Math.hypot(rampHorizLen, DECK_HEIGHT);
     const rampAngle = Math.atan2(DECK_HEIGHT, rampHorizLen);
 
-    const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(RAMP_HALF_WIDTH * 1.9, 0.42, rampSlopeLen), hazardMat);
-    rampMesh.position.set(0, DECK_HEIGHT / 2 - 0.18, halfL + rampHorizLen / 2);
+    const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(RAMP_HALF_WIDTH * 1.92, 0.9, rampSlopeLen), hazardMat);
+    rampMesh.position.set(0, DECK_HEIGHT / 2 - 0.35, halfL + rampHorizLen / 2);
     rampMesh.rotation.x = rampAngle;
     rampMesh.castShadow = true;
     rampMesh.receiveShadow = true;
     chassisGroup.add(rampMesh);
 
     for (const side of [-1, 1]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.52, rampSlopeLen), darkSteelMat);
-      curb.position.set(side * (RAMP_HALF_WIDTH - 0.18), DECK_HEIGHT / 2 + 0.18, halfL + rampHorizLen / 2);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, rampSlopeLen), darkSteelMat);
+      curb.position.set(side * (RAMP_HALF_WIDTH - 0.3), DECK_HEIGHT / 2 + 0.35, halfL + rampHorizLen / 2);
       curb.rotation.x = rampAngle;
       chassisGroup.add(curb);
     }
 
-    // 8. DECK CARGO INTAKE LOCKER (Positioned on the wide rear promenade right beside the boarding ramp!)
-    const lockerX = RAMP_HALF_WIDTH + 1.8;
-    const lockerZ = halfL - 1.25;
+    // 8. DECK CARGO INTAKE LOCKER (Positioned beside the grand rear boarding ramp!)
+    const lockerX = RAMP_HALF_WIDTH + 3.0;
+    const lockerZ = halfL - 2.4;
     cargoLockerLocalPos.set(lockerX, DECK_HEIGHT, lockerZ);
     const lockerGroup = new THREE.Group();
     lockerGroup.position.set(lockerX, DECK_HEIGHT, lockerZ);
 
-    const lockerBody = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.6, 1.3), darkSteelMat);
-    lockerBody.position.y = 0.8;
+    const lockerBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.85, 1.5), darkSteelMat);
+    lockerBody.position.y = 0.925;
     lockerBody.castShadow = true;
     lockerGroup.add(lockerBody);
 
-    const lockerTrim = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.24, 1.35), hazardMat);
-    lockerTrim.position.y = 1.62;
+    const lockerTrim = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.28, 1.58), hazardMat);
+    lockerTrim.position.y = 1.88;
     lockerGroup.add(lockerTrim);
 
     const lockerScreen = new THREE.Mesh(
-      new THREE.BoxGeometry(1.0, 0.46, 0.08),
+      new THREE.BoxGeometry(1.25, 0.56, 0.1),
       new THREE.MeshBasicMaterial({ color: 0x38e2b5 }),
     );
-    lockerScreen.position.set(0, 1.12, -0.68);
+    lockerScreen.position.set(0, 1.25, -0.78);
     lockerGroup.add(lockerScreen);
 
     chassisGroup.add(lockerGroup);
@@ -413,16 +415,16 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
         const lx = -gridW / 2 + (c + 0.5) * TILE_SIZE;
         const lz = -gridL / 2 + (r + 0.5) * TILE_SIZE;
 
-        // Visible corner build-plot anchor posts framing each 9.2m building pad inside the 12.2m street block!
-        for (const [cx, cz] of [[-4.3, -4.3], [4.3, -4.3], [-4.3, 4.3], [4.3, 4.3]]) {
-          const peg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.26, 0.45), hazardMat);
-          peg.position.set(lx + cx, DECK_HEIGHT + 0.13, lz + cz);
+        // Visible corner build-plot anchor bollards framing each 23m building pad inside the 36m city block!
+        for (const [cx, cz] of [[-11.2, -11.2], [11.2, -11.2], [-11.2, 11.2], [11.2, 11.2]]) {
+          const peg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.95), hazardMat);
+          peg.position.set(lx + cx, DECK_HEIGHT + 0.32, lz + cz);
           plotPadsGroup.add(peg);
         }
-        // Subtle center blueprint ring on empty plot
-        const ring = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 16), anchorMat);
+        // Center blueprint ring on empty plot
+        const ring = new THREE.Mesh(new THREE.RingGeometry(3.4, 4.1, 24), anchorMat);
         ring.rotation.x = -Math.PI / 2;
-        ring.position.set(lx, DECK_HEIGHT + 0.04, lz);
+        ring.position.set(lx, DECK_HEIGHT + 0.05, lz);
         plotPadsGroup.add(ring);
       }
     }
@@ -837,6 +839,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       const mesh = createModuleMesh(mod, false);
       mesh.position.set(lx, DECK_HEIGHT, lz);
       mesh.rotation.y = (mod.rotation * Math.PI) / 2;
+      mesh.scale.setScalar(MODULE_SCALE);
       modulesGroup.add(mesh);
     }
     rebuildEmptyPlotPads(crawler);
@@ -865,7 +868,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
 
         const color = isSelected ? (occupied ? 0xff5a36 : 0x38ffbe) : occupied ? 0xffa733 : 0x3da9fc;
         const pad = new THREE.Mesh(
-          new THREE.PlaneGeometry(TILE_SIZE - 2.6, TILE_SIZE - 2.6),
+          new THREE.PlaneGeometry(TILE_SIZE - 12, TILE_SIZE - 12),
           new THREE.MeshBasicMaterial({
             color,
             transparent: true,
@@ -874,7 +877,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
           }),
         );
         pad.rotation.x = -Math.PI / 2;
-        pad.position.set(lx, DECK_HEIGHT + 0.08, lz);
+        pad.position.set(lx, DECK_HEIGHT + 0.12, lz);
         gridOverlayGroup.add(pad);
 
         if (isSelected && !occupied) {
@@ -891,8 +894,9 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
             },
             true,
           );
-          ghost.position.set(lx, DECK_HEIGHT + 0.05, lz);
+          ghost.position.set(lx, DECK_HEIGHT + 0.08, lz);
           ghost.rotation.y = (previewRotation * Math.PI) / 2;
+          ghost.scale.setScalar(MODULE_SCALE);
           gridOverlayGroup.add(ghost);
         }
       }

@@ -4,6 +4,7 @@ import {
   EnemyKind,
   getDeckHalfLength,
   getDeckHalfWidth,
+  MODULE_SCALE,
   PlacedModule,
   POI,
   RAMP_HALF_WIDTH,
@@ -58,7 +59,7 @@ export const PLAYER_RADIUS = 0.52;
 
 /**
  * Deterministic monumental mesas & scattered rocks shared by BOTH rendering (desertWorld.ts)
- * and physical collision (collision.ts) across the 7.2 km desert expanse.
+ * and physical collision (collision.ts) across the 7.2 km rolling dune sea (50% sparser!).
  */
 export interface ScenicMesaSpec {
   x: number;
@@ -76,30 +77,23 @@ export interface ScenicPropSpec {
 }
 
 export const SCENIC_MESAS: ScenicMesaSpec[] = [
-  { x: -2320, z: -2060, radius: 195, height: 112 },
-  { x: 2480, z: -2140, radius: 225, height: 128 },
-  { x: 2380, z: 2240, radius: 210, height: 118 },
-  { x: -2460, z: 2180, radius: 240, height: 132 },
-  { x: 0, z: -2880, radius: 250, height: 126 },
-  { x: 2940, z: 240, radius: 185, height: 102 },
-  { x: -2920, z: -420, radius: 205, height: 114 },
-  { x: 960, z: 2520, radius: 175, height: 96 },
-  { x: -1080, z: -940, radius: 96, height: 58 },
-  { x: 1460, z: -680, radius: 105, height: 64 },
-  { x: -520, z: 1480, radius: 115, height: 68 },
-  { x: 1720, z: 1020, radius: 120, height: 72 },
-  { x: -1940, z: -1540, radius: 130, height: 78 },
-  { x: 640, z: -1760, radius: 110, height: 66 },
+  { x: -2320, z: -2060, radius: 210, height: 124 },
+  { x: 2480, z: -2140, radius: 240, height: 142 },
+  { x: 2380, z: 2240, radius: 225, height: 132 },
+  { x: -2460, z: 2180, radius: 255, height: 146 },
+  { x: 0, z: -2880, radius: 265, height: 138 },
+  { x: 2940, z: 240, radius: 195, height: 112 },
+  { x: -2920, z: -420, radius: 215, height: 122 },
 ];
 
 export function generateScenicProps(pois: POI[]): ScenicPropSpec[] {
   const props: ScenicPropSpec[] = [];
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 75; i++) {
     const ang = i * 2.39996;
-    const dist = 220 + ((i * 257) % (WORLD_RADIUS - 520));
+    const dist = 280 + ((i * 359) % (WORLD_RADIUS - 620));
     const rx = Math.cos(ang) * dist;
     const rz = Math.sin(ang) * dist;
-    if (pois.some((p) => Math.hypot(p.x - rx, p.z - rz) < p.radius + 36)) continue;
+    if (pois.some((p) => Math.hypot(p.x - rx, p.z - rz) < p.radius + 45)) continue;
 
     if (i % 10 === 0) {
       props.push({ kind: 'ribs', x: rx, z: rz, angle: ang, radius: 2.5 });
@@ -428,7 +422,7 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
   return colliders;
 }
 
-export function getModuleLocalBoxes(type: PlacedModule['type']): LocalBox[] {
+function getModuleBaseLocalBoxes(type: PlacedModule['type']): LocalBox[] {
   switch (type) {
     case 'wall':
       return [{ minX: -4.75, maxX: 4.75, minZ: -4.45, maxZ: -2.6, minY: 0, maxY: 4.1 }];
@@ -443,7 +437,7 @@ export function getModuleLocalBoxes(type: PlacedModule['type']): LocalBox[] {
       ];
 
     case 'house':
-      // Walk-in cabin: solid back/left/right walls + front walls flanking 2.4m wide doorway + interior bunk & table
+      // Walk-in cabin: solid back/left/right walls + front walls flanking doorway + interior bunk & table
       return [
         { minX: -4.05, maxX: 4.05, minZ: -3.95, maxZ: -3.45, minY: 0, maxY: 3.9 }, // Back wall
         { minX: -4.05, maxX: -3.55, minZ: -3.9, maxZ: 3.85, minY: 0, maxY: 3.9 }, // Left wall
@@ -512,6 +506,17 @@ export function getModuleLocalBoxes(type: PlacedModule['type']): LocalBox[] {
         { minX: 0.55, maxX: 3.85, minZ: -3.35, maxZ: 2.15, minY: 0, maxY: 2.7 },
       ];
   }
+}
+
+export function getModuleLocalBoxes(type: PlacedModule['type']): LocalBox[] {
+  return getModuleBaseLocalBoxes(type).map((b) => ({
+    minX: b.minX * MODULE_SCALE,
+    maxX: b.maxX * MODULE_SCALE,
+    minZ: b.minZ * MODULE_SCALE,
+    maxZ: b.maxZ * MODULE_SCALE,
+    minY: b.minY * MODULE_SCALE,
+    maxY: b.maxY * MODULE_SCALE,
+  }));
 }
 
 /**
@@ -667,7 +672,7 @@ export function resolveDeckCollisionsLocal(
 
   // 2. Solid Helm Console Desk on forward apron
   if (relY < 1.5) {
-    const helmRes = resolveCircleAABB2D(curX, curZ, radius, -1.65, 1.65, helmLocalZ - 0.8, helmLocalZ + 0.8);
+    const helmRes = resolveCircleAABB2D(curX, curZ, radius, -1.8, 1.8, helmLocalZ - 0.85, helmLocalZ + 0.85);
     if (helmRes.hit) {
       curX = helmRes.x;
       curZ = helmRes.z;
@@ -675,7 +680,7 @@ export function resolveDeckCollisionsLocal(
     }
   }
 
-  // 3. Perimeter Deck Safety Railings along the wide outer promenade (leaving the rear ramp gateway cleanly open)
+  // 3. Perimeter Deck Safety Railings along the wide outer boulevard (leaving the rear ramp gateway cleanly open)
   if (relY < 0.95 && relY > -0.45) {
     const halfW = getDeckHalfWidth(cols);
     const halfL = getDeckHalfLength(rows);
@@ -696,7 +701,7 @@ export function resolveDeckCollisionsLocal(
         }
       } else {
         // Bow apron sides & front bumper rail
-        const apronHalfW = Math.min(deckW, 18) / 2;
+        const apronHalfW = Math.min(deckW, 44) / 2;
         if (curX < -apronHalfW + 0.2 + radius) {
           curX = -apronHalfW + 0.2 + radius;
           anyHit = true;
