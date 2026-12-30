@@ -22,8 +22,8 @@ export function createDesertWorld(
   const group = new THREE.Group();
   scene.add(group);
 
-  // Atmospheric Desert Fog & Sky Color
-  const fog = new THREE.FogExp2(0xe4b986, 0.0017);
+  // Atmospheric Desert Fog & Sky Color (vast desert horizon when clear, blinding in haboobs)
+  const fog = new THREE.FogExp2(0xe4b986, 0.00072);
   scene.fog = fog;
   scene.background = new THREE.Color(0xdca874);
 
@@ -48,14 +48,14 @@ export function createDesertWorld(
 
   // Blazing Desert Sun Disc
   const sunDisc = new THREE.Mesh(
-    new THREE.SphereGeometry(28, 16, 16),
+    new THREE.SphereGeometry(52, 16, 16),
     new THREE.MeshBasicMaterial({ color: 0xfff5cc, fog: false }),
   );
   scene.add(sunDisc);
 
-  // High-resolution displaced desert terrain mesh
+  // High-resolution displaced vast desert terrain mesh (4.8 km+ basin)
   const terrainSize = WORLD_RADIUS * 2.15;
-  const segments = 200;
+  const segments = 240;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, segments, segments);
   terrainGeo.rotateX(-Math.PI / 2);
 
@@ -85,8 +85,12 @@ export function createDesertWorld(
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
 
+  const sandTex = textures.sand.clone();
+  sandTex.needsUpdate = true;
+  sandTex.repeat.set(220, 220);
+
   const terrainMat = new THREE.MeshStandardMaterial({
-    map: textures.sand,
+    map: sandTex,
     vertexColors: true,
     roughness: 0.94,
     metalness: 0.02,
@@ -97,6 +101,9 @@ export function createDesertWorld(
 
   // Scenic Mesas, Boulders, Ancient Rib Bones & Rusted Pylons (1:1 synced with collision.ts)
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x9b5d3b, roughness: 0.92, metalness: 0.05 });
+  const sandstoneDarkMat = new THREE.MeshStandardMaterial({ color: 0x7a472c, roughness: 0.94, metalness: 0.04 });
+  const charredMat = new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.92, metalness: 0.3 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7d5533, roughness: 0.9, metalness: 0.04 });
   const boneMat = new THREE.MeshStandardMaterial({ color: 0xe3d7be, roughness: 0.85, metalness: 0.02 });
   const rustMat = new THREE.MeshStandardMaterial({ map: textures.rustPlate, roughness: 0.82, metalness: 0.45 });
 
@@ -150,7 +157,7 @@ export function createDesertWorld(
     }
   }
 
-  // Build 3D Structures for Every POI (Outposts, Wrecks, Oases, Raider Camps)
+  // Build 3D Structures for Every POI (Outposts, Wrecks, Caravans, Raid Sites, Fortresses, Caves, Oases, Raider Camps)
   const beaconLights: THREE.Mesh[] = [];
   const tarpMat = new THREE.MeshStandardMaterial({ map: textures.canvasTarp, roughness: 0.9, side: THREE.DoubleSide });
   const steelMat = new THREE.MeshStandardMaterial({ map: textures.corrugated, roughness: 0.7, metalness: 0.5 });
@@ -206,7 +213,7 @@ export function createDesertWorld(
       poiGroup.add(tower);
 
       const beacon = new THREE.Mesh(
-        new THREE.SphereGeometry(1.4, 10, 10),
+        new THREE.SphereGeometry(1.6, 10, 10),
         new THREE.MeshBasicMaterial({ color: 0x4ef2a1 }),
       );
       beacon.position.set(-9, 36.8, -7);
@@ -229,12 +236,189 @@ export function createDesertWorld(
 
       // Amber salvage marker flare
       const flare = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.2, 0.2, 11, 6),
+        new THREE.CylinderGeometry(0.22, 0.22, 13, 6),
         new THREE.MeshBasicMaterial({ color: 0xf39c12, transparent: true, opacity: 0.45 }),
       );
       flare.position.set(0, 8, 0);
       poiGroup.add(flare);
       beaconLights.push(flare);
+    } else if (poi.kind === 'caravan') {
+      // Dead Caravan: 3 overturned weathered merchant wagons + tattered canvas + spilled crates + pack-beast bones
+      const wagons: Array<[number, number, number, number]> = [
+        [-7, -4, 0.35, 0.28],
+        [4, 2, -0.5, -0.35],
+        [14, -7, 0.8, 0.22],
+      ];
+      for (const [dx, dz, rotY, tiltZ] of wagons) {
+        const wg = new THREE.Group();
+        wg.position.set(dx, 1.2, dz);
+        wg.rotation.y = rotY;
+        wg.rotation.z = tiltZ;
+
+        const bed = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.4, 3.0), woodMat);
+        bed.castShadow = true;
+        bed.receiveShadow = true;
+        wg.add(bed);
+
+        const canopy = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 6.2, 8, 1, true, 0, Math.PI), tarpMat);
+        canopy.rotation.z = Math.PI / 2;
+        canopy.position.y = 0.7;
+        canopy.castShadow = true;
+        wg.add(canopy);
+
+        for (const [wx, wz] of [[-2.1, -1.6], [2.1, -1.6], [-2.1, 1.6], [2.1, 1.6]]) {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.28, 10), woodMat);
+          wheel.rotation.x = Math.PI / 2;
+          wheel.position.set(wx, -0.75, wz);
+          wg.add(wheel);
+        }
+        poiGroup.add(wg);
+      }
+
+      // Bleached desert beast ribs + tattered trade pennant pole so dead caravans read from a distance
+      for (let r = 0; r < 3; r++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.16, 6, 10, Math.PI * 0.75), boneMat);
+        rib.position.set(-1.5 + r * 1.1, -0.2, 7.2);
+        rib.rotation.y = 0.4;
+        poiGroup.add(rib);
+      }
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 11, 6), woodMat);
+      mast.position.set(4, 5.5, 2);
+      poiGroup.add(mast);
+      const pennant = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 1.1),
+        new THREE.MeshBasicMaterial({ color: 0xe8b44c, side: THREE.DoubleSide }),
+      );
+      pennant.position.set(5.6, 10.2, 2);
+      poiGroup.add(pennant);
+      beaconLights.push(pennant);
+    } else if (poi.kind === 'raid_site') {
+      // Raid Leftovers: 2 burned-out charred skiff/wagon hulks + broken barricade posts + glowing ember beacon
+      for (const [dx, dz, rot] of [[-6, 3, 0.7], [8, -4, -0.4]]) {
+        const hulk = new THREE.Group();
+        hulk.position.set(dx, 1.1, dz);
+        hulk.rotation.set(0.12, rot, -0.18);
+
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(5.4, 1.6, 2.9), charredMat);
+        chassis.castShadow = true;
+        chassis.receiveShadow = true;
+        hulk.add(chassis);
+
+        const hood = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 2.4), rustMat);
+        hood.position.set(-1.2, 1.1, 0);
+        hood.rotation.z = 0.25;
+        hulk.add(hood);
+
+        poiGroup.add(hulk);
+      }
+
+      // Scattered splintered road spikes & smoldering amber flare plume
+      for (let s = 0; s < 6; s++) {
+        const sa = s * 1.05;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 2.8, 5), charredMat);
+        post.position.set(Math.cos(sa) * 11, 1.1, Math.sin(sa) * 11);
+        post.rotation.z = 0.35;
+        poiGroup.add(post);
+      }
+      const ember = new THREE.Mesh(
+        new THREE.OctahedronGeometry(1.1, 0),
+        new THREE.MeshBasicMaterial({ color: 0xff6b2b }),
+      );
+      ember.position.set(1, 2.2, -0.5);
+      poiGroup.add(ember);
+      beaconLights.push(ember);
+    } else if (poi.kind === 'fortress') {
+      // Desert Fortress: 4 tall sandstone-and-iron walls with open N/S gates, corner bastions & central fortified keep
+      for (const [dx, dz, w, d] of [
+        [-22, 0, 4.4, 44],
+        [22, 0, 4.4, 44],
+        [-13, -22, 19, 4.4],
+        [13, -22, 19, 4.4],
+        [-13, 22, 19, 4.4],
+        [13, 22, 19, 4.4],
+      ]) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 10.5, d), sandstoneDarkMat);
+        wall.position.set(dx, 5.25, dz);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        poiGroup.add(wall);
+
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.9, d + 0.5), rustMat);
+        cap.position.set(dx, 10.8, dz);
+        poiGroup.add(cap);
+      }
+
+      // 4 Corner Watch Bastions
+      for (const [bx, bz] of [[-22, -22], [22, -22], [-22, 22], [22, 22]]) {
+        const bastion = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.0, 14.5, 8), rockMat);
+        bastion.position.set(bx, 7.25, bz);
+        bastion.castShadow = true;
+        poiGroup.add(bastion);
+      }
+
+      // Central Fortified Keep + High War Signal Spire
+      const keep = new THREE.Mesh(new THREE.BoxGeometry(10.4, 15.5, 9.0), rustMat);
+      keep.position.set(0, 7.75, -6);
+      keep.castShadow = true;
+      keep.receiveShadow = true;
+      poiGroup.add(keep);
+
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.75, 16, 6), steelMat);
+      spire.position.set(0, 23, -6);
+      poiGroup.add(spire);
+
+      const signal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(1.9, 0),
+        new THREE.MeshBasicMaterial({ color: 0xff3b2f }),
+      );
+      signal.position.set(0, 31.5, -6);
+      poiGroup.add(signal);
+      beaconLights.push(signal);
+    } else if (poi.kind === 'cave') {
+      // Natural Sandstone Desert Cave (twin pillars + rear rock wall + sweeping roof arch -> shelters from sandstorms!)
+      for (const px of [-10, 10]) {
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 5.4, 13.5, 8), rockMat);
+        pillar.position.set(px, 6.2, 2);
+        pillar.castShadow = true;
+        pillar.receiveShadow = true;
+        poiGroup.add(pillar);
+      }
+
+      const rearWall = new THREE.Mesh(new THREE.BoxGeometry(23, 13.5, 7.0), sandstoneDarkMat);
+      rearWall.position.set(0, 6.4, -10.5);
+      rearWall.castShadow = true;
+      rearWall.receiveShadow = true;
+      poiGroup.add(rearWall);
+
+      // Sweeping Overhanging Sandstone Cavern Canopy Roof
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(27, 4.2, 21), rockMat);
+      canopy.position.set(0, 13.4, -3.5);
+      canopy.rotation.x = 0.08;
+      canopy.castShadow = true;
+      canopy.receiveShadow = true;
+      poiGroup.add(canopy);
+
+      const ridge = new THREE.Mesh(new THREE.DodecahedronGeometry(9.5, 0), rockMat);
+      ridge.scale.set(1.6, 0.55, 1.15);
+      ridge.position.set(0, 16.5, -5.0);
+      ridge.castShadow = true;
+      poiGroup.add(ridge);
+
+      // Cool Mineral Seep Puddle & Subtle Cyan Lantern inside the cavern mouth
+      const seep = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.2, 4.5, 0.2, 12),
+        new THREE.MeshStandardMaterial({ color: 0x26a6b8, emissive: 0x0a3c48, roughness: 0.2 }),
+      );
+      seep.position.set(-2.5, 0.12, -3.0);
+      poiGroup.add(seep);
+
+      const caveMarker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.95, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0x5be3ff }),
+      );
+      caveMarker.position.set(0, 11.2, 5.2);
+      poiGroup.add(caveMarker);
+      beaconLights.push(caveMarker);
     } else if (poi.kind === 'oasis') {
       // Shimmering desert mineral water pool
       const water = new THREE.Mesh(
@@ -354,9 +538,9 @@ export function createDesertWorld(
       sunLight.target.updateMatrixWorld();
 
       sunDisc.position.set(
-        cameraPos.x + sunHoriz * 1.4,
-        Math.max(-40, sunHeight * 1.3),
-        cameraPos.z - 420,
+        cameraPos.x + sunHoriz * 2.2,
+        Math.max(-60, sunHeight * 1.9),
+        cameraPos.z - 880,
       );
 
       // Blend sky & fog based on time of day + Sandstorm intensity
@@ -372,7 +556,7 @@ export function createDesertWorld(
       currentSky.lerp(stormSky, stormI * 0.88);
       (scene.background as THREE.Color).copy(currentSky);
       fog.color.copy(currentSky);
-      fog.density = 0.00145 + stormI * 0.0155; // Blinding haboob visibility drop!
+      fog.density = 0.00068 + stormI * 0.016; // Vast open dunes when clear; blinding haboob during storms!
 
       sunLight.intensity = (0.7 + dayFactor * 1.65) * (1 - stormI * 0.62);
       hemiLight.intensity = (0.45 + dayFactor * 0.55) * (1 - stormI * 0.35);
@@ -404,7 +588,7 @@ export function createDesertWorld(
       dustMat.opacity = 0.22 + stormI * 0.68;
       dustMat.size = 0.38 + stormI * 0.85;
 
-      // Pulse POI beacons so landmarks catch the eye across the dunes
+      // Pulse POI beacons so landmarks catch the eye across the vast dunes
       const s = 0.85 + Math.sin(pulseClock * 4.2) * 0.25;
       for (const b of beaconLights) {
         b.scale.setScalar(s);

@@ -64,6 +64,13 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
   const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
   const hearthMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a });
   const armoryGlowMat = new THREE.MeshBasicMaterial({ color: 0xff7043 });
+  const solarCellMat = new THREE.MeshStandardMaterial({
+    color: 0x152b4f,
+    emissive: 0x091a36,
+    roughness: 0.22,
+    metalness: 0.78,
+  });
+  const solarGlowMat = new THREE.MeshBasicMaterial({ color: 0x38e2ff });
 
   const helmLocalPos = new THREE.Vector3(0, DECK_HEIGHT, -12);
   const cargoLockerLocalPos = new THREE.Vector3(3.6, DECK_HEIGHT, 9.0);
@@ -705,6 +712,57 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       const beam = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.6, 0.7), wrapMat(hazardMat));
       beam.position.set(0, 5.6, 0);
       g.add(beam);
+    } else if (mod.type === 'solar') {
+      // Central Battery Capacitor Bank matching [-2.8..2.8, -2.6..2.6] solid collider
+      const batteryBank = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.5, 4.0), wrapMat(darkSteelMat));
+      batteryBank.position.set(0, 0.75, 0);
+      batteryBank.castShadow = !preview;
+      batteryBank.receiveShadow = !preview;
+      g.add(batteryBank);
+
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.22, 4.2), wrapMat(hazardMat));
+      trim.position.set(0, 1.55, 0);
+      g.add(trim);
+
+      // Glowing Cyan Charge Indicator Strips on Front & Back of Battery Core
+      for (const sz of [-2.04, 2.04]) {
+        const gauge = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.34, 0.08), wrapMat(solarGlowMat));
+        gauge.position.set(0, 1.0, sz);
+        g.add(gauge);
+      }
+
+      // 4 Steel Support Stanchions holding the angled Solar Rack overhead
+      for (const [px, pz] of [[-2.1, -1.8], [2.1, -1.8], [-2.1, 1.8], [2.1, 1.8]]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.8, 8), wrapMat(rustMat));
+        post.position.set(px, 1.4, pz);
+        post.castShadow = !preview;
+        g.add(post);
+      }
+
+      // Elevated 2x2 Tilted Photovoltaic Mirror Panel Array
+      const rack = new THREE.Group();
+      rack.position.set(0, 3.1, 0);
+      rack.rotation.x = 0.24;
+
+      const rackFrame = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.16, 7.2), wrapMat(alloyMat));
+      rackFrame.castShadow = !preview;
+      rack.add(rackFrame);
+
+      for (const px of [-2.0, 2.0]) {
+        for (const pz of [-1.75, 1.75]) {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 3.15), wrapMat(solarCellMat));
+          panel.position.set(px, 0.12, pz);
+          panel.castShadow = !preview;
+          rack.add(panel);
+
+          // Metallic busbar grid lines across each photovoltaic cell
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.04, 0.08), wrapMat(alloyMat));
+          bar.position.set(px, 0.19, pz);
+          rack.add(bar);
+        }
+      }
+
+      g.add(rack);
     }
 
     return g;
@@ -843,16 +901,24 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
         h.scale.set(1, emberScale, 1);
       }
 
-      // Diesel Exhaust Smoke Plumes
-      const rate = crawler.throttle === 0 ? 0.45 : 0.12 / Math.max(1, Math.abs(crawler.throttle));
+      // Fuel-Mode-Aware Exhaust Smoke Plumes (zero smoke on Solar Electric or Fusion Drive!)
+      const hasCombustionFuel =
+        (crawler.fuelMode === 'gasoline' && crawler.fuel > 0.1) ||
+        (crawler.fuelMode === 'biofuel' && crawler.biofuel > 0.1);
+      const rate = crawler.throttle === 0 ? 0.48 : 0.12 / Math.max(1, Math.abs(crawler.throttle));
       smokeTimer += dt;
-      if (smokeTimer >= rate && exhaustStacks.length > 0 && crawler.fuel > 0.1) {
+      if (smokeTimer >= rate && exhaustStacks.length > 0 && hasCombustionFuel) {
         smokeTimer = 0;
         for (const stack of exhaustStacks) {
           const puffMat = new THREE.MeshBasicMaterial({
-            color: crawler.throttle === 3 ? 0x262423 : 0x5c554c,
+            color:
+              crawler.fuelMode === 'biofuel'
+                ? 0x7a7664
+                : crawler.throttle === 3
+                  ? 0x262423
+                  : 0x5c554c,
             transparent: true,
-            opacity: 0.48,
+            opacity: 0.46,
           });
           const puff = new THREE.Mesh(smokeGeo, puffMat);
           puff.position.copy(stack);

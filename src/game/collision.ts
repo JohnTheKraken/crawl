@@ -65,31 +65,33 @@ export interface ScenicPropSpec {
 }
 
 export const SCENIC_MESAS: ScenicMesaSpec[] = [
-  { x: -460, z: -410, radius: 68, height: 42 },
-  { x: 490, z: -390, radius: 82, height: 54 },
-  { x: 470, z: 440, radius: 74, height: 48 },
-  { x: -480, z: 420, radius: 90, height: 58 },
-  { x: 0, z: -560, radius: 95, height: 52 },
-  { x: 570, z: 40, radius: 64, height: 38 },
-  { x: -550, z: -60, radius: 72, height: 46 },
-  { x: 220, z: 460, radius: 55, height: 34 },
+  { x: -1460, z: -1280, radius: 130, height: 74 },
+  { x: 1580, z: -1320, radius: 155, height: 86 },
+  { x: 1520, z: 1420, radius: 140, height: 78 },
+  { x: -1580, z: 1340, radius: 165, height: 92 },
+  { x: 0, z: -1820, radius: 170, height: 88 },
+  { x: 1840, z: 140, radius: 120, height: 68 },
+  { x: -1820, z: -260, radius: 135, height: 76 },
+  { x: 640, z: 1580, radius: 115, height: 64 },
+  { x: -720, z: -620, radius: 68, height: 42 },
+  { x: 960, z: -480, radius: 74, height: 46 },
 ];
 
 export function generateScenicProps(pois: POI[]): ScenicPropSpec[] {
   const props: ScenicPropSpec[] = [];
-  for (let i = 0; i < 65; i++) {
+  for (let i = 0; i < 110; i++) {
     const ang = i * 2.39996;
-    const dist = 75 + ((i * 83) % (WORLD_RADIUS - 150));
+    const dist = 160 + ((i * 197) % (WORLD_RADIUS - 360));
     const rx = Math.cos(ang) * dist;
     const rz = Math.sin(ang) * dist;
-    if (pois.some((p) => Math.hypot(p.x - rx, p.z - rz) < p.radius + 18)) continue;
+    if (pois.some((p) => Math.hypot(p.x - rx, p.z - rz) < p.radius + 26)) continue;
 
-    if (i % 9 === 0) {
+    if (i % 10 === 0) {
       props.push({ kind: 'ribs', x: rx, z: rz, angle: ang, radius: 2.2 });
-    } else if (i % 7 === 0) {
+    } else if (i % 8 === 0) {
       props.push({ kind: 'pylon', x: rx, z: rz, angle: ang, radius: 1.0 });
     } else {
-      const s = 1.6 + (i % 5) * 1.1;
+      const s = 1.8 + (i % 5) * 1.4;
       props.push({ kind: 'rock', x: rx, z: rz, angle: ang, radius: s });
     }
   }
@@ -102,7 +104,6 @@ export function generateScenicProps(pois: POI[]): ScenicPropSpec[] {
 export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: number) => number): SolidCollider[] {
   const colliders: SolidCollider[] = [];
 
-  // 1. Sandstone Mesas
   for (const m of SCENIC_MESAS) {
     const y = getY(m.x, m.z);
     colliders.push({
@@ -116,7 +117,6 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
     });
   }
 
-  // 2. Scattered rocks & pylons
   const props = generateScenicProps(pois);
   for (const p of props) {
     const y = getY(p.x, p.z);
@@ -143,11 +143,9 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
     }
   }
 
-  // 3. POI Buildings & Structures
   for (const poi of pois) {
     const py = getY(poi.x, poi.z);
     if (poi.kind === 'outpost') {
-      // Main Trade Bunker (Box 12x5.2x9 at (-4, 3.2, -3))
       colliders.push({
         kind: 'obb',
         cx: poi.x - 4,
@@ -159,7 +157,6 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
         maxY: py + 6.2,
         tag: 'outpost_bunker',
       });
-      // Trade Kiosk Desk (Box 2.2x2.4x1.4 at (4, 2.1, 3.5))
       colliders.push({
         kind: 'obb',
         cx: poi.x + 4,
@@ -171,7 +168,6 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
         maxY: py + 3.4,
         tag: 'kiosk',
       });
-      // Radio Tower Base
       colliders.push({
         kind: 'circle',
         x: poi.x - 9,
@@ -182,7 +178,6 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
         tag: 'tower',
       });
     } else if (poi.kind === 'wreck') {
-      // Tilted derelict hull
       colliders.push({
         kind: 'obb',
         cx: poi.x,
@@ -194,7 +189,6 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
         maxY: py + 6.5,
         tag: 'wreck_hull',
       });
-      // Wreck side rib
       colliders.push({
         kind: 'obb',
         cx: poi.x + 6,
@@ -206,8 +200,101 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
         maxY: py + 9.0,
         tag: 'wreck_rib',
       });
+    } else if (poi.kind === 'caravan') {
+      // Three overturned merchant wagon hulls along the caravan trail
+      for (const [dx, dz, rot] of [[-7, -4, 0.35], [4, 2, -0.5], [14, -7, 0.8]]) {
+        colliders.push({
+          kind: 'obb',
+          cx: poi.x + dx,
+          cz: poi.z + dz,
+          halfW: 3.4,
+          halfD: 1.6,
+          rotY: rot,
+          minY: py - 1,
+          maxY: py + 3.0,
+          tag: 'caravan_wagon',
+        });
+      }
+    } else if (poi.kind === 'raid_site') {
+      // Burned skirmish vehicle hulks
+      for (const [dx, dz, rot] of [[-6, 3, 0.7], [8, -4, -0.4]]) {
+        colliders.push({
+          kind: 'obb',
+          cx: poi.x + dx,
+          cz: poi.z + dz,
+          halfW: 2.8,
+          halfD: 1.5,
+          rotY: rot,
+          minY: py - 1,
+          maxY: py + 2.6,
+          tag: 'raid_hulk',
+        });
+      }
+    } else if (poi.kind === 'fortress') {
+      // Massive four-walled desert fortress with front & back gates + central keep
+      for (const [dx, dz, hw, hd] of [
+        [-22, 0, 2.2, 22],
+        [22, 0, 2.2, 22],
+        [-13, -22, 9.5, 2.2],
+        [13, -22, 9.5, 2.2],
+        [-13, 22, 9.5, 2.2],
+        [13, 22, 9.5, 2.2],
+      ]) {
+        colliders.push({
+          kind: 'obb',
+          cx: poi.x + dx,
+          cz: poi.z + dz,
+          halfW: hw,
+          halfD: hd,
+          rotY: 0,
+          minY: py - 2,
+          maxY: py + 11,
+          tag: 'fortress_wall',
+        });
+      }
+      colliders.push({
+        kind: 'obb',
+        cx: poi.x,
+        cz: poi.z - 6,
+        halfW: 5.2,
+        halfD: 4.5,
+        rotY: 0,
+        minY: py - 1,
+        maxY: py + 16,
+        tag: 'outpost_bunker',
+      });
+    } else if (poi.kind === 'cave') {
+      // Twin sandstone cave pillars + solid rear cavern wall (leaving front entrance & spacious shelter interior open!)
+      colliders.push({
+        kind: 'circle',
+        x: poi.x - 10,
+        z: poi.z + 2,
+        radius: 4.8,
+        minY: py - 2,
+        maxY: py + 13,
+        tag: 'cave_rock',
+      });
+      colliders.push({
+        kind: 'circle',
+        x: poi.x + 10,
+        z: poi.z + 2,
+        radius: 4.8,
+        minY: py - 2,
+        maxY: py + 13,
+        tag: 'cave_rock',
+      });
+      colliders.push({
+        kind: 'obb',
+        cx: poi.x,
+        cz: poi.z - 10.5,
+        halfW: 11.5,
+        halfD: 3.5,
+        rotY: 0,
+        minY: py - 2,
+        maxY: py + 13,
+        tag: 'cave_rock',
+      });
     } else if (poi.kind === 'oasis') {
-      // Palm tree trunks around the spring
       for (let t = 0; t < 6; t++) {
         const ta = (t / 6) * Math.PI * 2 + 0.3;
         colliders.push({
@@ -221,7 +308,6 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
         });
       }
     } else if (poi.kind === 'raider_camp') {
-      // Circular spike barricade walls (with open gates at s=0 and s=5)
       for (let s = 0; s < 10; s++) {
         if (s === 0 || s === 5) continue;
         const sa = (s / 10) * Math.PI * 2;
@@ -237,7 +323,6 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
           tag: 'camp_wall',
         });
       }
-      // Central watchtower
       colliders.push({
         kind: 'obb',
         cx: poi.x,
@@ -255,20 +340,19 @@ export function buildWorldStaticColliders(pois: POI[], getY: (x: number, z: numb
   return colliders;
 }
 
-/**
- * Exact solid local-space collision boxes for every placed deck building.
- * Designed so doorways (Crew House, Medbay, Armory, Smithy, Cargo walkway) stay cleanly walkable
- * while walls, cannons, tanks, workbenches, and forges are 100% solid!
- */
 export function getModuleLocalBoxes(type: PlacedModule['type']): LocalBox[] {
   switch (type) {
     case 'wall':
-      // Main tall fortress rampart (leaving rear firing catwalk clear to stand on/behind)
       return [{ minX: -4.75, maxX: 4.75, minZ: -4.45, maxZ: -2.6, minY: 0, maxY: 4.1 }];
 
     case 'cannon':
-      // Armored cylindrical barbette base
       return [{ minX: -3.35, maxX: 3.35, minZ: -3.35, maxZ: 3.35, minY: 0, maxY: 3.8 }];
+
+    case 'solar':
+      // Central battery capacitor bank & steel solar support stanchions (walk around perimeter cleanly)
+      return [
+        { minX: -2.8, maxX: 2.8, minZ: -2.6, maxZ: 2.6, minY: 0, maxY: 3.4 },
+      ];
 
     case 'house':
       // Walk-in cabin: solid back/left/right walls + front walls flanking 2.4m wide doorway + interior bunk & table

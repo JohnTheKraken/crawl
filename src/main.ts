@@ -5,7 +5,7 @@ import { CombatAISystem } from './engine/combatAI';
 import { InteractTarget, PlayerController } from './engine/playerController';
 import { GridContainer, moveItemToPosition, quickTransferItem } from './game/inventory';
 import { GameSimulation } from './game/simulation';
-import { ArmorId, ControlMode, ModuleType, POI, QuestId, WEAPON_ORDER, WeaponId } from './game/types';
+import { ArmorId, ControlMode, FuelMode, ModuleType, POI, QuestId, WEAPON_ORDER, WeaponId } from './game/types';
 import { GameHUD, HeldInventoryItem } from './ui/hud';
 import { createCrawlerVisuals } from './world/crawlerVisuals';
 import { createDesertWorld } from './world/desertWorld';
@@ -24,7 +24,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.15, 1100);
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.15, 2800);
 scene.add(camera);
 
 const textures = createProceduralTextures();
@@ -132,9 +132,9 @@ function resetWholeGame(): void {
   mode = 'foot';
   requestLock();
   sim.pushNotification(
-    'Press [G] to deploy your Backpack onto the ground, [I] for Rig/Pack, [E] to Search Caches or Build on Plots!',
+    'Gasoline is scarce across the 4.8 km basin! Build Solar Panels [B] for free CREEP speed, adapt engines [TAB], and raid Caravans/Caves for Food [C], Water [Q] & Fuel!',
     'info',
-    7.5,
+    8.5,
   );
 }
 
@@ -145,9 +145,9 @@ const hud = new GameHUD(uiRoot, {
     player.resetOnDeck(sim);
     requestLock();
     sim.pushNotification(
-      'Welcome aboard! Drop your backpack [G] when scavenging to pack loot grids, or walk onto a deck plot [E] to build!',
+      'Gasoline is scarce across this vast desert! Build a Solar Panel Array [B] to crawl on sunlight, or steer NW toward the Stranded Salt Caravan for Food, Water & Fuel!',
       'info',
-      7.5,
+      8.5,
     );
   },
   onRestartGame() {
@@ -321,6 +321,30 @@ const hud = new GameHUD(uiRoot, {
       sound.playUI('warn');
     }
   },
+  onSetFuelMode(fuelMode: FuelMode) {
+    const res = sim.setFuelMode(fuelMode);
+    sound.playUI(res.ok ? 'build' : 'warn');
+  },
+  onUnlockBiofuel() {
+    const res = sim.unlockBiofuelAdapter();
+    sound.playUI(res.ok ? 'build' : 'warn');
+  },
+  onUnlockFusion() {
+    const res = sim.unlockFusionAdapter();
+    sound.playUI(res.ok ? 'build' : 'warn');
+  },
+  onCraftGasoline() {
+    const res = sim.craftGasoline();
+    sound.playUI(res.ok ? 'loot' : 'warn');
+  },
+  onCraftBiofuel() {
+    const res = sim.craftBiofuel();
+    sound.playUI(res.ok ? 'loot' : 'warn');
+  },
+  onLoadFusionRelic() {
+    const res = sim.loadFusionRelic();
+    sound.playUI(res.ok ? 'build' : 'warn');
+  },
   onUpgradeChassis() {
     const res = sim.upgradeChassis();
     sound.playUI(res.ok ? 'build' : 'warn');
@@ -384,6 +408,7 @@ window.addEventListener('keydown', (e) => {
   player.keys.add(e.code);
 
   if (mode === 'title' || mode === 'gameover') return;
+  if (e.repeat) return;
 
   if (e.code === 'Tab') {
     e.preventDefault();
@@ -485,6 +510,9 @@ window.addEventListener('keydown', (e) => {
     } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
       sim.adjustThrottle(-1);
       sound.playUI('loot');
+    } else if (e.code === 'KeyV') {
+      const res = sim.cycleFuelMode();
+      sound.playUI(res.ok ? 'build' : 'warn');
     } else if (e.code === 'KeyE') {
       mode = 'foot';
       sim.pushNotification(
@@ -529,6 +557,12 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyQ') {
     const res = sim.drinkWater();
     sound.playUI(res.ok ? 'loot' : 'warn');
+  } else if (e.code === 'KeyC') {
+    const res = sim.eatFood();
+    sound.playUI(res.ok ? 'loot' : 'warn');
+  } else if (e.code === 'KeyV') {
+    const res = sim.cycleFuelMode();
+    sound.playUI(res.ok ? 'build' : 'warn');
   } else if (e.code === 'KeyX') {
     const res = sim.useMedkit();
     sound.playUI(res.ok ? 'loot' : 'warn');
@@ -707,7 +741,7 @@ function tick(now: number): void {
   if (isSimRunning) {
     sound.updateAmbience(
       sim.crawler.throttle,
-      sim.crawler.fuel > 0.1,
+      sim.hasActiveFuelPower(),
       sim.player.distanceFromCrawler,
       sim.weather.intensity,
     );

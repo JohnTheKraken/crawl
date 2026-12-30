@@ -325,4 +325,93 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
     // Ammo stays inside the pack until used!
     expect(sim.wornBackpack!.items.some((i) => i.kind === 'ammo')).toBe(true);
   });
+
+  it('starts on scarce Gasoline, unlocks Solar Drive on Level 1 Solar Panel for zero-gasoline CREEP speed, and adapts to Bio-Fuel', () => {
+    const sim = new GameSimulation();
+    expect(sim.crawler.fuelMode).toBe('gasoline');
+    expect(sim.crawler.fuel).toBeLessThanOrEqual(70); // Scarce starting gasoline
+
+    // 1. Build 1 Solar Panel Array -> automatically unlocks Solar Drive & caps speed at Level 1 (CREEP = 1)
+    expect(sim.placeModule('solar', 1, 0).ok).toBe(true);
+    expect(sim.getSolarPanelCount()).toBe(1);
+    expect(sim.crawler.unlockedFuelModes).toContain('solar');
+    expect(sim.getMaxAllowedThrottle('solar')).toBe(1);
+
+    // Switch to Solar Drive during daytime -> trying throttle 2 clamps to CREEP (1) and moves with ZERO gasoline burn!
+    expect(sim.setFuelMode('solar').ok).toBe(true);
+    sim.timeOfDay = 0.25; // High noon sun
+    sim.setThrottle(2);
+    expect(sim.crawler.throttle).toBe(1);
+
+    const gasBefore = sim.crawler.fuel;
+    const zBefore = sim.crawler.z;
+    for (let i = 0; i < 40; i++) {
+      sim.step(0.05, sim.crawler.x, sim.crawler.z, false);
+    }
+    expect(sim.crawler.z).toBeLessThan(zBefore - 1.5);
+    expect(sim.crawler.fuel).toBe(gasBefore); // Zero gasoline consumed!
+
+    // 2. Building a 2nd Solar Panel Array unlocks CRUISE (throttle 2)
+    sim.crawler.scrap += 60;
+    sim.crawler.alloy += 30;
+    expect(sim.placeModule('solar', 1, 1).ok).toBe(true);
+    expect(sim.getMaxAllowedThrottle('solar')).toBe(2);
+
+    // 3. Craft Gasoline + Install Bio-Fuel Adapter + Brew Bio-Fuel
+    sim.crawler.fuel = 20;
+    sim.crawler.scrap = 120;
+    sim.crawler.alloy = 50;
+    sim.crawler.timber = 40;
+    sim.crawler.waterReserve = 60;
+
+    expect(sim.craftGasoline().ok).toBe(true);
+    expect(sim.crawler.fuel).toBe(44);
+
+    expect(sim.unlockBiofuelAdapter().ok).toBe(true);
+    expect(sim.crawler.unlockedFuelModes).toContain('biofuel');
+    const bioBefore = sim.crawler.biofuel;
+    expect(sim.craftBiofuel().ok).toBe(true);
+    expect(sim.crawler.biofuel).toBe(bioBefore + 28);
+    expect(sim.setFuelMode('biofuel').ok).toBe(true);
+  });
+
+  it('populates a vast 4.8 km desert with Dead Caravans, Raid Leftovers, Fortresses, Caves, and enforces Food survival & Cave shelter', () => {
+    const sim = new GameSimulation();
+    const kinds = new Set(sim.pois.map((p) => p.kind));
+    expect(kinds.has('caravan')).toBe(true);
+    expect(kinds.has('raid_site')).toBe(true);
+    expect(kinds.has('fortress')).toBe(true);
+    expect(kinds.has('cave')).toBe(true);
+    expect(kinds.has('raider_camp')).toBe(true);
+    expect(kinds.has('oasis')).toBe(true);
+    expect(kinds.has('outpost')).toBe(true);
+
+    // Far-flung POIs span well beyond 1500m across the vast basin
+    const maxPoiDist = Math.max(...sim.pois.map((p) => Math.hypot(p.x, p.z)));
+    expect(maxPoiDist).toBeGreaterThan(1600);
+
+    // Food / Hunger drains over time and eating restores nutrition from Crawler food reserve
+    const startNutr = sim.player.nutrition;
+    for (let i = 0; i < 40; i++) {
+      sim.step(0.1, sim.crawler.x, sim.crawler.z, true);
+    }
+    expect(sim.player.nutrition).toBeLessThan(startNutr);
+
+    sim.player.nutrition = 45;
+    const foodBefore = sim.crawler.foodReserve;
+    expect(sim.eatFood().ok).toBe(true);
+    expect(sim.player.nutrition).toBeGreaterThan(70);
+    expect(sim.crawler.foodReserve).toBeLessThan(foodBefore);
+
+    // Natural Desert Cave shelters the player on foot from haboob sandstorms!
+    const cave = sim.pois.find((p) => p.kind === 'cave')!;
+    expect(cave).toBeDefined();
+    sim.player.onCrawler = false;
+    sim.weather.phase = 'storm';
+    sim.weather.intensity = 1.0;
+    const hpBefore = sim.player.health;
+    sim.step(0.1, cave.x, cave.z, false);
+    expect(sim.player.sheltered).toBe(true);
+    expect(sim.player.health).toBe(hpBefore);
+  });
 });

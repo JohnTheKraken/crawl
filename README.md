@@ -6,18 +6,18 @@
 
 Command a colossal, building-scale tracked mobile base grinding slowly across a vast, sun-scorched desert basin. Set your Crawler's throttle and heading from the forward Helm, then step off while the rig keeps rolling—leaping down the rear hydraulic ramp to scavenge **Scrap, Desert Timber, Hardened Alloy, Cloth, Fuel, Water, and Relics**, then return aboard to construct defensive walls, artillery cannons, crew quarters, armories, and smithy forges directly on your platform's plots.
 
-## Key Features (v0.2.0)
+## Key Features (v0.4.0)
 
-- **Building-Scale Modular Tracked Platform (`2×2` → `4×4`)**: Start on a `20m × 20m` (`2×2` grid of `10m × 10m` buildable plots) Crawler elevated `4.4m` atop animated caterpillar treads, and expand through 5 chassis tiers up to a `40m × 40m` (`4×4`) Leviathan Sovereign.
-- **On-Plot Building & 9 Constructible Structures** (`[E]` on any open deck plot or `[B]` Deck Architect):
-  - **Deck Cannon**: Mountable first-person twin-barrel artillery + unmanned automatic perimeter fire.
-  - **Bulwark Wall**: Rotatable `3.8m`-tall steel-and-timber rampart that **physically intercepts enemy gunfire** aimed at you and buildings behind it, plus boosts Hull Armor and storm shelter.
-  - **Crew House**: Desert quarters granting Health/Hydration/Stamina recovery and a 3-minute **Well-Rested Recovery Buff** (`[E]`).
-  - **Armory**: Craft & equip 4 distinct first-person weapons (*Scrap Carbine*, *Dune Scattergun*, *Rail Lance Rifle*, *Sun-Core Plasma Repeater*) and press ammo (`[E]`).
-  - **Smithy Forge**: Forge 4 tiers of wearable desert **Armor** (*Drifter Rags* → *Scrap-Plate Vest* → *Sand-Steel Cuirass* → *Leviathan Exo-Plate*), hammer Reinforced Hull Plating, and repair damaged walls & buildings (`[E]`).
-  - **Medical Center**, **Moisture Condenser**, **Fuel Refinery**, and **Cargo Silo** (+25% scavenged loot).
-- **Scavenged Crafting Economy**: Harvest Scrap Steel, Desert Timber, Hardened Alloy, Woven Cloth, Diesel Fuel, Water, and Old-World Relics from wrecks, oases, raider camps, defeated enemies, and Outpost brokers.
-- **Core Survival Simulation**: Manage Water/Hydration, Diesel Fuel, Crawler Hull Integrity, Building HP, Player Health, and dynamic **Haboob Sandstorms**.
+- **Multi-Fuel Crawler Engine & Solar Panel Array**:
+  - Starts on scarce **Gasoline** that you must scavenge or refine (`14 Scrap + 4 Alloy`).
+  - Construct a **Solar Panel Array** on your deck plots (`[B]`) to unlock **Solar Electric Drive**: Level 1 (1 panel) lets your Crawler move at lowest speed (`CREEP`) in sunlight with **zero gasoline burn**, while 2+ panels unlock `CRUISE` and larger daytime capacitor storage.
+  - Adapt your engine in the **Engine & Multi-Fuel Bay** (`[TAB]`) to run on **Bio-Fuel** (brewed from Timber + Water) or an endgame **Relic Fusion Drive**, and switch drive modes anytime with `[V]`.
+- **Vast 4.8 km Scarce Desert & Diverse Points of Interest**:
+  - Traverse a wide, unforgiving **4.8 km × 4.8 km** desert basin where resources and fuel are genuinely scarce.
+  - Navigate long stretches between **Dead Caravans**, **Raid Leftovers**, **Desert Fortresses**, **Bandit Camps**, **Natural Rock Caves** (natural sandstorm shelter!), **Derelict Wrecks**, **Desert Oases**, and **Frontier Outposts**.
+- **Food, Water & Fuel Survival Simulation**: Manage **Nutrition (Food)** (`[C]`), **Hydration (Water)** (`[Q]`), scarce **Fuel**, Crawler Hull Integrity, Building HP, Player Health, and dynamic **Haboob Sandstorms**.
+- **Deployable Escape-from-Tarkov–Style 2D Grid Backpack**: Drop your 3D backpack onto the sand or deck (`[G]`), search loot caches (`[E]`), rotate (`[R]`) and pack multi-cell items, strap your pack back on (`[E]`), loot/swap abandoned desert packs, and offload at the Deck Cargo Locker.
+- **Building-Scale Modular Tracked Platform (`2×2` → `4×4`) & 10 Deck Buildings**: Construct **Solar Panel Arrays**, **Deck Cannons**, projectile-blocking **Bulwark Walls**, **Crew Houses**, **Armories**, **Smithy Forges**, **Medical Centers**, **Moisture Condensers**, **Fuel Refineries**, and **Cargo Silos** directly on deck plots (`[E]` / `[B]`).
 
 ## Controls
 
@@ -25,12 +25,14 @@ Command a colossal, building-scale tracked mobile base grinding slowly across a 
 |---|---|
 | `WASD` / `Shift` / `Space` | Move / Sprint / Jump |
 | `Mouse` / `LMB` | Look / Fire Equipped Weapon or Manned Deck Cannon |
-| `E` | Interact (Build on Empty Plot, Helm, Mount Cannon, Rest in House, Open Armory/Smithy, Scavenge, Trade) |
+| `G` / `I` / `R` | Deploy Backpack on Ground / Open Tactical Rig & Grid / Rotate Held Item (or Reload) |
+| `E` | Interact (Search Caches, Loot/Equip Packs, Cargo Locker, Build on Plot, Helm, Cannon, House, Armory, Smithy, Trade) |
 | `B` | Open Full Deck Plot Architect (Build, Rotate, Dismantle, Repair) |
+| `V` | Switch Active Crawler Fuel Drive (`Gasoline / Bio-Fuel / Solar / Fusion`) |
 | `1–4` | Switch Unlocked Crafted Weapons |
 | `W` / `S` & `A` / `D` (at Helm) | Adjust Throttle (`REV / STOP / CREEP / CRUISE / FLANK`) & Steer Tracks |
-| `TAB` | Desert Basin Radar Map, Chassis Expansions & Contracts |
-| `Q` / `X` / `F` / `R` | Drink Water / Use Medkit / Weld Hull & Walls / Reload |
+| `TAB` | Vast Basin Radar Map, Engine & Multi-Fuel Bay, Chassis Expansions & Contracts |
+| `Q` / `C` / `X` / `F` | Drink Water / Eat Food / Use Medkit / Weld Hull & Walls |
 | `H` / `M` / `ESC` | Sound Crawler Foghorn / Mute Audio / Pause |
 
 ## Development

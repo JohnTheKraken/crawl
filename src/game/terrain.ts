@@ -20,41 +20,38 @@ function smoothNoise(x: number, z: number): number {
 }
 
 /**
- * Deterministic desert terrain heightfield.
- * Rolling wind-carved sand dunes with flatter salt basin near spawn and dramatic rim ridges.
+ * Deterministic vast desert terrain heightfield across a 4.8km basin.
+ * Broad sweeping golden sand seas with long dune ridges, flat salt basins, and tall outer canyon rims.
  */
 export function getTerrainHeight(x: number, z: number): number {
   const distFromCenter = Math.hypot(x, z);
 
-  // Broad sweeping desert dunes oriented diagonally with prevailing wind
-  const windCoord = x * 0.011 + z * 0.007;
-  const crossCoord = -x * 0.005 + z * 0.012;
-  const primaryDunes = Math.sin(windCoord) * 4.2 + Math.cos(crossCoord * 0.8) * 2.8;
+  // Broad sweeping wind-carved sand seas (longer wavelength for grand scale!)
+  const windCoord = x * 0.0068 + z * 0.0044;
+  const crossCoord = -x * 0.0032 + z * 0.0074;
+  const primaryDunes = Math.sin(windCoord) * 5.6 + Math.cos(crossCoord * 0.85) * 3.6;
 
-  // Secondary dune ridges with sharper windward crests
-  const ridge = Math.abs(Math.sin(windCoord * 2.1 + smoothNoise(x * 0.01, z * 0.01) * 1.4));
-  const secondaryDunes = (1 - ridge) * 2.2;
+  // Secondary dune crests
+  const ridge = Math.abs(Math.sin(windCoord * 2.0 + smoothNoise(x * 0.006, z * 0.006) * 1.4));
+  const secondaryDunes = (1 - ridge) * 2.8;
 
-  // Subtle macro elevation swells
-  const macro = (smoothNoise(x * 0.0035 + 17.3, z * 0.0035 - 9.1) - 0.5) * 10.0;
+  // Macro basin swells across kilometer distances
+  const macro = (smoothNoise(x * 0.0018 + 17.3, z * 0.0018 - 9.1) - 0.5) * 16.0;
 
-  // Gentle flattening right around spawn (0, 0) so the starting crawler sits cleanly
-  const spawnFlat = Math.min(1, Math.max(0, (distFromCenter - 25) / 80));
+  // Gentle flattening near starting basin (0, 0)
+  const spawnFlat = Math.min(1, Math.max(0, (distFromCenter - 40) / 140));
 
-  // Canyon rim walls near WORLD_RADIUS to naturally bound the basin
-  const rimStart = WORLD_RADIUS - 110;
+  // Canyon rim walls near WORLD_RADIUS
+  const rimStart = WORLD_RADIUS - 240;
   let rimLift = 0;
   if (distFromCenter > rimStart) {
-    const t = Math.min(1, (distFromCenter - rimStart) / 140);
-    rimLift = t * t * 38;
+    const t = Math.min(1, (distFromCenter - rimStart) / 260);
+    rimLift = t * t * 58;
   }
 
-  return (primaryDunes + secondaryDunes + macro) * (0.25 + 0.75 * spawnFlat) + rimLift;
+  return (primaryDunes + secondaryDunes + macro) * (0.22 + 0.78 * spawnFlat) + rimLift;
 }
 
-/**
- * Compute surface normal at (x, z) via finite differences for crawler slope alignment.
- */
 export function getTerrainNormal(x: number, z: number, step = 4.0): { nx: number; ny: number; nz: number } {
   const hL = getTerrainHeight(x - step, z);
   const hR = getTerrainHeight(x + step, z);
@@ -66,9 +63,6 @@ export function getTerrainNormal(x: number, z: number, step = 4.0): { nx: number
   return { nx: -dx / len, ny: 1 / len, nz: -dz / len };
 }
 
-/**
- * Compute crawler pitch and roll angles matching the dune slope beneath its tracks.
- */
 export function getCrawlerSlopeAngles(
   x: number,
   z: number,
@@ -79,7 +73,6 @@ export function getCrawlerSlopeAngles(
   const sinY = Math.sin(yaw);
   const cosY = Math.cos(yaw);
 
-  // Forward direction in Three.js is (-sinY, -cosY) when yaw=0 faces -Z
   const fx = -sinY;
   const fz = -cosY;
   const rx = cosY;
@@ -103,133 +96,242 @@ export function getCrawlerSlopeAngles(
 }
 
 /**
- * Seeded world layout of Trading Outposts, Derelict Wrecks, Desert Oases, and Raider Camps.
+ * Vast 4.8km desert POI network — widely spaced so every crossing requires planning Food, Water, and Fuel!
  */
 export function createInitialPOIs(): POI[] {
   return [
+    // --- Trading Outposts (far-flung desert hubs) ---
     {
       id: 'outpost_rustgate',
       name: 'Rustgate Bazaar',
       kind: 'outpost',
-      x: 155,
-      z: -165,
-      radius: 34,
-      discovered: true, // Known trade beacon on starter compass!
-      description: 'Fortified trade post built beneath a fallen orbital gantry. Brokers water, diesel, and chassis permits.',
+      x: 420,
+      z: -340,
+      radius: 36,
+      discovered: true, // Distant NE radio beacon to plot your first major expedition
+      description: 'Fortified trade post beneath a fallen orbital gantry. Brokers scarce Gasoline, Food, Water, and parts.',
     },
     {
       id: 'outpost_sunken_well',
       name: 'Sunken Well Post',
       kind: 'outpost',
-      x: -290,
-      z: -240,
-      radius: 34,
+      x: -1080,
+      z: -820,
+      radius: 36,
       discovered: false,
-      description: 'Deep-aquifer trading oasis run by cistern guilds. High demand for Old-World Relics.',
+      description: 'Deep-aquifer trading oasis run by cistern guilds. High payouts for Old-World Relics.',
     },
     {
       id: 'outpost_ironspine',
       name: 'Ironspine Relay',
       kind: 'outpost',
-      x: 340,
-      z: 270,
-      radius: 34,
+      x: 1260,
+      z: 940,
+      radius: 36,
       discovered: false,
-      description: 'Frontier salvage relay on the eastern dunes. Supplies heavy ordnance and fuel.',
+      description: 'Frontier salvage relay on the eastern dunes. Supplies scarce Gasoline, Bio-Fuel, and ordnance.',
+    },
+
+    // --- Dead Caravans ---
+    {
+      id: 'caravan_salt',
+      name: 'Stranded Salt Caravan',
+      kind: 'caravan',
+      x: -135,
+      z: -145,
+      radius: 30,
+      discovered: true, // First nearby scavenging target (~200m NW)
+      description: 'Overturned merchant wagons half-swallowed by drift sand. Likely holds scarce Gasoline cans and dry Rations.',
     },
     {
-      id: 'wreck_cargo_01',
-      name: 'Derelict Freighter "Saltback"',
-      kind: 'wreck',
-      x: -68,
-      z: -95,
-      radius: 26,
-      discovered: true, // Starter nearby wreck so player can immediately plan a rolling raid
-      description: 'Half-buried tracked hauler loaded with salvageable steel and fuel drums.',
-    },
-    {
-      id: 'wreck_convoy_02',
-      name: 'Shattered Convoy',
-      kind: 'wreck',
-      x: 120,
-      z: 88,
-      radius: 28,
-      discovered: false,
-      description: 'Burned-out desert supply column picked over by scavengers.',
-    },
-    {
-      id: 'wreck_crawler_03',
-      name: 'Hulk of the "Red Mammoth"',
-      kind: 'wreck',
-      x: -225,
-      z: 140,
+      id: 'caravan_drywash',
+      name: 'Dry-Wash Supply Column',
+      kind: 'caravan',
+      x: 680,
+      z: 410,
       radius: 32,
       discovered: false,
-      description: 'Colossal fallen crawler hull housing an intact Old-World Relic core.',
+      description: 'A dead trade convoy that ran dry miles short of Ironspine Relay. Salvageable timber, cloth, food & fuel.',
     },
     {
-      id: 'wreck_solar_04',
-      name: 'Sunken Solar Array',
-      kind: 'wreck',
-      x: 310,
-      z: -60,
-      radius: 30,
-      discovered: false,
-      description: 'Ancient mirror dishes sticking from the dunes — rich in high-grade scrap and relics.',
-    },
-    {
-      id: 'wreck_dread_05',
-      name: 'Bonefield Dreadnought',
-      kind: 'wreck',
-      x: -40,
-      z: -420,
+      id: 'caravan_bleach',
+      name: 'Sun-Bleached Merchant Train',
+      kind: 'caravan',
+      x: -1420,
+      z: 520,
       radius: 34,
       discovered: false,
-      description: 'Massive war-rig grave guarded by Stalkers and rich with relics.',
+      description: 'Shattered multi-wagon caravan lined with bleached pack-beast ribs and scattered fuel canisters.',
+    },
+
+    // --- Raid Leftovers ---
+    {
+      id: 'raid_jackal',
+      name: 'Jackal Ambush Wreckage',
+      kind: 'raid_site',
+      x: 290,
+      z: -680,
+      radius: 28,
+      discovered: false,
+      description: 'Smoldering aftermath of a desert raid—abandoned gear, stray rounds, and unburned gasoline drums.',
     },
     {
-      id: 'oasis_mirage',
-      name: 'Amber Spring Oasis',
-      kind: 'oasis',
-      x: -145,
-      z: -28,
-      radius: 24,
+      id: 'raid_scorch',
+      name: 'Scorched Skirmish Basin',
+      kind: 'raid_site',
+      x: -640,
+      z: 480,
+      radius: 30,
       discovered: false,
-      description: 'Mineral desert spring bordered by scrub palms. Refills water reserves — watch for Dune Stalkers.',
+      description: 'Burned-out skiff frames and torn cargo tarps picked over by scavengers.',
     },
     {
-      id: 'oasis_canyon',
-      name: 'Glasspool Seep',
-      kind: 'oasis',
-      x: 215,
-      z: -330,
-      radius: 24,
+      id: 'raid_reddune',
+      name: 'Red-Dune Raid Aftermath',
+      kind: 'raid_site',
+      x: 1150,
+      z: -780,
+      radius: 30,
       discovered: false,
-      description: 'Natural rocky basin collecting condensation from night winds.',
+      description: 'Freshly pillaged convoy perimeter still smoking on the windward dunes.',
     },
+
+    // --- Desert Fortresses (High-Risk, High-Reward) ---
+    {
+      id: 'fortress_irongate',
+      name: 'Iron-Gate Citadel',
+      kind: 'fortress',
+      x: -920,
+      z: -1460,
+      radius: 46,
+      discovered: false,
+      description: 'Towering ruined sandstone-and-steel desert fortress held by heavy Raiders. Rich in Alloy, Gasoline & Relics.',
+    },
+    {
+      id: 'fortress_glasswastes',
+      name: 'Bastion of the Glass Wastes',
+      kind: 'fortress',
+      x: 1540,
+      z: -240,
+      radius: 46,
+      discovered: false,
+      description: 'Ancient fortified desert keep overlooking the eastern salt flats. Houses pristine Old-World salvage.',
+    },
+
+    // --- Bandit Camps ---
     {
       id: 'camp_jackals',
       name: 'Jackal Raider Camp',
       kind: 'raider_camp',
-      x: 45,
-      z: -275,
-      radius: 30,
+      x: 180,
+      z: -1040,
+      radius: 32,
       discovered: false,
-      description: 'Fortified raider scrap barricade launching skiff patrols across the northern basin.',
+      description: 'Fortified bandit barricade launching skiff patrols across the northern basin.',
     },
     {
       id: 'camp_scorch',
       name: 'Scorch-Track Holdout',
       kind: 'raider_camp',
-      x: -195,
-      z: 320,
+      x: -780,
+      z: 1180,
+      radius: 34,
+      discovered: false,
+      description: 'Notorious desert bandit depot hoarding stolen Gasoline, Food, and Alloy.',
+    },
+    {
+      id: 'camp_dunefang',
+      name: 'Dune-Fang Outpost',
+      kind: 'raider_camp',
+      x: 1480,
+      z: 1460,
+      radius: 34,
+      discovered: false,
+      description: 'Deep-basin bandit stronghold guarding a huge stockpile of fuel and salvage.',
+    },
+
+    // --- Desert Caves (Natural Sandstorm Shelter + Water/Alloy!) ---
+    {
+      id: 'cave_whisper',
+      name: 'Whispering Sandstone Cavern',
+      kind: 'cave',
+      x: -460,
+      z: -290,
+      radius: 26,
+      discovered: false,
+      description: 'Hollow red-rock cavern sheltering cool water seeps and exposed alloy veins—watch for Dune Stalkers.',
+    },
+    {
+      id: 'cave_deepseep',
+      name: 'Deep-Seep Hollow',
+      kind: 'cave',
+      x: 860,
+      z: -1240,
+      radius: 26,
+      discovered: false,
+      description: 'Natural sandstone arch cave offering complete shelter from haboob sandstorms and hidden smuggler caches.',
+    },
+    {
+      id: 'cave_bonearch',
+      name: 'Bone-Arch Grotto',
+      kind: 'cave',
+      x: -1560,
+      z: -180,
+      radius: 28,
+      discovered: false,
+      description: 'Cavernous rocky shelter along the western dunes packed with mineral ore and lost traveler rations.',
+    },
+
+    // --- Derelict Wrecks ---
+    {
+      id: 'wreck_mammoth',
+      name: 'Hulk of the "Red Mammoth"',
+      kind: 'wreck',
+      x: -1120,
+      z: 860,
+      radius: 34,
+      discovered: false,
+      description: 'Colossal fallen pre-collapse crawler hull housing scarce Alloy and an intact Relic core.',
+    },
+    {
+      id: 'wreck_solar',
+      name: 'Sunken Solar Array',
+      kind: 'wreck',
+      x: 980,
+      z: 260,
       radius: 32,
       discovered: false,
-      description: 'Notorious desert bandit depot hoarding diesel and stolen relics.',
+      description: 'Ancient photovoltaic mirror field jutting from the sand—ideal for scavenging Alloy for Solar Panels.',
+    },
+
+    // --- Rare Desert Oases ---
+    {
+      id: 'oasis_mirage',
+      name: 'Amber Spring Oasis',
+      kind: 'oasis',
+      x: -560,
+      z: 95,
+      radius: 26,
+      discovered: false,
+      description: 'Life-saving mineral desert spring ringed by scrub palms—fresh water, desert forage food, and Timber.',
+    },
+    {
+      id: 'oasis_canyon',
+      name: 'Glasspool Seep',
+      kind: 'oasis',
+      x: 740,
+      z: -1580,
+      radius: 26,
+      discovered: false,
+      description: 'Hidden rocky desert spring sustaining scrub groves and stalking desert predators.',
     },
   ];
 }
 
+/**
+ * Scarce, POI-driven loot distribution: open desert is vast and empty, so visiting Caravans,
+ * Raid Leftovers, Caves, Fortresses, Bandit Camps, Wrecks, and Oases is essential for survival!
+ */
 export function createInitialHarvestNodes(pois: POI[]): HarvestNode[] {
   const nodes: HarvestNode[] = [];
   let seq = 1;
@@ -247,76 +349,91 @@ export function createInitialHarvestNodes(pois: POI[]): HarvestNode[] {
     });
   };
 
-  // Starter scatter right near initial heading so player sees immediate scavenging targets on foot
-  pushNode(null, 'scrap', -22, -48, 28);
-  pushNode(null, 'timber', 24, -40, 22);
-  pushNode(null, 'alloy', -36, -54, 14);
-  pushNode(null, 'cloth', 38, -26, 16);
-  pushNode(null, 'fuel', 30, -58, 22);
-  pushNode(null, 'water', -34, -22, 24);
-  pushNode(null, 'scrap', 48, -32, 32);
+  // Only 2 modest lonely desert scraps within ~95m so the desert immediately feels vast & sparse!
+  pushNode(null, 'scrap', -54, -82, 24);
+  pushNode(null, 'food', 78, -68, 22);
 
-  // Populate POIs with themed multi-material salvage
   for (const poi of pois) {
-    if (poi.kind === 'wreck') {
-      const patterns: Array<{ dx: number; dz: number; kind: HarvestKind; amt: number }> = [
-        { dx: -11, dz: -7, kind: 'scrap', amt: 36 },
-        { dx: 12, dz: -5, kind: 'alloy', amt: 16 },
-        { dx: -10, dz: 10, kind: 'timber', amt: 22 },
-        { dx: -4, dz: 14, kind: 'fuel', amt: 30 },
-        { dx: 10, dz: 11, kind: 'cloth', amt: 16 },
-        { dx: 6, dz: -12, kind: 'relic', amt: 1 },
-      ];
-      for (const p of patterns) {
-        pushNode(poi.id, p.kind, poi.x + p.dx, poi.z + p.dz, p.amt);
-      }
-    } else if (poi.kind === 'oasis') {
-      pushNode(poi.id, 'water', poi.x - 6, poi.z + 5, 45);
-      pushNode(poi.id, 'water', poi.x + 7, poi.z - 4, 45);
-      pushNode(poi.id, 'timber', poi.x + 12, poi.z + 10, 28);
-      pushNode(poi.id, 'cloth', poi.x - 11, poi.z - 9, 18);
-    } else if (poi.kind === 'raider_camp') {
-      pushNode(poi.id, 'fuel', poi.x - 10, poi.z + 6, 40);
-      pushNode(poi.id, 'alloy', poi.x + 9, poi.z - 8, 20);
-      pushNode(poi.id, 'cloth', poi.x + 11, poi.z + 9, 20);
+    if (poi.kind === 'caravan') {
+      // Dead Caravans: scarce Gasoline, Food rations, Timber & Cloth!
+      pushNode(poi.id, 'fuel', poi.x - 10, poi.z + 4, 18);
+      pushNode(poi.id, 'food', poi.x + 8, poi.z - 6, 28);
+      pushNode(poi.id, 'timber', poi.x + 14, poi.z + 9, 20);
+      pushNode(poi.id, 'cloth', poi.x - 6, poi.z - 12, 16);
+      pushNode(poi.id, 'water', poi.x + 2, poi.z + 13, 24);
+    } else if (poi.kind === 'raid_site') {
+      // Raid Leftovers: half-burned Gasoline, Scrap, Alloy & Rations
+      pushNode(poi.id, 'fuel', poi.x + 7, poi.z - 8, 16);
+      pushNode(poi.id, 'scrap', poi.x - 11, poi.z + 5, 32);
+      pushNode(poi.id, 'alloy', poi.x + 12, poi.z + 10, 14);
+      pushNode(poi.id, 'food', poi.x - 5, poi.z - 11, 20);
+    } else if (poi.kind === 'fortress') {
+      // Desert Fortresses: high-value Gasoline, Alloy, Scrap, Food, Water & Relic!
+      pushNode(poi.id, 'fuel', poi.x - 14, poi.z - 10, 26);
+      pushNode(poi.id, 'alloy', poi.x + 12, poi.z - 12, 22);
+      pushNode(poi.id, 'scrap', poi.x - 16, poi.z + 14, 42);
+      pushNode(poi.id, 'food', poi.x + 15, poi.z + 12, 30);
       pushNode(poi.id, 'relic', poi.x, poi.z + 2, 1);
-      pushNode(poi.id, 'water', poi.x - 6, poi.z - 11, 30);
+    } else if (poi.kind === 'cave') {
+      // Desert Caves: cool Water seeps, rich Alloy veins, and hidden traveler Food
+      pushNode(poi.id, 'water', poi.x - 4, poi.z + 3, 38);
+      pushNode(poi.id, 'alloy', poi.x + 5, poi.z - 4, 18);
+      pushNode(poi.id, 'food', poi.x - 8, poi.z - 7, 22);
+    } else if (poi.kind === 'wreck') {
+      pushNode(poi.id, 'scrap', poi.x - 12, poi.z - 8, 38);
+      pushNode(poi.id, 'alloy', poi.x + 13, poi.z - 5, 18);
+      pushNode(poi.id, 'fuel', poi.x - 5, poi.z + 14, 20);
+      pushNode(poi.id, 'relic', poi.x + 8, poi.z + 10, 1);
+    } else if (poi.kind === 'oasis') {
+      pushNode(poi.id, 'water', poi.x - 7, poi.z + 5, 45);
+      pushNode(poi.id, 'food', poi.x + 8, poi.z - 4, 30);
+      pushNode(poi.id, 'timber', poi.x + 13, poi.z + 11, 26);
+    } else if (poi.kind === 'raider_camp') {
+      pushNode(poi.id, 'fuel', poi.x - 10, poi.z + 6, 24);
+      pushNode(poi.id, 'food', poi.x + 10, poi.z + 8, 26);
+      pushNode(poi.id, 'alloy', poi.x + 9, poi.z - 9, 18);
+      pushNode(poi.id, 'cloth', poi.x - 8, poi.z - 10, 18);
+      pushNode(poi.id, 'relic', poi.x, poi.z + 3, 1);
     }
   }
 
-  // Deterministic open-desert scatter across the basin
-  for (let i = 0; i < 58; i++) {
-    const angle = (i / 58) * Math.PI * 2 + hash2D(i, 3.1) * 0.4;
-    const dist = 80 + hash2D(i, 7.7) * (WORLD_RADIUS - 165);
+  // Sparse lonely desert discoveries across the 4.8km expanse (only 24 total — Gasoline is rare!)
+  for (let i = 0; i < 24; i++) {
+    const angle = (i / 24) * Math.PI * 2 + hash2D(i, 3.1) * 0.45;
+    const dist = 260 + hash2D(i, 7.7) * (WORLD_RADIUS - 480);
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     const r = hash2D(i, 19.4);
     const kind: HarvestKind =
       r < 0.28
         ? 'scrap'
-        : r < 0.48
+        : r < 0.46
           ? 'timber'
-          : r < 0.64
+          : r < 0.6
             ? 'alloy'
-            : r < 0.78
+            : r < 0.72
               ? 'cloth'
-              : r < 0.88
-                ? 'fuel'
-                : r < 0.96
+              : r < 0.84
+                ? 'food'
+                : r < 0.92
                   ? 'water'
-                  : 'relic';
+                  : r < 0.97
+                    ? 'fuel'
+                    : 'relic';
     const amount =
       kind === 'relic'
         ? 1
-        : kind === 'scrap'
-          ? 30
-          : kind === 'timber'
-            ? 24
-            : kind === 'alloy'
-              ? 14
-              : kind === 'cloth'
-                ? 16
-                : 26;
+        : kind === 'fuel'
+          ? 14
+          : kind === 'scrap'
+            ? 26
+            : kind === 'timber'
+              ? 20
+              : kind === 'alloy'
+                ? 12
+                : kind === 'food'
+                  ? 22
+                  : 22;
     pushNode(null, kind, x, z, amount);
   }
 

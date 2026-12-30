@@ -112,19 +112,33 @@ export class CombatAISystem {
     this.enemies = [];
     for (const poi of this.sim.pois) {
       if (poi.kind === 'wreck') {
-        this.spawnEnemy('raider', poi.x + 14, poi.z - 10);
+        this.spawnEnemy('raider', poi.x + 15, poi.z - 11);
         this.spawnEnemy('stalker', poi.x - 16, poi.z + 12);
+      } else if (poi.kind === 'caravan') {
+        this.spawnEnemy('stalker', poi.x + 16, poi.z + 10);
+      } else if (poi.kind === 'raid_site') {
+        this.spawnEnemy('raider', poi.x + 10, poi.z - 8);
+        this.spawnEnemy('skiff', poi.x - 24, poi.z + 14);
+      } else if (poi.kind === 'fortress') {
+        this.spawnEnemy('raider', poi.x - 10, poi.z + 8);
+        this.spawnEnemy('raider', poi.x + 10, poi.z + 8);
+        this.spawnEnemy('raider', poi.x, poi.z - 12);
+        this.spawnEnemy('skiff', poi.x + 30, poi.z + 24);
+      } else if (poi.kind === 'cave') {
+        this.spawnEnemy('stalker', poi.x + 4, poi.z + 6);
+        this.spawnEnemy('stalker', poi.x - 5, poi.z - 4);
       } else if (poi.kind === 'oasis') {
-        this.spawnEnemy('stalker', poi.x + 12, poi.z + 9);
+        this.spawnEnemy('stalker', poi.x + 13, poi.z + 9);
         this.spawnEnemy('stalker', poi.x - 14, poi.z - 11);
       } else if (poi.kind === 'raider_camp') {
         this.spawnEnemy('raider', poi.x + 10, poi.z + 8);
         this.spawnEnemy('raider', poi.x - 11, poi.z - 6);
-        this.spawnEnemy('skiff', poi.x + 22, poi.z - 14);
+        this.spawnEnemy('skiff', poi.x + 24, poi.z - 14);
       }
     }
-    this.spawnEnemy('wurm', -90, -350);
-    this.spawnEnemy('skiff', 95, -110);
+    // Deep-desert Apex Sand Wurms patrolling outer dune seas!
+    this.spawnEnemy('wurm', -540, -1120);
+    this.spawnEnemy('wurm', 1120, -480);
   }
 
   firePlayerRifle(

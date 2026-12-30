@@ -67,6 +67,8 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
   const clothMat = new THREE.MeshStandardMaterial({ map: textures.canvasTarp, color: 0xe6d3b3, roughness: 0.92 });
   const fuelMat = new THREE.MeshStandardMaterial({ color: 0xe6a825, roughness: 0.45, metalness: 0.35 });
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x2ba4dc, roughness: 0.35, metalness: 0.25 });
+  const foodMat = new THREE.MeshStandardMaterial({ color: 0xc97b42, roughness: 0.84, metalness: 0.08 });
+  const jerkyMat = new THREE.MeshStandardMaterial({ color: 0x7d3622, roughness: 0.9, metalness: 0.04 });
   const relicMat = new THREE.MeshStandardMaterial({
     color: 0xffd75e,
     emissive: 0xb87710,
@@ -126,6 +128,20 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
       cistern.position.y = 0.72;
       cistern.castShadow = true;
       g.add(cistern);
+    } else if (node.kind === 'food') {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.95, 1.15), foodMat);
+      crate.position.set(-0.2, 0.48, 0);
+      crate.rotation.y = 0.25;
+      crate.castShadow = true;
+      g.add(crate);
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.65, 0.8), jerkyMat);
+      pack.position.set(0.55, 0.34, 0.35);
+      pack.rotation.y = -0.35;
+      pack.castShadow = true;
+      g.add(pack);
+      const sack = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.65, 8), clothMat);
+      sack.position.set(-0.15, 1.25, -0.05);
+      g.add(sack);
     } else if (node.kind === 'relic') {
       const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), relicMat);
       core.position.y = 1.45;
@@ -153,7 +169,9 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
                 ? 0xf4c430
                 : node.kind === 'water'
                   ? 0x3ec6ff
-                  : 0xffe066;
+                  : node.kind === 'food'
+                    ? 0xe69d5c
+                    : 0xffe066;
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(1.4, 1.7, 16),
       new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }),

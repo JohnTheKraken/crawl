@@ -4,7 +4,9 @@ export type GridItemKind =
   | 'alloy'
   | 'cloth'
   | 'fuel'
+  | 'biofuel'
   | 'water'
+  | 'food'
   | 'relic'
   | 'ammo'
   | 'medkit'
@@ -49,7 +51,7 @@ export const GRID_ITEM_SPECS: Record<GridItemKind, GridItemSpec> = {
     maxStack: 35,
     accentHex: '#c98e54',
     bgHex: 'rgba(201, 142, 84, 0.24)',
-    description: 'Seasoned structural beams & planks for Houses, Bulwark Walls, and Armories.',
+    description: 'Seasoned structural beams & planks for Houses, Bulwark Walls, and Bio-Fuel.',
     depositable: true,
   },
   alloy: {
@@ -62,7 +64,7 @@ export const GRID_ITEM_SPECS: Record<GridItemKind, GridItemSpec> = {
     maxStack: 25,
     accentHex: '#8ad4ff',
     bgHex: 'rgba(138, 212, 255, 0.22)',
-    description: 'Dense desert-forged alloy bars required for Cannons, Armory weapons, and Smithy armor.',
+    description: 'Dense desert-forged alloy bars required for Solar Panels, Cannons, Armory weapons, and Armor.',
     depositable: true,
   },
   cloth: {
@@ -80,15 +82,28 @@ export const GRID_ITEM_SPECS: Record<GridItemKind, GridItemSpec> = {
   },
   fuel: {
     kind: 'fuel',
-    name: 'Diesel Jerrycan',
-    shortName: 'FUEL',
+    name: 'Gasoline Jerrycan',
+    shortName: 'GAS',
+    w: 2,
+    h: 2,
+    weightPerUnit: 0.2,
+    maxStack: 35,
+    accentHex: '#f4c430',
+    bgHex: 'rgba(244, 196, 48, 0.26)',
+    description: 'Scarce refined desert gasoline. Offload into your Crawler combustion tank!',
+    depositable: true,
+  },
+  biofuel: {
+    kind: 'biofuel',
+    name: 'Bio-Fuel Canister',
+    shortName: 'BIOFUEL',
     w: 2,
     h: 2,
     weightPerUnit: 0.18,
-    maxStack: 40,
-    accentHex: '#f4c430',
-    bgHex: 'rgba(244, 196, 48, 0.24)',
-    description: 'Pressurized heavy diesel canister. Offload into Crawler diesel tanks.',
+    maxStack: 35,
+    accentHex: '#69db7c',
+    bgHex: 'rgba(105, 219, 124, 0.24)',
+    description: 'Plant-oil bio-fuel canister. Offload into Crawler Bio-Fuel tank (requires engine adapter).',
     depositable: true,
   },
   water: {
@@ -105,6 +120,20 @@ export const GRID_ITEM_SPECS: Record<GridItemKind, GridItemSpec> = {
     usable: true,
     depositable: true,
   },
+  food: {
+    kind: 'food',
+    name: 'Desert Rations & Jerky',
+    shortName: 'FOOD',
+    w: 1,
+    h: 2,
+    weightPerUnit: 0.09,
+    maxStack: 35,
+    accentHex: '#e69d5c',
+    bgHex: 'rgba(230, 157, 92, 0.26)',
+    description: 'Salted jerky & expedition rations. Eat directly (+35% Food) or offload into your Crawler larder.',
+    usable: true,
+    depositable: true,
+  },
   relic: {
     kind: 'relic',
     name: 'Old-World Relic Core',
@@ -115,7 +144,7 @@ export const GRID_ITEM_SPECS: Record<GridItemKind, GridItemSpec> = {
     maxStack: 1,
     accentHex: '#ffd75e',
     bgHex: 'rgba(255, 215, 94, 0.28)',
-    description: 'Pre-collapse core. Needed for Chassis Expansions & apex weapons/armor.',
+    description: 'Pre-collapse core. Needed for Chassis Expansions, Fusion Drive & apex weapons/armor.',
     depositable: true,
   },
   ammo: {

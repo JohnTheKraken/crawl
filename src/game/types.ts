@@ -24,12 +24,59 @@ export interface MaterialCost {
   relics?: number;
 }
 
+export type FuelMode = 'gasoline' | 'biofuel' | 'solar' | 'fusion';
+
+export interface FuelModeSpec {
+  mode: FuelMode;
+  name: string;
+  shortName: string;
+  description: string;
+  maxThrottleBase: ThrottleSetting;
+  accentHex: string;
+}
+
+export const FUEL_MODE_SPECS: Record<FuelMode, FuelModeSpec> = {
+  gasoline: {
+    mode: 'gasoline',
+    name: 'Gasoline Combustion',
+    shortName: 'GASOLINE',
+    description: 'Standard starting combustion drive. Full throttle range (REV to FLANK), requires scarce scavenged or refined Gasoline.',
+    maxThrottleBase: 3,
+    accentHex: '#f4c430',
+  },
+  biofuel: {
+    mode: 'biofuel',
+    name: 'Bio-Fuel Injector',
+    shortName: 'BIO-FUEL',
+    description: 'Adapted heavy-fuel manifold burning Bio-Fuel crafted from Desert Timber & Water or salvaged at caravans.',
+    maxThrottleBase: 2,
+    accentHex: '#69db7c',
+  },
+  solar: {
+    mode: 'solar',
+    name: 'Solar Electric Drive',
+    shortName: 'SOLAR',
+    description: 'Zero-fuel solar crawl! Level 1 Solar Array powers lowest speed (CREEP) in daylight; 2+ Arrays unlock CRUISE & deeper battery reserve.',
+    maxThrottleBase: 1,
+    accentHex: '#46b6ff',
+  },
+  fusion: {
+    mode: 'fusion',
+    name: 'Relic Fusion Drive',
+    shortName: 'FUSION',
+    description: 'Pre-collapse relic core drive offering ultra-long range across the outer desert basin.',
+    maxThrottleBase: 3,
+    accentHex: '#ffd75e',
+  },
+};
+
 export type ModuleType =
   | 'cannon'
   | 'wall'
   | 'house'
   | 'armory'
   | 'smithy'
+  | 'solar'
   | 'medbay'
   | 'condenser'
   | 'refinery'
@@ -49,6 +96,7 @@ export interface ModuleDefinition {
   scrapCapBonus: number;
   waterPerMin: number;
   fuelPerMin: number;
+  solarWatts: number;
   hullRepairPerMin: number;
   providesShelter: boolean;
   blocksProjectiles: boolean;
@@ -72,6 +120,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     scrapCapBonus: 0,
     waterPerMin: 0,
     fuelPerMin: 0,
+    solarWatts: 0,
     hullRepairPerMin: 0,
     providesShelter: false,
     blocksProjectiles: true,
@@ -93,6 +142,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     scrapCapBonus: 0,
     waterPerMin: 0,
     fuelPerMin: 0,
+    solarWatts: 0,
     hullRepairPerMin: 0,
     providesShelter: true,
     blocksProjectiles: true,
@@ -104,7 +154,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     shortName: 'HOUSE',
     category: 'living',
     description:
-      'Shaded desert quarters with bunk, lantern, and canopy. Rest [E] to recover Health, Hydration & Stamina and gain a 3-minute Well-Rested recovery bonus.',
+      'Shaded desert quarters with bunk, lantern, and canopy. Rest [E] to recover Health, Hydration, Food stamina & gain a 3-minute Well-Rested recovery bonus.',
     cost: { timber: 24, cloth: 14, scrap: 20 },
     maxHp: 190,
     hullBonus: 25,
@@ -113,6 +163,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     scrapCapBonus: 40,
     waterPerMin: 0,
     fuelPerMin: 0,
+    solarWatts: 0,
     hullRepairPerMin: 0,
     providesShelter: true,
     blocksProjectiles: true,
@@ -134,6 +185,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     scrapCapBonus: 50,
     waterPerMin: 0,
     fuelPerMin: 0,
+    solarWatts: 0,
     hullRepairPerMin: 0,
     providesShelter: true,
     blocksProjectiles: true,
@@ -155,11 +207,34 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     scrapCapBonus: 40,
     waterPerMin: 0,
     fuelPerMin: 0,
+    solarWatts: 0,
     hullRepairPerMin: 18,
     providesShelter: true,
     blocksProjectiles: true,
     interactPrompt: '[E] Open Smithy — Forge Armor & Repairs',
     accentHex: '#ff9800',
+  },
+  solar: {
+    type: 'solar',
+    name: 'Solar Panel Array',
+    shortName: 'SOLAR',
+    category: 'utility',
+    description:
+      'Photovoltaic desert mirror panels & capacitor bank. Unlocks Solar Electric Drive: 1 Array powers lowest speed (CREEP) with zero gasoline in daylight; 2+ unlock CRUISE!',
+    cost: { scrap: 36, alloy: 16, cloth: 8 },
+    maxHp: 145,
+    hullBonus: 10,
+    fuelCapBonus: 0,
+    waterCapBonus: 0,
+    scrapCapBonus: 0,
+    waterPerMin: 0,
+    fuelPerMin: 0,
+    solarWatts: 1,
+    hullRepairPerMin: 0,
+    providesShelter: false,
+    blocksProjectiles: true,
+    interactPrompt: '[E] Switch Engine to Solar Drive',
+    accentHex: '#46b6ff',
   },
   medbay: {
     type: 'medbay',
@@ -176,6 +251,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     scrapCapBonus: 0,
     waterPerMin: 0,
     fuelPerMin: 0,
+    solarWatts: 0,
     hullRepairPerMin: 0,
     providesShelter: true,
     blocksProjectiles: true,
@@ -195,8 +271,9 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     fuelCapBonus: 0,
     waterCapBonus: 65,
     scrapCapBonus: 0,
-    waterPerMin: 14,
+    waterPerMin: 12,
     fuelPerMin: 0,
+    solarWatts: 0,
     hullRepairPerMin: 0,
     providesShelter: false,
     blocksProjectiles: true,
@@ -209,19 +286,20 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     shortName: 'REFINERY',
     category: 'utility',
     description:
-      'Smokestack cracker unit and reserve tanks. Expands Fuel capacity, trickles synthetic diesel, and converts 15 Scrap → 25L Fuel [E].',
-    cost: { scrap: 45, alloy: 10 },
+      'Gasoline & Bio-Fuel cracking still. Expands fuel tanks, lets you craft Gasoline from Scrap+Alloy or Bio-Fuel from Timber+Water [E].',
+    cost: { scrap: 45, alloy: 12 },
     maxHp: 180,
     hullBonus: 25,
-    fuelCapBonus: 90,
+    fuelCapBonus: 80,
     waterCapBonus: 0,
     scrapCapBonus: 0,
     waterPerMin: 0,
-    fuelPerMin: 8,
+    fuelPerMin: 2.5, // Scarce trickle — real fuel comes from scavenging or crafting!
+    solarWatts: 0,
     hullRepairPerMin: 0,
     providesShelter: false,
     blocksProjectiles: true,
-    interactPrompt: '[E] Refine 15 Scrap → 25L Diesel',
+    interactPrompt: '[E] Craft Gasoline (14 Scrap+4 Alloy → +24L) / Bio-Fuel',
     accentHex: '#f1c40f',
   },
   cargo: {
@@ -239,6 +317,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
     scrapCapBonus: 180,
     waterPerMin: 0,
     fuelPerMin: 0,
+    solarWatts: 0,
     hullRepairPerMin: 0,
     providesShelter: true,
     blocksProjectiles: true,
@@ -247,14 +326,15 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDefinition> = {
 };
 
 export const MODULE_ORDER: ModuleType[] = [
+  'solar',
   'cannon',
   'wall',
   'house',
   'armory',
   'smithy',
+  'refinery',
   'medbay',
   'condenser',
-  'refinery',
   'cargo',
 ];
 
@@ -500,7 +580,7 @@ export const CHASSIS_TIERS: ChassisTierSpec[] = [
 
 export const TILE_SIZE = 10; // 10m x 10m per building module slot!
 export const DECK_HEIGHT = 4.4; // 4.4m above desert floor atop giant treads
-export const WORLD_RADIUS = 760; // Playable basin radius (~1520m across)
+export const WORLD_RADIUS = 2400; // Vast 4.8km x 4.8km desert basin!
 
 export interface PlacedModule {
   id: string;
@@ -524,7 +604,15 @@ export interface WeatherState {
   stormCount: number;
 }
 
-export type POIKind = 'outpost' | 'wreck' | 'oasis' | 'raider_camp';
+export type POIKind =
+  | 'outpost'
+  | 'wreck'
+  | 'caravan'
+  | 'raid_site'
+  | 'fortress'
+  | 'cave'
+  | 'oasis'
+  | 'raider_camp';
 
 export interface POI {
   id: string;
@@ -538,7 +626,7 @@ export interface POI {
   description: string;
 }
 
-export type HarvestKind = 'scrap' | 'timber' | 'alloy' | 'cloth' | 'fuel' | 'water' | 'relic';
+export type HarvestKind = 'scrap' | 'timber' | 'alloy' | 'cloth' | 'fuel' | 'water' | 'food' | 'relic';
 
 export interface HarvestNode {
   id: string;
@@ -582,27 +670,45 @@ export interface TradeItem {
   buyPrice: number; // credits to buy
   sellPrice: number; // credits received on sell (0 if not sellable)
   batchAmount: number;
-  resource: 'water' | 'fuel' | 'scrap' | 'timber' | 'alloy' | 'cloth' | 'ammo' | 'medkit' | 'relic';
+  resource: 'water' | 'food' | 'fuel' | 'biofuel' | 'scrap' | 'timber' | 'alloy' | 'cloth' | 'ammo' | 'medkit' | 'relic';
 }
 
 export const TRADE_ITEMS: TradeItem[] = [
   {
     id: 'water_drum',
     label: 'Purified Water (25L)',
-    description: 'Clean cistern water for drinking and long foot expeditions.',
-    buyPrice: 22,
-    sellPrice: 10,
+    description: 'Clean cistern water for drinking and vast desert crossings.',
+    buyPrice: 24,
+    sellPrice: 11,
     batchAmount: 25,
     resource: 'water',
   },
   {
-    id: 'diesel_drum',
-    label: 'Diesel Fuel (30L)',
-    description: 'Heavy crawler-grade desert diesel.',
-    buyPrice: 28,
-    sellPrice: 14,
+    id: 'food_crate',
+    label: 'Desert Ration Crate (30)',
+    description: 'Preserved expedition rations and dried jerky for your Crawler larder.',
+    buyPrice: 26,
+    sellPrice: 12,
     batchAmount: 30,
+    resource: 'food',
+  },
+  {
+    id: 'gasoline_drum',
+    label: 'Gasoline Canister (25L)',
+    description: 'Scarce refined wasteland gasoline for your Crawler combustion engine.',
+    buyPrice: 44,
+    sellPrice: 24,
+    batchAmount: 25,
     resource: 'fuel',
+  },
+  {
+    id: 'biofuel_drum',
+    label: 'Bio-Fuel Canister (25L)',
+    description: 'Alternative plant-oil fuel (requires Bio-Fuel Engine Adapter).',
+    buyPrice: 32,
+    sellPrice: 16,
+    batchAmount: 25,
+    resource: 'biofuel',
   },
   {
     id: 'scrap_bundle',
@@ -616,7 +722,7 @@ export const TRADE_ITEMS: TradeItem[] = [
   {
     id: 'timber_bundle',
     label: 'Desert Timber (20)',
-    description: 'Seasoned planks & framing beams for Houses, Walls, and Armories.',
+    description: 'Seasoned planks & framing beams for Houses, Walls, and Bio-Fuel.',
     buyPrice: 24,
     sellPrice: 12,
     batchAmount: 20,
@@ -625,9 +731,9 @@ export const TRADE_ITEMS: TradeItem[] = [
   {
     id: 'alloy_ingots',
     label: 'Hardened Alloy (12)',
-    description: 'Forged desert alloy for Cannons, Armory weapons, and Smithy armor.',
-    buyPrice: 36,
-    sellPrice: 20,
+    description: 'Forged desert alloy for Solar Panels, Cannons, Weapons, and Armor.',
+    buyPrice: 38,
+    sellPrice: 21,
     batchAmount: 12,
     resource: 'alloy',
   },
@@ -644,7 +750,7 @@ export const TRADE_ITEMS: TradeItem[] = [
     id: 'ammo_crate',
     label: 'Weapon Rounds (24)',
     description: 'High-velocity brass & coil rounds for your personal weapons.',
-    buyPrice: 20,
+    buyPrice: 22,
     sellPrice: 0,
     batchAmount: 24,
     resource: 'ammo',
@@ -661,9 +767,9 @@ export const TRADE_ITEMS: TradeItem[] = [
   {
     id: 'old_relic',
     label: 'Old-World Relic',
-    description: 'Rare pre-collapse core. Needed for Chassis expansions & top-tier Armory/Smithy gear.',
-    buyPrice: 120,
-    sellPrice: 85,
+    description: 'Rare pre-collapse core. Needed for Chassis expansions, Fusion Drive & apex gear.',
+    buyPrice: 125,
+    sellPrice: 90,
     batchAmount: 1,
     resource: 'relic',
   },
@@ -705,10 +811,20 @@ export interface CrawlerState {
   rows: number;
   hull: number;
   maxHull: number;
-  fuel: number;
+  // Multi-fuel engine system! Starts on Gasoline; adaptable to Bio-Fuel, Solar Drive, and Fusion
+  fuelMode: FuelMode;
+  unlockedFuelModes: FuelMode[];
+  fuel: number; // Gasoline tank (L)
   maxFuel: number;
+  biofuel: number; // Bio-Fuel tank (L)
+  maxBiofuel: number;
+  solarCharge: number; // Stored solar battery (0..maxSolarCharge)
+  maxSolarCharge: number;
+  fusionCharge: number; // Relic Fusion cells (0..100)
   waterReserve: number;
   maxWaterReserve: number;
+  foodReserve: number;
+  maxFoodReserve: number;
   scrap: number;
   maxScrap: number;
   timber: number;
@@ -724,6 +840,8 @@ export interface PlayerSurvivalState {
   maxHealth: number;
   hydration: number; // 0..100
   maxHydration: number;
+  nutrition: number; // Food / Hunger 0..100
+  maxNutrition: number;
   stamina: number; // 0..100
   ammo: number;
   magAmmo: number;
@@ -733,7 +851,7 @@ export interface PlayerSurvivalState {
   unlockedWeapons: WeaponId[];
   equippedArmor: ArmorId;
   unlockedArmors: ArmorId[];
-  restedBonusTimer: number; // seconds remaining of Crew House well-rested recovery buff
+  restedBonusTimer: number;
   onCrawler: boolean;
   sheltered: boolean;
   distanceFromCrawler: number;

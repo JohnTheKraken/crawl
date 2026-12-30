@@ -16,6 +16,8 @@ import {
   CHASSIS_TIERS,
   CrawlerState,
   DECK_HEIGHT,
+  FUEL_MODE_SPECS,
+  FuelMode,
   GameStats,
   HarvestNode,
   MaterialCost,
@@ -194,28 +196,30 @@ export class GameSimulation {
 
     this.wornBackpack = createBackpack('scavenger', 'Your Pack');
     autoAddItemToContainer(this.wornBackpack, 'medkit', 1);
+    autoAddItemToContainer(this.wornBackpack, 'food', 20);
     autoAddItemToContainer(this.wornBackpack, 'canteen', 1);
 
-    // Spawn 3 abandoned desert backpacks (showcasing future PvP backpack looting & pack upgrading!)
+    // Spawn 3 abandoned desert backpacks at major vast-desert POIs (Caravan, Bandit Camp, Fortress!)
     this.deployedBackpacks = [];
-    this.spawnAbandonedPack('scavenger', "Fallen Drifter's Pack", -62, -91, [
-      ['scrap', 24],
+    this.spawnAbandonedPack('scavenger', "Caravan Scout's Pack", -129, -141, [
+      ['fuel', 16],
+      ['food', 24],
       ['alloy', 10],
-      ['timber', 14],
       ['medkit', 1],
     ]);
-    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", 52, -266, [
-      ['fuel', 25],
+    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", 188, -1034, [
+      ['fuel', 24],
       ['alloy', 16],
       ['cloth', 16],
       ['ammo', 24],
       ['relic', 1],
     ]);
-    this.spawnAbandonedPack('expedition', 'Expedition Rig Pack', -34, -410, [
+    this.spawnAbandonedPack('expedition', 'Citadel Expedition Pack', -914, -1452, [
       ['relic', 1],
-      ['alloy', 20],
+      ['fuel', 28],
+      ['alloy', 22],
+      ['food', 30],
       ['water', 30],
-      ['scrap', 30],
       ['medkit', 2],
     ]);
 
@@ -250,11 +254,19 @@ export class GameSimulation {
       rows: starterTier.rows,
       hull: starterTier.baseHull,
       maxHull: starterTier.baseHull,
-      fuel: 105,
+      fuelMode: 'gasoline',
+      unlockedFuelModes: ['gasoline'],
+      fuel: 65, // Scarce starting Gasoline — ration throttle, scavenge caravans, craft fuel, or build Solar Panels!
       maxFuel: starterTier.baseFuelCap,
-      waterReserve: 75,
+      biofuel: 0,
+      maxBiofuel: 120,
+      solarCharge: 0,
+      maxSolarCharge: 0,
+      fusionCharge: 0,
+      waterReserve: 65,
       maxWaterReserve: starterTier.baseWaterCap,
-      // Starter materials let the player immediately build 1-2 plots (Cannon, Wall, House, Armory, or Smithy)
+      foodReserve: 55,
+      maxFoodReserve: 120,
       scrap: 85,
       maxScrap: starterTier.baseScrapCap,
       timber: 38,
@@ -283,6 +295,8 @@ export class GameSimulation {
       maxHealth: 100,
       hydration: 92,
       maxHydration: 100,
+      nutrition: 90,
+      maxNutrition: 100,
       stamina: 100,
       ammo: 48,
       magAmmo: WEAPON_SPECS.carbine.magSize,
@@ -358,6 +372,7 @@ export class GameSimulation {
     let maxFuel = spec.baseFuelCap;
     let maxWater = spec.baseWaterCap;
     let maxScrap = spec.baseScrapCap;
+    let solarCount = 0;
 
     for (const mod of this.crawler.modules) {
       const def = MODULE_DEFS[mod.type];
@@ -365,6 +380,7 @@ export class GameSimulation {
       maxFuel += def.fuelCapBonus;
       maxWater += def.waterCapBonus;
       maxScrap += def.scrapCapBonus;
+      if (def.solarWatts > 0) solarCount += def.solarWatts;
     }
 
     const hullDelta = maxHull - this.crawler.maxHull;
@@ -372,6 +388,20 @@ export class GameSimulation {
     this.crawler.maxFuel = maxFuel;
     this.crawler.maxWaterReserve = maxWater;
     this.crawler.maxScrap = maxScrap;
+    this.crawler.maxSolarCharge = solarCount * 60;
+
+    if (solarCount > 0 && !this.crawler.unlockedFuelModes.includes('solar')) {
+      this.crawler.unlockedFuelModes.push('solar');
+      this.crawler.solarCharge = Math.max(this.crawler.solarCharge, 25); // Initial capacitor charge
+      this.pushNotification(
+        'SOLAR DRIVE UNLOCKED! Press [V] at Helm or Engine Bay to crawl at Level 1 (CREEP) using sunlight!',
+        'good',
+        6.5,
+      );
+    } else if (solarCount === 0 && this.crawler.fuelMode === 'solar') {
+      this.crawler.fuelMode = 'gasoline';
+      this.crawler.solarCharge = 0;
+    }
 
     if (hullDelta > 0) {
       this.crawler.hull = Math.min(maxHull, this.crawler.hull + hullDelta);
@@ -381,6 +411,7 @@ export class GameSimulation {
       this.crawler.fuel = Math.min(this.crawler.fuel, maxFuel);
       this.crawler.waterReserve = Math.min(this.crawler.waterReserve, maxWater);
       this.crawler.scrap = Math.min(this.crawler.scrap, maxScrap);
+      this.crawler.solarCharge = Math.min(this.crawler.solarCharge, this.crawler.maxSolarCharge);
     }
   }
 
@@ -649,12 +680,152 @@ export class GameSimulation {
     return { ok: true, message: `Upgraded to ${next.name}!` };
   }
 
+  getSolarPanelCount(): number {
+    return this.crawler.modules.reduce((acc, m) => acc + MODULE_DEFS[m.type].solarWatts, 0);
+  }
+
+  getSunlightFactor(): number {
+    const raw = Math.sin(this.timeOfDay * Math.PI * 2);
+    const stormShade = 1 - this.weather.intensity * 0.72;
+    return Math.max(0, raw) * stormShade;
+  }
+
+  getMaxAllowedThrottle(mode: FuelMode = this.crawler.fuelMode): ThrottleSetting {
+    if (mode === 'solar') {
+      const panels = this.getSolarPanelCount();
+      if (panels <= 0) return 0;
+      // 1 Solar Panel Array powers lowest speed (CREEP = 1); 2+ unlock CRUISE (2)
+      return panels >= 2 ? 2 : 1;
+    }
+    return FUEL_MODE_SPECS[mode].maxThrottleBase;
+  }
+
+  hasActiveFuelPower(): boolean {
+    const mode = this.crawler.fuelMode;
+    if (mode === 'gasoline') return this.crawler.fuel > 0.1;
+    if (mode === 'biofuel') return this.crawler.biofuel > 0.1;
+    if (mode === 'solar') {
+      return this.getSolarPanelCount() > 0 && (this.getSunlightFactor() > 0.12 || this.crawler.solarCharge > 0.5);
+    }
+    if (mode === 'fusion') return this.crawler.fusionCharge > 0.1;
+    return false;
+  }
+
+  setFuelMode(mode: FuelMode): SimActionResult {
+    if (mode === 'solar' && this.getSolarPanelCount() <= 0) {
+      return { ok: false, message: 'Build a Solar Panel Array on your deck first!' };
+    }
+    if (!this.crawler.unlockedFuelModes.includes(mode)) {
+      return { ok: false, message: `Install the ${FUEL_MODE_SPECS[mode].name} adapter first.` };
+    }
+    this.crawler.fuelMode = mode;
+    const maxT = this.getMaxAllowedThrottle(mode);
+    if (this.crawler.throttle > maxT) {
+      this.crawler.throttle = maxT;
+    }
+    this.pushNotification(`Engine switched to ${FUEL_MODE_SPECS[mode].name}`, 'info', 3.5);
+    return { ok: true, message: `Active drive: ${FUEL_MODE_SPECS[mode].name}` };
+  }
+
+  cycleFuelMode(): SimActionResult {
+    const available = this.crawler.unlockedFuelModes.filter((m) => m !== 'solar' || this.getSolarPanelCount() > 0);
+    if (available.length <= 1) {
+      this.pushNotification('Build a Solar Panel Array or adapt your engine in Ledger [TAB] for more fuel types!', 'warn', 4.5);
+      return { ok: false, message: 'Only Gasoline drive currently installed.' };
+    }
+    const idx = available.indexOf(this.crawler.fuelMode);
+    const next = available[(idx + 1) % available.length];
+    return this.setFuelMode(next);
+  }
+
+  unlockBiofuelAdapter(): SimActionResult {
+    if (this.crawler.unlockedFuelModes.includes('biofuel')) {
+      return { ok: false, message: 'Bio-Fuel Injector already installed.' };
+    }
+    const cost: MaterialCost = { scrap: 38, alloy: 14, timber: 10 };
+    const check = this.canAfford(cost);
+    if (!check.ok) return check;
+    this.spendCost(cost);
+    this.crawler.unlockedFuelModes.push('biofuel');
+    this.crawler.biofuel = Math.min(this.crawler.maxBiofuel, this.crawler.biofuel + 25);
+    this.pushNotification('ENGINE ADAPTED: Bio-Fuel Injector installed (+25L starter Bio-Fuel)!', 'good', 6.0);
+    return { ok: true, message: 'Bio-Fuel Adapter installed!' };
+  }
+
+  unlockFusionAdapter(): SimActionResult {
+    if (this.crawler.unlockedFuelModes.includes('fusion')) {
+      return { ok: false, message: 'Relic Fusion Drive already installed.' };
+    }
+    const cost: MaterialCost = { scrap: 70, alloy: 28, relics: 2 };
+    const check = this.canAfford(cost);
+    if (!check.ok) return check;
+    this.spendCost(cost);
+    this.crawler.unlockedFuelModes.push('fusion');
+    this.crawler.fusionCharge = 100;
+    this.pushNotification('ENGINE ADAPTED: Relic Fusion Drive online (100% Core Charge)!', 'good', 6.5);
+    return { ok: true, message: 'Relic Fusion Drive installed!' };
+  }
+
+  craftGasoline(): SimActionResult {
+    if (this.crawler.fuel >= this.crawler.maxFuel - 0.5) {
+      return { ok: false, message: 'Gasoline tank is already full.' };
+    }
+    const cost: MaterialCost = { scrap: 14, alloy: 4 };
+    const check = this.canAfford(cost);
+    if (!check.ok) return check;
+    this.spendCost(cost);
+    this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + 24);
+    this.stats.itemsCrafted += 1;
+    this.pushNotification('Refined +24L Gasoline (14 Scrap + 4 Alloy)', 'good', 4.0);
+    return { ok: true, message: '+24L Gasoline crafted.' };
+  }
+
+  craftBiofuel(): SimActionResult {
+    if (!this.crawler.unlockedFuelModes.includes('biofuel')) {
+      return { ok: false, message: 'Install the Bio-Fuel Adapter in Engine Bay [TAB] first.' };
+    }
+    if (this.crawler.biofuel >= this.crawler.maxBiofuel - 0.5) {
+      return { ok: false, message: 'Bio-Fuel tank is already full.' };
+    }
+    if (this.crawler.timber < 14 || this.crawler.waterReserve < 12) {
+      return { ok: false, message: 'Need 14 Timber and 12L Water to brew Bio-Fuel.' };
+    }
+    this.crawler.timber -= 14;
+    this.crawler.waterReserve -= 12;
+    this.crawler.biofuel = Math.min(this.crawler.maxBiofuel, this.crawler.biofuel + 28);
+    this.stats.itemsCrafted += 1;
+    this.pushNotification('Brewed +28L Bio-Fuel (14 Timber + 12L Water)', 'good', 4.0);
+    return { ok: true, message: '+28L Bio-Fuel crafted.' };
+  }
+
+  loadFusionRelic(): SimActionResult {
+    if (!this.crawler.unlockedFuelModes.includes('fusion')) {
+      return { ok: false, message: 'Install the Relic Fusion Drive first.' };
+    }
+    if (this.crawler.relics < 1) {
+      return { ok: false, message: 'Need 1 Old-World Relic to recharge Fusion Core.' };
+    }
+    this.crawler.relics -= 1;
+    this.crawler.fusionCharge = 100;
+    this.pushNotification('Loaded Old-World Relic → Fusion Core at 100%!', 'good', 4.5);
+    return { ok: true, message: 'Fusion Core recharged.' };
+  }
+
   setThrottle(level: ThrottleSetting): void {
-    const clamped = Math.max(-1, Math.min(3, level)) as ThrottleSetting;
-    if (clamped !== 0 && this.crawler.fuel <= 0.1) {
+    const maxAllowed = this.getMaxAllowedThrottle(this.crawler.fuelMode);
+    const clamped = Math.max(-1, Math.min(maxAllowed, level)) as ThrottleSetting;
+    if (clamped !== 0 && !this.hasActiveFuelPower()) {
       this.crawler.throttle = 0;
-      this.pushNotification('Diesel tanks empty! Scavenge Fuel or use a Refinery.', 'danger');
+      const label = FUEL_MODE_SPECS[this.crawler.fuelMode].name;
+      this.pushNotification(`${label} has no power! Scavenge/craft fuel or switch drive [V].`, 'danger', 5.0);
       return;
+    }
+    if (level > maxAllowed && this.crawler.fuelMode === 'solar') {
+      this.pushNotification(
+        `Solar Array Level ${this.getSolarPanelCount()} caps speed at ${THROTTLE_SPECS[maxAllowed].label}. Add more Solar Panels or switch to Gasoline [V]!`,
+        'info',
+        4.5,
+      );
     }
     this.crawler.throttle = clamped;
   }
@@ -668,7 +839,7 @@ export class GameSimulation {
       return { ok: false, message: 'Hydration is already full.' };
     }
     if (this.crawler.waterReserve < 6) {
-      this.pushNotification('Water reserve critically low! Find an Oasis or build a Condenser.', 'danger');
+      this.pushNotification('Water reserve critically low! Find an Oasis/Cave or build a Condenser.', 'danger');
       return { ok: false, message: 'Not enough water in reserve.' };
     }
     const drink = Math.min(28, this.player.maxHydration - this.player.hydration);
@@ -677,6 +848,34 @@ export class GameSimulation {
     this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + drink);
     this.pushNotification(`Drank canteen (+${Math.round(drink)}% Hydration)`, 'info', 2.8);
     return { ok: true, message: 'Refreshed hydration.' };
+  }
+
+  eatFood(): SimActionResult {
+    if (this.player.nutrition >= 99) {
+      return { ok: false, message: 'Not hungry right now.' };
+    }
+    // Check pockets first when exploring far from Crawler
+    if (!this.player.onCrawler && this.player.distanceFromCrawler > 20) {
+      const pocketFood = this.pockets.items.find((i) => i.kind === 'food');
+      if (pocketFood) {
+        return this.useGridItem(this.pockets, pocketFood.id);
+      }
+      this.pushNotification('Too far from Crawler larder — pack Food in your Belt Pockets or open your deployed pack!', 'warn', 4.5);
+      return { ok: false, message: 'No food in Belt Pockets.' };
+    }
+    if (this.crawler.foodReserve < 6) {
+      const pocketFood = this.pockets.items.find((i) => i.kind === 'food');
+      if (pocketFood) return this.useGridItem(this.pockets, pocketFood.id);
+      this.pushNotification('Crawler food larder empty! Scavenge Dead Caravans, Oases, or hunt Dune Stalkers!', 'danger', 5.0);
+      return { ok: false, message: 'No food in Crawler larder.' };
+    }
+    const eat = Math.min(34, this.player.maxNutrition - this.player.nutrition);
+    const cost = Math.max(5, Math.round(eat * 0.45));
+    this.crawler.foodReserve = Math.max(0, this.crawler.foodReserve - cost);
+    this.player.nutrition = Math.min(this.player.maxNutrition, this.player.nutrition + eat);
+    this.player.health = Math.min(this.player.maxHealth, this.player.health + 6);
+    this.pushNotification(`Ate Desert Rations (+${Math.round(eat)}% Food)`, 'good', 3.0);
+    return { ok: true, message: 'Restored Food.' };
   }
 
   useMedkit(): SimActionResult {
@@ -693,11 +892,14 @@ export class GameSimulation {
   }
 
   interactWithModule(mod: PlacedModule): SimActionResult {
+    if (mod.type === 'solar') {
+      return this.setFuelMode('solar');
+    }
     if (mod.type === 'house') {
       this.player.health = Math.min(this.player.maxHealth, this.player.health + 50);
       this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 35);
       this.player.stamina = 100;
-      this.player.restedBonusTimer = 180; // 3 full minutes of Well-Rested recovery buff!
+      this.player.restedBonusTimer = 180;
       this.pushNotification('Crew House: Rested! +50 HP, +35% Water & 3-min Well-Rested Recovery Bonus!', 'good', 5.5);
       return { ok: true, message: 'Well-Rested recovery bonus active!' };
     }
@@ -705,7 +907,6 @@ export class GameSimulation {
       const healed = this.player.health < this.player.maxHealth || this.player.hydration < 90;
       this.player.health = this.player.maxHealth;
       this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 25);
-      // Also crafts a Field Medkit if you have Cloth + Scrap and fewer than 4 medkits
       if (this.player.medkits < 4 && this.crawler.cloth >= 8 && this.crawler.scrap >= 6) {
         this.crawler.cloth -= 8;
         this.crawler.scrap -= 6;
@@ -724,12 +925,7 @@ export class GameSimulation {
       return { ok: true, message: 'Hydration restored to 100%.' };
     }
     if (mod.type === 'refinery') {
-      if (this.crawler.scrap < 15) return { ok: false, message: 'Need 15 Scrap to refine into Diesel.' };
-      if (this.crawler.fuel >= this.crawler.maxFuel - 1) return { ok: false, message: 'Fuel tanks are already full.' };
-      this.crawler.scrap -= 15;
-      this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + 25);
-      this.pushNotification('Fuel Refinery: Converted 15 Scrap → +25L Diesel!', 'good');
-      return { ok: true, message: '+25L Fuel refined.' };
+      return this.craftGasoline();
     }
     return { ok: false, message: 'Building operational.' };
   }
@@ -887,8 +1083,9 @@ export class GameSimulation {
         timber: 'Desert Timber Stack',
         alloy: 'Alloy Ingot Crate',
         cloth: 'Woven Canvas Cache',
-        fuel: 'Diesel Drum Stash',
+        fuel: 'Gasoline Jerrycan Stash',
         water: 'Desert Water Cache',
+        food: 'Ration & Supply Crate',
         relic: 'Old-World Relic Vault',
       };
       container = {
@@ -899,12 +1096,11 @@ export class GameSimulation {
         items: [],
       };
       const primaryAmt =
-        node.kind === 'relic' || node.kind === 'fuel' || node.kind === 'water'
+        node.kind === 'relic' || node.kind === 'fuel' || node.kind === 'water' || node.kind === 'food'
           ? node.amount
           : Math.round(node.amount * bonusMult);
       autoAddItemToContainer(container, node.kind, primaryAmt);
 
-      // Add thematic secondary salvage so Tarkov grid Tetris feels rewarding!
       if (node.kind === 'scrap') {
         autoAddItemToContainer(container, 'alloy', 6);
         autoAddItemToContainer(container, 'ammo', 8);
@@ -915,8 +1111,10 @@ export class GameSimulation {
       } else if (node.kind === 'cloth') {
         autoAddItemToContainer(container, 'canteen', 1);
       } else if (node.kind === 'fuel') {
-        autoAddItemToContainer(container, 'scrap', 12);
+        autoAddItemToContainer(container, 'scrap', 10);
       } else if (node.kind === 'water') {
+        autoAddItemToContainer(container, 'canteen', 1);
+      } else if (node.kind === 'food') {
         autoAddItemToContainer(container, 'canteen', 1);
       } else if (node.kind === 'relic') {
         autoAddItemToContainer(container, 'alloy', 10);
@@ -928,16 +1126,13 @@ export class GameSimulation {
     return container;
   }
 
-  /**
-   * Call after taking items out of a node container: once empty, marks the world node harvested & advances scavenger quest!
-   */
   syncHarvestNodeAfterLoot(nodeId: string): void {
     const node = this.nodes.find((n) => n.id === nodeId);
     const container = this.nodeContainers.get(nodeId);
     if (!node || !container) return;
     if (container.items.length === 0 && !node.harvested) {
       node.harvested = true;
-      node.respawnTimer = 420;
+      node.respawnTimer = 600; // Scarce desert caches respawn slowly (10 mins)
       this.nodeContainers.delete(nodeId);
       this.stats.nodesHarvested += 1;
       this.advanceQuest('scavenge_wrecks', 1);
@@ -945,9 +1140,6 @@ export class GameSimulation {
     }
   }
 
-  /**
-   * Uses a consumable item directly from Pockets, a Deployed Backpack, or a Loot Cache.
-   */
   useGridItem(container: GridContainer, itemId: string): SimActionResult {
     const idx = container.items.findIndex((i) => i.id === itemId);
     if (idx === -1) return { ok: false, message: 'Item not found.' };
@@ -969,6 +1161,15 @@ export class GameSimulation {
       this.pushNotification('Drank from Purified Water Jug (+40% Hydration)', 'good', 3.0);
       return { ok: true, message: '+40% Hydration.' };
     }
+    if (item.kind === 'food') {
+      if (this.player.nutrition >= 99) return { ok: false, message: 'Food / hunger is already full.' };
+      this.player.nutrition = Math.min(this.player.maxNutrition, this.player.nutrition + 38);
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + 8);
+      item.quantity -= 10;
+      if (item.quantity <= 0) container.items.splice(idx, 1);
+      this.pushNotification('Ate Desert Rations (+38% Food, +8 HP)', 'good', 3.0);
+      return { ok: true, message: '+38% Food.' };
+    }
     if (item.kind === 'medkit') {
       if (this.player.health >= this.player.maxHealth) return { ok: false, message: 'Health is already full.' };
       this.player.health = Math.min(this.player.maxHealth, this.player.health + 45);
@@ -987,10 +1188,6 @@ export class GameSimulation {
     return { ok: false, message: 'Offload this salvage at your Crawler Cargo Locker.' };
   }
 
-  /**
-   * Offloads all depositable salvage items (Scrap, Timber, Alloy, Cloth, Fuel, Water, Relics)
-   * from a backpack or pockets directly into the Crawler's main building & fuel stores!
-   */
   offloadContainerToCrawler(container: GridContainer): SimActionResult {
     let offloadedCount = 0;
     const summary: string[] = [];
@@ -1029,7 +1226,16 @@ export class GameSimulation {
         if (move > 0) {
           this.crawler.fuel += move;
           item.quantity -= move;
-          summary.push(`+${move}L Fuel`);
+          summary.push(`+${move}L Gas`);
+          offloadedCount++;
+        }
+      } else if (item.kind === 'biofuel') {
+        const space = Math.max(0, Math.floor(this.crawler.maxBiofuel - this.crawler.biofuel));
+        const move = Math.min(space, item.quantity);
+        if (move > 0) {
+          this.crawler.biofuel += move;
+          item.quantity -= move;
+          summary.push(`+${move}L Bio-Fuel`);
           offloadedCount++;
         }
       } else if (item.kind === 'water') {
@@ -1039,6 +1245,15 @@ export class GameSimulation {
           this.crawler.waterReserve += move;
           item.quantity -= move;
           summary.push(`+${move}L Water`);
+          offloadedCount++;
+        }
+      } else if (item.kind === 'food') {
+        const space = Math.max(0, Math.floor(this.crawler.maxFoodReserve - this.crawler.foodReserve));
+        const move = Math.min(space, item.quantity);
+        if (move > 0) {
+          this.crawler.foodReserve += move;
+          item.quantity -= move;
+          summary.push(`+${move} Food`);
           offloadedCount++;
         }
       } else if (item.kind === 'relic') {
@@ -1061,11 +1276,8 @@ export class GameSimulation {
     return { ok: true, message: `Offloaded ${summary.join(', ')}.` };
   }
 
-  /**
-   * Returns sprint speed multiplier based on worn backpack weight (encouraging dropping heavy packs before combat!).
-   */
   getCarrySpeedMultiplier(): number {
-    if (!this.wornBackpack) return 1.05; // Light & nimble without backpack!
+    if (!this.wornBackpack) return 1.05;
     const w = getContainerWeight(this.wornBackpack);
     const ratio = w / Math.max(1, this.wornBackpack.maxWeightKg);
     if (ratio > 0.85) return 0.78;
@@ -1079,7 +1291,7 @@ export class GameSimulation {
       return { ok: false, message: 'Nothing left to salvage here.' };
     }
     node.harvested = true;
-    node.respawnTimer = 420;
+    node.respawnTimer = 600;
 
     const cargoCount = this.crawler.modules.filter((m) => m.type === 'cargo').length;
     const bonusMult = 1 + cargoCount * 0.25;
@@ -1103,11 +1315,14 @@ export class GameSimulation {
       label = `+${gained} Woven Cloth`;
     } else if (node.kind === 'fuel') {
       this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + node.amount);
-      label = `+${node.amount}L Diesel Fuel`;
+      label = `+${node.amount}L Gasoline`;
     } else if (node.kind === 'water') {
       this.crawler.waterReserve = Math.min(this.crawler.maxWaterReserve, this.crawler.waterReserve + node.amount);
       this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 18);
       label = `+${node.amount}L Water & Hydration`;
+    } else if (node.kind === 'food') {
+      this.crawler.foodReserve = Math.min(this.crawler.maxFoodReserve, this.crawler.foodReserve + node.amount);
+      label = `+${node.amount} Desert Food`;
     } else if (node.kind === 'relic') {
       this.crawler.relics += node.amount;
       this.crawler.credits += 25;
@@ -1127,8 +1342,12 @@ export class GameSimulation {
 
     if (item.resource === 'water') {
       this.crawler.waterReserve = Math.min(this.crawler.maxWaterReserve, this.crawler.waterReserve + item.batchAmount);
+    } else if (item.resource === 'food') {
+      this.crawler.foodReserve = Math.min(this.crawler.maxFoodReserve, this.crawler.foodReserve + item.batchAmount);
     } else if (item.resource === 'fuel') {
       this.crawler.fuel = Math.min(this.crawler.maxFuel, this.crawler.fuel + item.batchAmount);
+    } else if (item.resource === 'biofuel') {
+      this.crawler.biofuel = Math.min(this.crawler.maxBiofuel, this.crawler.biofuel + item.batchAmount);
     } else if (item.resource === 'scrap') {
       this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + item.batchAmount);
     } else if (item.resource === 'timber') {
@@ -1159,9 +1378,15 @@ export class GameSimulation {
     if (item.resource === 'water') {
       if (this.crawler.waterReserve < item.batchAmount) return { ok: false, message: 'Not enough Water to sell.' };
       this.crawler.waterReserve -= item.batchAmount;
+    } else if (item.resource === 'food') {
+      if (this.crawler.foodReserve < item.batchAmount) return { ok: false, message: 'Not enough Food to sell.' };
+      this.crawler.foodReserve -= item.batchAmount;
     } else if (item.resource === 'fuel') {
-      if (this.crawler.fuel < item.batchAmount) return { ok: false, message: 'Not enough Fuel to sell.' };
+      if (this.crawler.fuel < item.batchAmount) return { ok: false, message: 'Not enough Gasoline to sell.' };
       this.crawler.fuel -= item.batchAmount;
+    } else if (item.resource === 'biofuel') {
+      if (this.crawler.biofuel < item.batchAmount) return { ok: false, message: 'Not enough Bio-Fuel to sell.' };
+      this.crawler.biofuel -= item.batchAmount;
     } else if (item.resource === 'scrap') {
       if (this.crawler.scrap < item.batchAmount) return { ok: false, message: 'Not enough Scrap to sell.' };
       this.crawler.scrap -= item.batchAmount;
@@ -1219,20 +1444,23 @@ export class GameSimulation {
   registerEnemyDefeated(kind: 'raider' | 'skiff' | 'stalker' | 'wurm'): void {
     this.stats.enemiesDefeated += 1;
     const rewards = {
-      raider: { credits: 22, scrap: 14, alloy: 3, cloth: 6, ammo: 6, relic: 0 },
-      skiff: { credits: 45, scrap: 32, alloy: 10, cloth: 4, ammo: 10, relic: 0 },
-      stalker: { credits: 28, scrap: 16, alloy: 4, cloth: 8, ammo: 0, relic: 0 },
-      wurm: { credits: 110, scrap: 60, alloy: 24, cloth: 12, ammo: 0, relic: 1 },
+      raider: { credits: 22, scrap: 14, alloy: 3, cloth: 6, food: 6, ammo: 6, relic: 0 },
+      skiff: { credits: 45, scrap: 32, alloy: 10, cloth: 4, food: 0, ammo: 10, relic: 0 },
+      stalker: { credits: 28, scrap: 14, alloy: 4, cloth: 6, food: 14, ammo: 0, relic: 0 },
+      wurm: { credits: 110, scrap: 55, alloy: 24, cloth: 12, food: 35, ammo: 0, relic: 1 },
     }[kind];
     this.crawler.credits += rewards.credits;
     this.crawler.scrap = Math.min(this.crawler.maxScrap, this.crawler.scrap + rewards.scrap);
     this.crawler.alloy += rewards.alloy;
     this.crawler.cloth += rewards.cloth;
+    if (rewards.food > 0) {
+      this.crawler.foodReserve = Math.min(this.crawler.maxFoodReserve, this.crawler.foodReserve + rewards.food);
+    }
     this.player.ammo += rewards.ammo;
     this.crawler.relics += rewards.relic;
     this.advanceQuest('hunt_threats', 1);
     this.pushNotification(
-      `Target Defeated! +${rewards.credits} Cr, +${rewards.scrap} Scrap, +${rewards.alloy} Alloy${rewards.relic ? ', +1 Relic' : ''}`,
+      `Target Defeated! +${rewards.credits} Cr, +${rewards.scrap} Scrap${rewards.food ? `, +${rewards.food} Food` : ''}${rewards.relic ? ', +1 Relic' : ''}`,
       'good',
       3.8,
     );
@@ -1273,10 +1501,24 @@ export class GameSimulation {
 
     this.updateWeather(safeDt);
 
+    // 1. Charge Solar Capacitor Bank from installed Solar Panel Arrays during desert daylight
+    const solarPanels = this.getSolarPanelCount();
+    const sunlight = this.getSunlightFactor();
+    if (solarPanels > 0 && this.crawler.maxSolarCharge > 0) {
+      const chargeRate = solarPanels * 2.2 * sunlight;
+      this.crawler.solarCharge = Math.min(this.crawler.maxSolarCharge, this.crawler.solarCharge + chargeRate * safeDt);
+    }
+
     const prevX = this.crawler.x;
     const prevY = this.crawler.y;
     const prevZ = this.crawler.z;
     const prevYaw = this.crawler.yaw;
+
+    // 2. Multi-Fuel Engine Propulsion & Fuel Consumption
+    const maxAllowedT = this.getMaxAllowedThrottle(this.crawler.fuelMode);
+    if (this.crawler.throttle > maxAllowedT) {
+      this.crawler.throttle = maxAllowedT;
+    }
 
     const throttleSpec = THROTTLE_SPECS[this.crawler.throttle];
     const chassis = this.getChassisSpec();
@@ -1287,17 +1529,64 @@ export class GameSimulation {
     }
 
     if (this.crawler.throttle !== 0) {
-      const burn = throttleSpec.fuelPerSecond * safeDt;
-      if (this.crawler.fuel > 0) {
-        this.crawler.fuel = Math.max(0, this.crawler.fuel - burn);
-        if (this.crawler.fuel <= 0.01) {
+      const fm = this.crawler.fuelMode;
+      const baseBurn = throttleSpec.fuelPerSecond * safeDt;
+
+      if (fm === 'gasoline') {
+        if (this.crawler.fuel > 0) {
+          this.crawler.fuel = Math.max(0, this.crawler.fuel - baseBurn);
+          if (this.crawler.fuel <= 0.01) {
+            if (solarPanels > 0 && (sunlight > 0.12 || this.crawler.solarCharge > 1)) {
+              this.crawler.fuelMode = 'solar';
+              this.crawler.throttle = Math.min(this.crawler.throttle, this.getMaxAllowedThrottle('solar')) as ThrottleSetting;
+              this.pushNotification('GASOLINE EMPTY — Auto-switched to Solar Creep Drive!', 'warn', 6.0);
+            } else {
+              this.crawler.throttle = 0;
+              targetSpeed = 0;
+              this.pushNotification('GASOLINE DEPLETED — Scavenge Caravans, craft Gasoline, or build Solar Panels!', 'danger', 6.5);
+            }
+          }
+        } else {
           this.crawler.throttle = 0;
           targetSpeed = 0;
-          this.pushNotification('FUEL DEPLETED — Crawler tracks halted!', 'danger', 6.0);
         }
-      } else {
-        this.crawler.throttle = 0;
-        targetSpeed = 0;
+      } else if (fm === 'biofuel') {
+        if (this.crawler.biofuel > 0) {
+          this.crawler.biofuel = Math.max(0, this.crawler.biofuel - baseBurn * 1.15);
+          if (this.crawler.biofuel <= 0.01) {
+            this.crawler.throttle = 0;
+            targetSpeed = 0;
+            this.pushNotification('BIO-FUEL EMPTY — Brew more at Refinery or switch fuel mode [V]!', 'danger', 6.0);
+          }
+        } else {
+          this.crawler.throttle = 0;
+          targetSpeed = 0;
+        }
+      } else if (fm === 'solar') {
+        // Level 1 Solar Panel sustains CREEP (lowest speed) completely free in daylight!
+        const neededPower = Math.abs(this.crawler.throttle) === 1 ? 1.15 : 2.6;
+        const liveSolar = solarPanels * 2.2 * sunlight;
+        const netDrain = Math.max(0, neededPower - liveSolar) * safeDt;
+        if (netDrain > 0) {
+          this.crawler.solarCharge = Math.max(0, this.crawler.solarCharge - netDrain);
+        }
+        if (liveSolar < neededPower * 0.45 && this.crawler.solarCharge <= 0.05) {
+          this.crawler.throttle = 0;
+          targetSpeed = 0;
+          this.pushNotification('SOLAR CAPACITOR DRAINED — Wait for sunrise or switch to Gasoline [V]!', 'warn', 5.5);
+        }
+      } else if (fm === 'fusion') {
+        if (this.crawler.fusionCharge > 0) {
+          this.crawler.fusionCharge = Math.max(0, this.crawler.fusionCharge - baseBurn * 0.22);
+          if (this.crawler.fusionCharge <= 0.01) {
+            this.crawler.throttle = 0;
+            targetSpeed = 0;
+            this.pushNotification('FUSION CORE DEPLETED — Load a Relic or switch fuel mode [V]!', 'danger', 6.0);
+          }
+        } else {
+          this.crawler.throttle = 0;
+          targetSpeed = 0;
+        }
       }
     }
 
@@ -1307,12 +1596,12 @@ export class GameSimulation {
       this.crawler.speed = 0;
     }
 
-    const canTurn = this.crawler.fuel > 0.05;
+    const canTurn = this.hasActiveFuelPower();
     if (canTurn && Math.abs(this.crawler.turnInput) > 0.01) {
       const turnRate = 0.24;
       this.crawler.yaw += this.crawler.turnInput * turnRate * safeDt;
-      if (this.crawler.throttle === 0) {
-        this.crawler.fuel = Math.max(0, this.crawler.fuel - 0.14 * safeDt);
+      if (this.crawler.throttle === 0 && this.crawler.fuelMode === 'gasoline') {
+        this.crawler.fuel = Math.max(0, this.crawler.fuel - 0.12 * safeDt);
       }
     }
 
@@ -1322,7 +1611,7 @@ export class GameSimulation {
     const nextZ = this.crawler.z + forwardZ * this.crawler.speed * safeDt;
 
     const distFromOrigin = Math.hypot(nextX, nextZ);
-    const maxCrawlerRadius = WORLD_RADIUS - 75;
+    const maxCrawlerRadius = WORLD_RADIUS - 160;
     if (distFromOrigin < maxCrawlerRadius) {
       this.crawler.x = nextX;
       this.crawler.z = nextZ;
@@ -1333,14 +1622,21 @@ export class GameSimulation {
       this.crawler.speed = 0;
       if (this.crawler.throttle > 0) {
         this.crawler.throttle = 0;
-        this.pushNotification('Canyon Rim reached — steer back toward the basin.', 'warn', 4.0);
+        this.pushNotification('Outer Canyon Rim reached — steer back toward the basin.', 'warn', 4.0);
       }
     }
 
-    // Prevent the massive Crawler from passing through sandstone Mesas, Outpost Bunkers, or huge Wrecks
+    // Prevent the massive Crawler from passing through sandstone Mesas, Outpost Bunkers, Fortresses, or Wrecks
     const crawlerFootprintRadius = Math.max(this.crawler.cols, this.crawler.rows) * TILE_SIZE * 0.52;
     for (const col of this.worldColliders) {
-      if (col.tag !== 'mesa' && col.tag !== 'outpost_bunker' && col.tag !== 'wreck_hull' && col.tag !== 'camp_tower') {
+      if (
+        col.tag !== 'mesa' &&
+        col.tag !== 'outpost_bunker' &&
+        col.tag !== 'wreck_hull' &&
+        col.tag !== 'camp_tower' &&
+        col.tag !== 'fortress_wall' &&
+        col.tag !== 'cave_rock'
+      ) {
         continue;
       }
       const res = resolveCircleVsStaticCollider(
@@ -1372,7 +1668,6 @@ export class GameSimulation {
     this.crawler.pitch += (slope.pitch - this.crawler.pitch) * Math.min(1, safeDt * 3.5);
     this.crawler.roll += (slope.roll - this.crawler.roll) * Math.min(1, safeDt * 3.5);
 
-    // Sync any backpacks dropped aboard the Crawler deck so they travel seamlessly with the platform!
     for (const dp of this.deployedBackpacks) {
       if (!dp.onCrawler) continue;
       const wPos = this.localToWorld(dp.localX, dp.localY, dp.localZ);
@@ -1416,30 +1711,32 @@ export class GameSimulation {
       if (mod.cooldown > 0) mod.cooldown = Math.max(0, mod.cooldown - safeDt);
     }
 
-    // Player Survival Simulation
+    // Player Survival Simulation (Water + Food + Sandstorm Shelter including Desert Caves!)
     this.player.distanceFromCrawler = Math.hypot(
       playerWorldX - this.crawler.x,
       playerWorldZ - this.crawler.z,
     );
 
-    const nearOutpost = this.pois.some(
-      (p) => p.kind === 'outpost' && Math.hypot(playerWorldX - p.x, playerWorldZ - p.z) < p.radius + 10,
+    const inNaturalShelter = this.pois.some(
+      (p) =>
+        (p.kind === 'outpost' || p.kind === 'cave') &&
+        Math.hypot(playerWorldX - p.x, playerWorldZ - p.z) < p.radius + 6,
     );
 
+    // Wider horizon discovery range (220m) fitting the vast 4.8km desert scale!
     for (const poi of this.pois) {
       if (!poi.discovered) {
         const dPlayer = Math.hypot(playerWorldX - poi.x, playerWorldZ - poi.z);
         const dCrawler = Math.hypot(this.crawler.x - poi.x, this.crawler.z - poi.z);
-        if (Math.min(dPlayer, dCrawler) < 115) {
+        if (Math.min(dPlayer, dCrawler) < 220) {
           poi.discovered = true;
           this.pushNotification(`Discovered ${poi.name}`, 'info', 4.5);
         }
       }
     }
 
-    this.player.sheltered = nearOutpost || (this.player.onCrawler && shelterModuleCount > 0);
+    this.player.sheltered = inNaturalShelter || (this.player.onCrawler && shelterModuleCount > 0);
 
-    // Crew House Well-Rested Recovery Buff + Passive On-Deck House aura
     const isRested = this.player.restedBonusTimer > 0;
     if (isRested) {
       this.player.restedBonusTimer = Math.max(0, this.player.restedBonusTimer - safeDt);
@@ -1447,22 +1744,29 @@ export class GameSimulation {
         this.player.health = Math.min(this.player.maxHealth, this.player.health + 1.6 * safeDt);
       }
     } else if (this.player.onCrawler && houseCount > 0 && this.player.health > 0 && this.player.health < this.player.maxHealth) {
-      // Standing aboard a Crawler with a Crew House slowly ticks gentle recovery
       this.player.health = Math.min(this.player.maxHealth, this.player.health + 0.55 * houseCount * safeDt);
     }
 
-    // Hydration drain (reduced by Well-Rested bonus!)
-    let hydrationDrain = this.player.onCrawler ? 0.24 : 0.42;
-    if (isSprinting) hydrationDrain += 0.45;
-    if (this.weather.phase === 'storm' && !this.player.sheltered) hydrationDrain += 0.35;
+    // Hydration drain
+    let hydrationDrain = this.player.onCrawler ? 0.22 : 0.4;
+    if (isSprinting) hydrationDrain += 0.42;
+    if (this.weather.phase === 'storm' && !this.player.sheltered) hydrationDrain += 0.32;
     if (isRested) hydrationDrain *= 0.65;
     this.player.hydration = Math.max(0, this.player.hydration - hydrationDrain * safeDt);
+
+    // Food / Hunger drain
+    let foodDrain = this.player.onCrawler ? 0.14 : 0.25;
+    if (isSprinting) foodDrain += 0.26;
+    if (isRested) foodDrain *= 0.65;
+    this.player.nutrition = Math.max(0, this.player.nutrition - foodDrain * safeDt);
 
     if (this.player.hydration <= 0.1) {
       this.player.health = Math.max(0, this.player.health - 2.4 * safeDt);
     }
+    if (this.player.nutrition <= 0.1) {
+      this.player.health = Math.max(0, this.player.health - 1.7 * safeDt);
+    }
 
-    // Sandstorm hazard (mitigated by Armor storm resist & Bulwark Walls!)
     if (this.weather.phase === 'storm') {
       const stormFactor = this.weather.intensity;
       const armor = ARMOR_SPECS[this.player.equippedArmor];
@@ -1481,7 +1785,7 @@ export class GameSimulation {
     if (isSprinting) {
       this.player.stamina = Math.max(0, this.player.stamina - 22 * safeDt);
     } else {
-      let recoverRate = this.player.hydration > 20 ? 18 : 9;
+      let recoverRate = this.player.hydration > 20 && this.player.nutrition > 15 ? 18 : 8;
       if (isRested) recoverRate *= 1.45;
       if (this.player.onCrawler && houseCount > 0) recoverRate *= 1.2;
       this.player.stamina = Math.min(100, this.player.stamina + recoverRate * safeDt);
@@ -1501,9 +1805,11 @@ export class GameSimulation {
       gameOverReason =
         this.player.hydration <= 0.5
           ? 'Succumbed to dehydration beneath the merciless desert sun.'
-          : this.weather.phase === 'storm' && !this.player.sheltered
-            ? 'Swallowed by a howling desert haboob without shelter.'
-            : 'Perished in the dunes far from rescue.';
+          : this.player.nutrition <= 0.5
+            ? 'Starved in the vast desert miles from the nearest caravan.'
+            : this.weather.phase === 'storm' && !this.player.sheltered
+              ? 'Swallowed by a howling desert haboob without shelter.'
+              : 'Perished in the dunes far from rescue.';
     } else if (this.crawler.hull <= 0) {
       gameOverReason = 'Your Crawler’s hull collapsed — leaving you stranded in the endless wastes.';
     }

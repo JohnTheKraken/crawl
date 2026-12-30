@@ -15,6 +15,8 @@ import {
   ArmorId,
   ControlMode,
   EnemyState,
+  FUEL_MODE_SPECS,
+  FuelMode,
   MODULE_DEFS,
   MODULE_ORDER,
   ModuleType,
@@ -57,6 +59,12 @@ export interface HUDCallbacks {
   onRotateHeldItem(): void;
   onCancelHeldItem(): void;
   onUseGridItem(containerId: string, itemId: string): void;
+  onSetFuelMode(mode: FuelMode): void;
+  onUnlockBiofuel(): void;
+  onUnlockFusion(): void;
+  onCraftGasoline(): void;
+  onCraftBiofuel(): void;
+  onLoadFusionRelic(): void;
   onUpgradeChassis(): void;
   onBuyItem(itemId: string): void;
   onSellItem(itemId: string): void;
@@ -126,7 +134,13 @@ export class GameHUD {
         Math.floor(sim.crawler.cloth),
         Math.floor(sim.crawler.credits),
         Math.floor(sim.crawler.fuel),
+        Math.floor(sim.crawler.biofuel),
+        Math.floor(sim.crawler.solarCharge),
+        Math.floor(sim.crawler.fusionCharge),
+        sim.crawler.fuelMode,
+        sim.crawler.unlockedFuelModes.join(','),
         Math.floor(sim.crawler.waterReserve),
+        Math.floor(sim.crawler.foodReserve),
         Math.floor(sim.crawler.hull),
         sim.crawler.relics,
         sim.crawler.tier,
@@ -138,6 +152,7 @@ export class GameHUD {
         sim.player.ammo,
         Math.floor(sim.player.health),
         Math.floor(sim.player.hydration),
+        Math.floor(sim.player.nutrition),
         sim.pockets.items.map((i) => `${i.id}@${i.x},${i.y},${i.quantity}`).join(';'),
         sim.wornBackpack?.id ?? 'none',
         sim.wornBackpack?.items.length ?? 0,
@@ -199,37 +214,37 @@ export class GameHUD {
     this.root.innerHTML = `
       <div class="title-overlay">
         <div>
-          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.3</span>
+          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.4</span>
         </div>
         <div class="title-hero">
           <div class="title-logo">CRAWL</div>
           <p class="title-sub">
-            Command a colossal tracked fortress grinding slowly across an unforgiving desert basin.
-            Deploy your tactical backpack onto the sand to scavenge and pack multi-cell loot grids, haul it back to your
-            Crawler, and construct Cannons, blocking Bulwark Walls, Crew Houses, Armories, and Smithies on your deck plots.
+            Command a colossal tracked fortress crawling across a vast 4.8 km desert wasteland.
+            Gasoline is scarce—scavenge dead caravans, raid leftovers, desert caves, bandit camps, and fortresses for
+            food, water, and fuel, adapt your engine to Bio-Fuel or Relic Fusion, or construct Solar Panel Arrays to creep across the dunes on sunlight alone.
           </p>
           <div class="title-pillars">
             <div class="pillar-card">
-              <strong>DEPLOYABLE TARKOV BACKPACK</strong>
-              Drop your 3D rucksack on the ground [G], rotate &amp; pack scavenged loot grids, put it back on [E], and offload at deck.
+              <strong>MULTI-FUEL &amp; SOLAR PANELS</strong>
+              Starts on scarce Gasoline. Craft fuel, adapt to Bio-Fuel or Fusion, or build a Solar Panel Array to crawl at Level 1 speed on zero fuel.
             </div>
             <div class="pillar-card">
-              <strong>BUILD ON DECK PLOTS</strong>
-              Walk onto any open plot [E] or press [B] to construct Cannons, Bulwark Walls, Houses, Armories &amp; Smithies.
+              <strong>VAST SCARCE DESERT (4.8 KM)</strong>
+              Navigate wide open dunes between Dead Caravans, Raid Leftovers, Fortresses, Bandit Camps, Rock Caves &amp; Oases.
             </div>
             <div class="pillar-card">
-              <strong>ARMORY &amp; SMITHY CRAFTING</strong>
-              Craft Scatterguns, Rail Lances, Plasma Repeaters, and 4 tiers of forged Armor from scavenged loot.
+              <strong>FOOD, WATER &amp; BACKPACKS</strong>
+              Balance Food, Hydration, and Fuel. Drop your 3D Tarkov backpack [G] to pack loot grids and haul supplies back to your rig.
             </div>
             <div class="pillar-card">
-              <strong>SLOW CRAWL STRATEGY</strong>
-              Set throttle at the Helm and step off—scavenge wrecks on foot while your massive base rolls forward.
+              <strong>MODULAR DECK FORTRESS</strong>
+              Build Solar Arrays, Cannons, blocking Bulwark Walls, Crew Houses, Armories &amp; Smithies directly on your plots [B].
             </div>
           </div>
           <button id="btn-start-crawl" class="btn-primary">BOARD THE CRAWLER</button>
         </div>
         <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);">
-          WASD Move · G Deploy Backpack · I Rig/Inventory · E Search/Equip/Build · B Deck Plots · TAB Map &amp; Upgrades · H Foghorn
+          WASD Move · G Deploy Backpack · I Rig/Pack · E Search/Build · V Switch Fuel · Q Drink · C Eat · TAB Map &amp; Engine Bay
         </div>
       </div>
     `;
@@ -252,6 +267,7 @@ export class GameHUD {
     const w = sim.weather;
     const weaponSpec = WEAPON_SPECS[p.equippedWeapon];
     const armorSpec = ARMOR_SPECS[p.equippedArmor];
+    const fuelSpec = FUEL_MODE_SPECS[c.fuelMode];
 
     const compassMarkers: Array<{ label: string; angle: number; color: string }> = [
       { label: 'N', angle: 0, color: '#f5ebd8' },
@@ -269,11 +285,11 @@ export class GameHUD {
       });
     }
 
-    // Compass beacon for deployed backpacks (your dropped pack always visible, nearby drifter packs within 90m)
+    // Compass beacon for deployed backpacks (your dropped pack always visible, nearby drifter packs within 110m)
     for (const dp of sim.deployedBackpacks) {
       const dPack = Math.hypot(dp.x - playerX, dp.z - playerZ);
       const isYours = dp.backpack.ownerLabel === 'Your Pack';
-      if (isYours || dPack < 95) {
+      if (isYours || dPack < 110) {
         const ang = Math.atan2(-(dp.x - playerX), -(dp.z - playerZ));
         compassMarkers.push({
           label: `${isYours ? '▣ YOUR PACK' : '▣ PACK'} ${Math.round(dPack)}m`,
@@ -290,19 +306,35 @@ export class GameHUD {
       const tag =
         poi.kind === 'outpost'
           ? `◆ ${poi.name.split(' ')[0]} ${Math.round(dist)}m`
-          : poi.kind === 'wreck'
-            ? `✦ Wreck ${Math.round(dist)}m`
-            : poi.kind === 'oasis'
-              ? `● Oasis ${Math.round(dist)}m`
-              : `☠ Camp ${Math.round(dist)}m`;
+          : poi.kind === 'caravan'
+            ? `◈ Caravan ${Math.round(dist)}m`
+            : poi.kind === 'raid_site'
+              ? `✕ Raid ${Math.round(dist)}m`
+              : poi.kind === 'fortress'
+                ? `♜ Fortress ${Math.round(dist)}m`
+                : poi.kind === 'cave'
+                  ? `⌂ Cave ${Math.round(dist)}m`
+                  : poi.kind === 'wreck'
+                    ? `✦ Wreck ${Math.round(dist)}m`
+                    : poi.kind === 'oasis'
+                      ? `● Oasis ${Math.round(dist)}m`
+                      : `☠ Camp ${Math.round(dist)}m`;
       const color =
         poi.kind === 'outpost'
           ? '#38e2b5'
-          : poi.kind === 'oasis'
-            ? '#46b6ff'
-            : poi.kind === 'raider_camp'
-              ? '#ff6b57'
-              : '#f0a43b';
+          : poi.kind === 'caravan'
+            ? '#e8b44c'
+            : poi.kind === 'raid_site'
+              ? '#ff8b42'
+              : poi.kind === 'fortress'
+                ? '#ff4f42'
+                : poi.kind === 'cave'
+                  ? '#5be3ff'
+                  : poi.kind === 'oasis'
+                    ? '#46b6ff'
+                    : poi.kind === 'raider_camp'
+                      ? '#ff6b57'
+                      : '#f0a43b';
       compassMarkers.push({ label: tag, angle: ang, color });
     }
 
@@ -330,9 +362,29 @@ export class GameHUD {
             : 'CLEAR SKIES';
 
     const hullPct = Math.round((c.hull / c.maxHull) * 100);
-    const fuelPct = Math.round((c.fuel / c.maxFuel) * 100);
     const hpPct = Math.round((p.health / p.maxHealth) * 100);
     const hydPct = Math.round((p.hydration / p.maxHydration) * 100);
+    const foodPct = Math.round((p.nutrition / p.maxNutrition) * 100);
+
+    // Active propulsion meter adapts to Gasoline, Bio-Fuel, Solar Electric, or Relic Fusion
+    const sunPct = Math.round(sim.getSunlightFactor() * 100);
+    let driveBarLabel = 'GASOLINE TANK';
+    let driveBarText = `${Math.floor(c.fuel)}/${c.maxFuel}L`;
+    let driveBarPct = Math.round((c.fuel / Math.max(1, c.maxFuel)) * 100);
+    if (c.fuelMode === 'biofuel') {
+      driveBarLabel = 'BIO-FUEL TANK';
+      driveBarText = `${Math.floor(c.biofuel)}/${c.maxBiofuel}L`;
+      driveBarPct = Math.round((c.biofuel / Math.max(1, c.maxBiofuel)) * 100);
+    } else if (c.fuelMode === 'solar') {
+      const capPct = c.maxSolarCharge > 0 ? Math.round((c.solarCharge / c.maxSolarCharge) * 100) : 0;
+      driveBarLabel = `SOLAR DRIVE (SUN ${sunPct}%)`;
+      driveBarText = `CAP ${capPct}%`;
+      driveBarPct = Math.max(capPct, sunPct > 12 ? 18 : 0);
+    } else if (c.fuelMode === 'fusion') {
+      driveBarLabel = 'RELIC FUSION CORE';
+      driveBarText = `${Math.round(c.fusionCharge)}%`;
+      driveBarPct = Math.round(c.fusionCharge);
+    }
 
     const restedMins = Math.floor(p.restedBonusTimer / 60);
     const restedSecs = Math.floor(p.restedBonusTimer % 60)
@@ -349,7 +401,8 @@ export class GameHUD {
           <span>+5% AGILITY</span>
         </div>`;
 
-    const vignetteAlpha = Math.max(this.damageFlashTimer * 1.4, p.hydration < 18 ? 0.35 : 0);
+    const lowVitalPulse = p.hydration < 18 || p.nutrition < 18 ? 0.35 : 0;
+    const vignetteAlpha = Math.max(this.damageFlashTimer * 1.4, lowVitalPulse);
     const stormEdge = w.intensity * 0.45;
     const vignetteStyle =
       vignetteAlpha > 0.01
@@ -358,9 +411,14 @@ export class GameHUD {
           ? `box-shadow: inset 0 0 130px rgba(196, 102, 34, ${stormEdge.toFixed(2)});`
           : '';
 
+    const solarCapHint =
+      c.fuelMode === 'solar'
+        ? ` (Max ${THROTTLE_SPECS[sim.getMaxAllowedThrottle('solar')].label})`
+        : '';
+
     const stationBanner =
       mode === 'helm'
-        ? `<div class="station-banner">HELM CONTROL — [W/S] Throttle (${THROTTLE_SPECS[c.throttle].label}) · [A/D] Steer Tracks · [H] Foghorn · [E] Step Off (Rig Keeps Crawling!)</div>`
+        ? `<div class="station-banner">HELM — [W/S] Throttle (${THROTTLE_SPECS[c.throttle].label}${solarCapHint}) · [A/D] Steer · [V] Fuel: ${fuelSpec.shortName} · [H] Horn · [E] Step Off</div>`
         : mode === 'cannon'
           ? `<div class="station-banner">DECK ARTILLERY — Aim with Mouse · [LMB] Fire Heavy Shell · [E] Dismount Cannon</div>`
           : '';
@@ -408,7 +466,7 @@ export class GameHUD {
 
         <div class="top-right-hud hud-box">
           <div class="crawler-header-row">
-            <span style="font-family:var(--font-mono);font-size:12px;font-weight:800;color:var(--accent-amber);">CRAWLER STORES</span>
+            <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:800;color:${fuelSpec.accentHex};">${fuelSpec.shortName} DRIVE [V]</span>
             <span class="throttle-badge">${THROTTLE_SPECS[c.throttle].label} · ${Math.abs(c.speed).toFixed(1)} m/s</span>
           </div>
           <div class="res-grid">
@@ -416,10 +474,10 @@ export class GameHUD {
             <div class="res-cell"><span>TIMBER</span><strong style="color:#d9a066">${Math.floor(c.timber)}</strong></div>
             <div class="res-cell"><span>ALLOY</span><strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></div>
             <div class="res-cell"><span>CLOTH</span><strong style="color:#f0dfc4">${Math.floor(c.cloth)}</strong></div>
-            <div class="res-cell"><span>FUEL</span><strong>${Math.floor(c.fuel)}/${c.maxFuel}L</strong></div>
-            <div class="res-cell"><span>WATER</span><strong>${Math.floor(c.waterReserve)}/${c.maxWaterReserve}L</strong></div>
-            <div class="res-cell"><span>CREDITS</span><strong style="color:var(--accent-amber)">${Math.floor(c.credits)}</strong></div>
-            <div class="res-cell"><span>RELICS</span><strong style="color:#ffd75e">${c.relics}</strong></div>
+            <div class="res-cell"><span>GAS</span><strong style="color:#f4c430">${Math.floor(c.fuel)}/${c.maxFuel}L</strong></div>
+            <div class="res-cell"><span>WATER</span><strong style="color:#46b6ff">${Math.floor(c.waterReserve)}/${c.maxWaterReserve}L</strong></div>
+            <div class="res-cell"><span>FOOD</span><strong style="color:#e69d5c">${Math.floor(c.foodReserve)}/${c.maxFoodReserve}</strong></div>
+            <div class="res-cell"><span>${sim.getSolarPanelCount() > 0 ? 'SOLAR' : 'CREDITS'}</span><strong style="color:${sim.getSolarPanelCount() > 0 ? '#38e2ff' : 'var(--accent-amber)'}">${sim.getSolarPanelCount() > 0 ? `${sim.getSolarPanelCount()}× (${sunPct}%)` : Math.floor(c.credits)}</strong></div>
           </div>
         </div>
 
@@ -445,16 +503,20 @@ export class GameHUD {
             <div class="vital-track"><div class="vital-fill" style="width:${hydPct}%;background:#3db6ff"></div></div>
           </div>
           <div class="vital-row">
+            <div class="vital-head"><span>NUTRITION (FOOD)</span><span>${foodPct}%</span></div>
+            <div class="vital-track"><div class="vital-fill" style="width:${foodPct}%;background:#e69d5c"></div></div>
+          </div>
+          <div class="vital-row">
             <div class="vital-head"><span>CRAWLER HULL</span><span>${Math.floor(c.hull)}/${c.maxHull}</span></div>
             <div class="vital-track"><div class="vital-fill" style="width:${hullPct}%;background:#f0a43b"></div></div>
           </div>
           <div class="vital-row">
-            <div class="vital-head"><span>DIESEL TANK</span><span>${fuelPct}%</span></div>
-            <div class="vital-track"><div class="vital-fill" style="width:${fuelPct}%;background:#d4c73b"></div></div>
+            <div class="vital-head"><span>${driveBarLabel}</span><span>${driveBarText}</span></div>
+            <div class="vital-track"><div class="vital-fill" style="width:${driveBarPct}%;background:${fuelSpec.accentHex}"></div></div>
           </div>
           <div class="shelter-tag">
-            <span style="color:${armorSpec.accentHex}">${armorSpec.name} (${Math.round(armorSpec.damageReduction * 100)}% ARMOR)</span>
-            <span>MEDKITS: ${p.medkits} [X]</span>
+            <span style="color:${armorSpec.accentHex}">${armorSpec.name} (${Math.round(armorSpec.damageReduction * 100)}%)</span>
+            <span>MED: ${p.medkits} [X] · CR: ${Math.floor(c.credits)}</span>
           </div>
         </div>
 
@@ -469,12 +531,13 @@ export class GameHUD {
             </span>
           </div>
           <div class="controls-mini">
-            <span class="key-chip">[G] Drop Pack</span>
-            <span class="key-chip">[I] Rig/Pack</span>
-            <span class="key-chip">[E] Loot/Use</span>
-            <span class="key-chip">[B] Build Deck</span>
+            <span class="key-chip">[G] Pack</span>
+            <span class="key-chip">[I] Rig</span>
+            <span class="key-chip">[B] Build</span>
             <span class="key-chip">[Q] Drink</span>
-            <span class="key-chip">[TAB] Map</span>
+            <span class="key-chip">[C] Eat</span>
+            <span class="key-chip">[V] Fuel</span>
+            <span class="key-chip">[TAB] Map/Engine</span>
           </div>
         </div>
 
@@ -931,8 +994,10 @@ export class GameHUD {
             <span>TIMBER <strong style="color:#d9a066">${Math.floor(c.timber)}</strong></span>
             <span>ALLOY <strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></span>
             <span>CLOTH <strong style="color:#f0dfc4">${Math.floor(c.cloth)}</strong></span>
-            <span>FUEL <strong>${Math.floor(c.fuel)}/${c.maxFuel}L</strong></span>
-            <span>WATER <strong>${Math.floor(c.waterReserve)}/${c.maxWaterReserve}L</strong></span>
+            <span>GAS <strong style="color:#f4c430">${Math.floor(c.fuel)}/${c.maxFuel}L</strong></span>
+            ${c.biofuel > 0 || c.unlockedFuelModes.includes('biofuel') ? `<span>BIO <strong style="color:#8cd952">${Math.floor(c.biofuel)}/${c.maxBiofuel}L</strong></span>` : ''}
+            <span>WATER <strong style="color:#46b6ff">${Math.floor(c.waterReserve)}/${c.maxWaterReserve}L</strong></span>
+            <span>FOOD <strong style="color:#e69d5c">${Math.floor(c.foodReserve)}/${c.maxFoodReserve}</strong></span>
             <span>RELICS <strong style="color:#ffd75e">${c.relics}</strong></span>
           </div>
         </div>
@@ -1123,8 +1188,9 @@ export class GameHUD {
             <span>TIMBER: <strong style="color:#d9a066">${Math.floor(c.timber)}</strong></span>
             <span>ALLOY: <strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></span>
             <span>CLOTH: <strong style="color:#f0dfc4">${Math.floor(c.cloth)}</strong></span>
-            <span>FUEL: <strong>${Math.floor(c.fuel)}L</strong></span>
-            <span>WATER: <strong>${Math.floor(c.waterReserve)}L</strong></span>
+            <span>GAS: <strong style="color:#f4c430">${Math.floor(c.fuel)}L</strong></span>
+            <span>WATER: <strong style="color:#46b6ff">${Math.floor(c.waterReserve)}L</strong></span>
+            <span>FOOD: <strong style="color:#e69d5c">${Math.floor(c.foodReserve)}</strong></span>
             <span>RELICS: <strong style="color:#ffd75e">${c.relics}</strong></span>
           </div>
 
@@ -1169,6 +1235,54 @@ export class GameHUD {
     const nextSpec = sim.getNextChassisSpec();
     const upgradeCheck = sim.canUpgradeChassis();
 
+    const solarPanels = sim.getSolarPanelCount();
+    const sunPct = Math.round(sim.getSunlightFactor() * 100);
+    const allModes: FuelMode[] = ['gasoline', 'biofuel', 'solar', 'fusion'];
+
+    const fuelModeBtns = allModes
+      .map((fm) => {
+        const spec = FUEL_MODE_SPECS[fm];
+        const unlocked = fm === 'solar' ? solarPanels > 0 : c.unlockedFuelModes.includes(fm);
+        const active = c.fuelMode === fm;
+        const readout =
+          fm === 'gasoline'
+            ? `${Math.floor(c.fuel)}/${c.maxFuel}L`
+            : fm === 'biofuel'
+              ? unlocked
+                ? `${Math.floor(c.biofuel)}/${c.maxBiofuel}L`
+                : 'ADAPTER LOCKED'
+              : fm === 'solar'
+                ? solarPanels > 0
+                  ? `${solarPanels}× Panel · Sun ${sunPct}% · Max ${THROTTLE_SPECS[sim.getMaxAllowedThrottle('solar')].label}`
+                  : 'BUILD SOLAR PANEL [B]'
+                : unlocked
+                  ? `${Math.round(c.fusionCharge)}% Core`
+                  : 'ADAPTER LOCKED';
+
+        return `
+          <button
+            class="btn-secondary"
+            data-fuel-mode="${fm}"
+            style="text-align:left;padding:8px 10px;border-color:${active ? spec.accentHex : 'rgba(255,255,255,0.14)'};background:${active ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.28)'};"
+            ${unlocked ? '' : 'disabled'}
+          >
+            <div style="font-size:11.5px;font-weight:800;color:${unlocked ? spec.accentHex : 'var(--text-dim)'};">
+              ${active ? '● ' : ''}${spec.shortName}
+            </div>
+            <div style="font-size:10px;color:var(--text-dim);margin-top:2px;">${readout}</div>
+          </button>
+        `;
+      })
+      .join('');
+
+    const canCraftGas = c.fuel < c.maxFuel - 0.5 && sim.canAfford({ scrap: 14, alloy: 4 }).ok;
+    const biofuelUnlocked = c.unlockedFuelModes.includes('biofuel');
+    const canUnlockBio = !biofuelUnlocked && sim.canAfford({ scrap: 38, alloy: 14, timber: 10 }).ok;
+    const canBrewBio = biofuelUnlocked && c.biofuel < c.maxBiofuel - 0.5 && c.timber >= 14 && c.waterReserve >= 12;
+    const fusionUnlocked = c.unlockedFuelModes.includes('fusion');
+    const canUnlockFusion = !fusionUnlocked && sim.canAfford({ scrap: 70, alloy: 28, relics: 2 }).ok;
+    const canLoadRelic = fusionUnlocked && c.relics >= 1 && c.fusionCharge < 99;
+
     const questsHtml = sim.quests
       .map((q) => {
         const cls = q.claimed ? 'claimed' : q.completed ? 'ready' : '';
@@ -1180,7 +1294,7 @@ export class GameHUD {
               </div>
               <div style="font-size:12px;color:var(--text-dim);margin-top:2px;">${q.objectiveText}</div>
               <div style="font-family:var(--font-mono);font-size:11px;color:var(--accent-amber);margin-top:4px;">
-                Reward: ${q.rewardCredits} Cr · ${q.rewardScrap} Scrap · ${q.rewardFuel}L Fuel${q.rewardRelics ? ` · ${q.rewardRelics} Relic` : ''}
+                Reward: ${q.rewardCredits} Cr · ${q.rewardScrap} Scrap · ${q.rewardFuel}L Gas${q.rewardRelics ? ` · ${q.rewardRelics} Relic` : ''}
               </div>
             </div>
             ${
@@ -1197,22 +1311,58 @@ export class GameHUD {
       <div class="modal-backdrop">
         <div class="modal-card">
           <div class="modal-head">
-            <h2>DESERT BASIN MAP · CHASSIS UPGRADES · CONTRACTS</h2>
+            <h2>VAST BASIN RADAR (4.8 KM) · ENGINE BAY · CHASSIS</h2>
             <button id="btn-close-ledger" class="btn-secondary">CLOSE [TAB]</button>
           </div>
           <div class="ledger-cols">
             <div style="display:flex;flex-direction:column;gap:10px;align-items:center;">
               <canvas id="basin-radar" class="radar-canvas" width="300" height="300"></canvas>
-              <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);text-align:center;">
+              <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-dim);text-align:center;line-height:1.6;">
                 <span style="color:#ffb703">▲ Crawler</span> ·
                 <span style="color:#ffffff">● You</span> ·
                 <span style="color:#38e2b5">◆ Outpost</span> ·
-                <span style="color:#f0a43b">✦ Wreck</span> ·
+                <span style="color:#e8b44c">◈ Caravan</span><br>
+                <span style="color:#ff8b42">✕ Raid</span> ·
+                <span style="color:#ff3b2f">♜ Fortress</span> ·
+                <span style="color:#5be3ff">⌂ Cave</span> ·
                 <span style="color:#46b6ff">● Oasis</span> ·
-                <span style="color:#ff5442">× Threat</span>
+                <span style="color:#ff6b57">☠ Camp</span>
               </div>
             </div>
             <div style="display:flex;flex-direction:column;gap:12px;">
+              <div style="padding:12px;border:1px solid rgba(56,226,255,0.38);border-radius:5px;background:rgba(12,26,34,0.52);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:800;color:#38e2ff;letter-spacing:0.06em;">ENGINE &amp; MULTI-FUEL BAY</span>
+                  <span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-dim);">Active: <strong style="color:${FUEL_MODE_SPECS[c.fuelMode].accentHex}">${FUEL_MODE_SPECS[c.fuelMode].name}</strong></span>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:8px;">
+                  ${fuelModeBtns}
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,0.1);">
+                  <button id="btn-craft-gas" class="btn-secondary" style="font-size:10.5px;padding:6px 9px;" ${canCraftGas ? '' : 'disabled'}>
+                    CRAFT +24L GAS (14 Scrap · 4 Alloy)
+                  </button>
+                  ${
+                    biofuelUnlocked
+                      ? `<button id="btn-brew-bio" class="btn-secondary" style="font-size:10.5px;padding:6px 9px;border-color:#8cd952;color:#d6ffbd;" ${canBrewBio ? '' : 'disabled'}>
+                          BREW +28L BIO-FUEL (14 Timber · 12L Water)
+                        </button>`
+                      : `<button id="btn-unlock-bio" class="btn-secondary" style="font-size:10.5px;padding:6px 9px;border-color:#8cd952;color:#d6ffbd;" ${canUnlockBio ? '' : 'disabled'}>
+                          ADAPT BIO-FUEL (38 Scrap · 14 Alloy · 10 Timber)
+                        </button>`
+                  }
+                  ${
+                    fusionUnlocked
+                      ? `<button id="btn-load-relic" class="btn-secondary" style="font-size:10.5px;padding:6px 9px;border-color:#c678ff;color:#f0d4ff;" ${canLoadRelic ? '' : 'disabled'}>
+                          RECHARGE FUSION (1 Relic)
+                        </button>`
+                      : `<button id="btn-unlock-fusion" class="btn-secondary" style="font-size:10.5px;padding:6px 9px;border-color:#c678ff;color:#f0d4ff;" ${canUnlockFusion ? '' : 'disabled'}>
+                          ADAPT FUSION (70 Scrap · 28 Alloy · 2 Relics)
+                        </button>`
+                  }
+                </div>
+              </div>
+
               <div style="padding:12px;border:1px solid var(--border-amber);border-radius:5px;background:rgba(240,164,59,0.08);">
                 <div style="font-family:var(--font-mono);font-size:11px;color:var(--accent-amber);">CURRENT CHASSIS TIER ${c.tier}/5</div>
                 <div style="font-size:16px;font-weight:800;margin-top:2px;">${currentSpec.name}</div>
@@ -1246,6 +1396,14 @@ export class GameHUD {
 
     this.root.querySelector('#btn-close-ledger')?.addEventListener('click', () => this.cb.onCloseModal());
     this.root.querySelector('#btn-upgrade-chassis')?.addEventListener('click', () => this.cb.onUpgradeChassis());
+    this.root.querySelector('#btn-craft-gas')?.addEventListener('click', () => this.cb.onCraftGasoline());
+    this.root.querySelector('#btn-unlock-bio')?.addEventListener('click', () => this.cb.onUnlockBiofuel());
+    this.root.querySelector('#btn-brew-bio')?.addEventListener('click', () => this.cb.onCraftBiofuel());
+    this.root.querySelector('#btn-unlock-fusion')?.addEventListener('click', () => this.cb.onUnlockFusion());
+    this.root.querySelector('#btn-load-relic')?.addEventListener('click', () => this.cb.onLoadFusionRelic());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-fuel-mode]').forEach((b) => {
+      b.addEventListener('click', () => this.cb.onSetFuelMode(b.dataset.fuelMode as FuelMode));
+    });
     this.root.querySelectorAll<HTMLButtonElement>('[data-claim]').forEach((b) => {
       b.addEventListener('click', () => this.cb.onClaimQuest(b.dataset.claim as QuestId));
     });
@@ -1278,20 +1436,28 @@ export class GameHUD {
       const px = cx + poi.x * scale;
       const py = cy + poi.z * scale;
       ctx.fillStyle = !poi.discovered
-        ? 'rgba(180, 163, 138, 0.32)'
+        ? 'rgba(180, 163, 138, 0.28)'
         : poi.kind === 'outpost'
           ? '#38e2b5'
-          : poi.kind === 'oasis'
-            ? '#46b6ff'
-            : poi.kind === 'raider_camp'
-              ? '#ff5442'
-              : '#f0a43b';
+          : poi.kind === 'caravan'
+            ? '#e8b44c'
+            : poi.kind === 'raid_site'
+              ? '#ff8b42'
+              : poi.kind === 'fortress'
+                ? '#ff3b2f'
+                : poi.kind === 'cave'
+                  ? '#5be3ff'
+                  : poi.kind === 'oasis'
+                    ? '#46b6ff'
+                    : poi.kind === 'raider_camp'
+                      ? '#ff6b57'
+                      : '#f0a43b';
       ctx.beginPath();
-      ctx.arc(px, py, poi.kind === 'outpost' ? 5 : 3.5, 0, Math.PI * 2);
+      ctx.arc(px, py, poi.kind === 'outpost' || poi.kind === 'fortress' ? 4.6 : 3.2, 0, Math.PI * 2);
       ctx.fill();
       if (poi.discovered) {
         ctx.fillStyle = '#e8d7bc';
-        ctx.font = '9px monospace';
+        ctx.font = '8.5px monospace';
         ctx.fillText(poi.name.split(' ')[0], px + 6, py + 3);
       }
     }
@@ -1299,7 +1465,7 @@ export class GameHUD {
     ctx.fillStyle = '#ff5442';
     for (const e of enemies) {
       if (e.state === 'dead') continue;
-      if (Math.hypot(e.x - sim.crawler.x, e.z - sim.crawler.z) > 260) continue;
+      if (Math.hypot(e.x - sim.crawler.x, e.z - sim.crawler.z) > 420) continue;
       ctx.fillRect(cx + e.x * scale - 1.5, cy + e.z * scale - 1.5, 3, 3);
     }
 

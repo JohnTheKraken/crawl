@@ -625,10 +625,12 @@ export class PlayerController {
                 : node.kind === 'cloth'
                   ? 'Woven Canvas Cache'
                   : node.kind === 'fuel'
-                    ? 'Diesel Drum Stash'
+                    ? 'Gasoline Jerrycan Stash'
                     : node.kind === 'water'
                       ? 'Desert Water Cache'
-                      : 'Old-World Relic Vault';
+                      : node.kind === 'food'
+                        ? 'Desert Ration Crate'
+                        : 'Old-World Relic Vault';
         bestNodeLabel = `[E] Search ${name}`;
       }
     }
