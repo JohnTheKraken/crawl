@@ -625,6 +625,225 @@ export function pointHitsStaticCollider(x: number, y: number, z: number, col: So
 }
 
 /**
+ * 2D Ray vs Axis-Aligned Box [minX..maxX, minZ..maxZ].
+ * Returns nearest hit distance t in [0, maxDist], or null if missed.
+ */
+export function rayHitsAABB2D(
+  ox: number,
+  oz: number,
+  dx: number,
+  dz: number,
+  maxDist: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+): number | null {
+  let tmin = 0;
+  let tmax = maxDist;
+
+  if (Math.abs(dx) < 1e-8) {
+    if (ox < minX || ox > maxX) return null;
+  } else {
+    const invD = 1 / dx;
+    let t1 = (minX - ox) * invD;
+    let t2 = (maxX - ox) * invD;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return null;
+  }
+
+  if (Math.abs(dz) < 1e-8) {
+    if (oz < minZ || oz > maxZ) return null;
+  } else {
+    const invD = 1 / dz;
+    let t1 = (minZ - oz) * invD;
+    let t2 = (maxZ - oz) * invD;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return null;
+  }
+
+  return tmin <= maxDist && tmax >= 0 ? tmin : null;
+}
+
+/**
+ * Upwind raycast against a SolidCollider (Circle or OBB) with height-proportional wind shadow depth.
+ */
+export function rayHitsStaticCollider(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dz: number,
+  maxDist: number,
+  col: SolidCollider,
+): number | null {
+  if (oy < col.minY - 0.5 || oy > col.maxY + 0.35) return null;
+  const objHeight = Math.max(1.5, col.maxY - col.minY);
+  const effectiveMax = Math.min(maxDist, Math.max(8.5, objHeight * 2.25));
+
+  if (col.kind === 'circle') {
+    const fx = ox - col.x;
+    const fz = oz - col.z;
+    const r = col.radius;
+    const c = fx * fx + fz * fz - r * r;
+    if (c <= 0) return 0; // Inside circle
+    const b = fx * dx + fz * dz;
+    if (b > 0) return null; // Pointing away
+    const disc = b * b - c;
+    if (disc < 0) return null;
+    const t = -b - Math.sqrt(disc);
+    return t >= 0 && t <= effectiveMax ? t : null;
+  }
+
+  // OBB: transform ray origin & direction into OBB local space
+  const fx = ox - col.cx;
+  const fz = oz - col.cz;
+  const cosR = Math.cos(col.rotY);
+  const sinR = Math.sin(col.rotY);
+  const lox = fx * cosR - fz * sinR;
+  const loz = fx * sinR + fz * cosR;
+  const ldx = dx * cosR - dz * sinR;
+  const ldz = dx * sinR + dz * cosR;
+
+  return rayHitsAABB2D(lox, loz, ldx, ldz, effectiveMax, -col.halfW, col.halfW, -col.halfD, col.halfD);
+}
+
+export type ShelterSource = 'none' | 'indoors' | 'cover' | 'crawler' | 'cave';
+
+/**
+ * Physical sandstorm wind-collision shelter check!
+ * Casts an upwind ray from the player's torso against:
+ *  - Natural rock caves (overhead rock canopy)
+ *  - Completed Crawler deck buildings & Bulwark Walls (leeward wind shadow or inside cabin)
+ *  - The colossal Crawler hull & tracks when on foot
+ *  - Every solid world obstacle (boulders, mesas, wrecks, caravans, bunkers, town/fortress walls)
+ */
+export function checkWindShelter(opts: {
+  playerX: number;
+  playerY: number;
+  playerZ: number;
+  onCrawler: boolean;
+  windAngle: number;
+  crawlerX: number;
+  crawlerY: number;
+  crawlerZ: number;
+  crawlerYaw: number;
+  crawlerCols: number;
+  crawlerRows: number;
+  modules: PlacedModule[];
+  worldColliders: SolidCollider[];
+  pois: POI[];
+}): { sheltered: boolean; source: ShelterSource } {
+  const torsoY = opts.playerY + 1.1;
+  // Sand blows toward (cos(windAngle), sin(windAngle)), so upwind is the exact opposite vector!
+  const upX = -Math.cos(opts.windAngle);
+  const upZ = -Math.sin(opts.windAngle);
+
+  // 1. Inside a natural rock cave overhang -> full overhead shelter from sandstorms
+  for (const poi of opts.pois) {
+    if (poi.kind === 'cave' && Math.hypot(opts.playerX - poi.x, opts.playerZ - poi.z) < poi.radius + 4) {
+      return { sheltered: true, source: 'cave' };
+    }
+  }
+
+  // Transform player & upwind vector into Crawler-local space
+  const dxC = opts.playerX - opts.crawlerX;
+  const dzC = opts.playerZ - opts.crawlerZ;
+  const cosC = Math.cos(opts.crawlerYaw);
+  const sinC = Math.sin(opts.crawlerYaw);
+  const localX = dxC * cosC - dzC * sinC;
+  const localZ = dxC * sinC + dzC * cosC;
+  const localY = opts.playerY - opts.crawlerY;
+  const localUpX = upX * cosC - upZ * sinC;
+  const localUpZ = upX * sinC + upZ * cosC;
+
+  // 2. Deck Buildings & Bulwark Walls (when aboard the Crawler deck)
+  if (opts.onCrawler) {
+    const relTorsoY = localY + 1.1 - DECK_HEIGHT;
+    const gridW = opts.crawlerCols * TILE_SIZE;
+    const gridL = opts.crawlerRows * TILE_SIZE;
+
+    for (const mod of opts.modules) {
+      if (!isModuleComplete(mod)) continue;
+      const tileX = -gridW / 2 + (mod.col + 0.5) * TILE_SIZE;
+      const tileZ = -gridL / 2 + (mod.row + 0.5) * TILE_SIZE;
+      const rot = (mod.rotation * Math.PI) / 2;
+      const cosM = Math.cos(rot);
+      const sinM = Math.sin(rot);
+
+      const mx = localX - tileX;
+      const mz = localZ - tileZ;
+      const rx = mx * cosM - mz * sinM;
+      const rz = mx * sinM + mz * cosM;
+      const rdx = localUpX * cosM - localUpZ * sinM;
+      const rdz = localUpX * sinM + localUpZ * cosM;
+
+      // Inside an enclosed walk-in building (Crew House, Medbay, Armory) -> always sheltered!
+      if (
+        (mod.type === 'house' || mod.type === 'medbay' || mod.type === 'armory') &&
+        Math.abs(rx) <= 3.8 * MODULE_SCALE &&
+        Math.abs(rz) <= 3.6 * MODULE_SCALE
+      ) {
+        return { sheltered: true, source: 'indoors' };
+      }
+
+      // Standing downwind (leeward) behind any solid deck building or Bulwark Wall!
+      const boxes = getModuleLocalBoxes(mod.type);
+      for (const box of boxes) {
+        if (relTorsoY < box.minY - 0.5 || relTorsoY > box.maxY + 0.4) continue;
+        const boxH = Math.max(2, box.maxY - box.minY);
+        const maxShadow = Math.min(24, Math.max(9.5, boxH * 2.4));
+        const hit = rayHitsAABB2D(rx, rz, rdx, rdz, maxShadow, box.minX, box.maxX, box.minZ, box.maxZ);
+        if (hit !== null) {
+          return { sheltered: true, source: 'cover' };
+        }
+      }
+    }
+  } else {
+    // 3. On foot on the desert floor: hiding on the leeward side of your colossal Crawler hull & tracks!
+    if (localY + 1.1 <= DECK_HEIGHT + 0.5) {
+      const halfW = getDeckHalfWidth(opts.crawlerCols) + 3.6;
+      const halfL = getDeckHalfLength(opts.crawlerRows) + 1.5;
+      const hitCrawler = rayHitsAABB2D(
+        localX,
+        localZ,
+        localUpX,
+        localUpZ,
+        34,
+        -halfW,
+        halfW,
+        -halfL - BOW_APRON,
+        halfL,
+      );
+      if (hitCrawler !== null) {
+        return { sheltered: true, source: 'crawler' };
+      }
+    }
+  }
+
+  // 4. Hiding behind ANY solid world obstacle (boulders, mesas, wrecks, caravans, outpost bunkers, town/fortress walls!)
+  for (const col of opts.worldColliders) {
+    if (rayHitsStaticCollider(opts.playerX, torsoY, opts.playerZ, upX, upZ, 30, col) !== null) {
+      return { sheltered: true, source: 'cover' };
+    }
+  }
+
+  return { sheltered: false, source: 'none' };
+}
+
+/**
  * Resolves a player circle in Crawler-local space against ALL deck buildings, Helm console,
  * and perimeter safety railings (leaving the rear ramp gateway cleanly open).
  */

@@ -76,7 +76,13 @@ export class SoundEngine {
     return this.muted;
   }
 
-  updateAmbience(throttle: number, hasFuel: boolean, distToCrawler: number, stormIntensity: number): void {
+  updateAmbience(
+    throttle: number,
+    hasFuel: boolean,
+    distToCrawler: number,
+    stormIntensity: number,
+    sheltered = false,
+  ): void {
     if (!this.ctx || !this.engineOsc || !this.engineGain || !this.windGain || !this.windFilter) return;
     const now = this.ctx.currentTime;
 
@@ -87,8 +93,13 @@ export class SoundEngine {
     this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.18);
     this.engineGain.gain.setTargetAtTime(targetEngGain, now, 0.18);
 
-    this.windGain.gain.setTargetAtTime(0.035 + stormIntensity * 0.24, now, 0.25);
-    this.windFilter.frequency.setTargetAtTime(280 + stormIntensity * 580, now, 0.25);
+    const shelterMuffle = sheltered ? 0.42 : 1.0;
+    this.windGain.gain.setTargetAtTime((0.035 + stormIntensity * 0.24) * shelterMuffle, now, 0.18);
+    this.windFilter.frequency.setTargetAtTime(
+      sheltered ? 200 + stormIntensity * 220 : 280 + stormIntensity * 580,
+      now,
+      0.18,
+    );
   }
 
   playHorn(): void {

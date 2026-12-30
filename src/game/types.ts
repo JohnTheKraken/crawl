@@ -905,6 +905,7 @@ export interface PlayerSurvivalState {
   restedBonusTimer: number;
   onCrawler: boolean;
   sheltered: boolean;
+  shelterSource: 'none' | 'indoors' | 'cover' | 'crawler' | 'cave';
   distanceFromCrawler: number;
 }
 

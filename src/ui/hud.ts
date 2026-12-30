@@ -595,8 +595,37 @@ export class GameHUD {
         <div class="top-left-hud">
           <div class="weather-card hud-box">
             <span class="weather-pill ${weatherClass}">${weatherLabel}</span>
-            <span>${p.sheltered ? 'SHELTERED' : 'EXPOSED'}</span>
+            <span style="color:${p.sheltered ? '#66ffd9' : w.phase === 'storm' ? '#ff9b8a' : 'inherit'};font-weight:${p.sheltered || w.phase === 'storm' ? '800' : '600'};">
+              ${
+                p.sheltered
+                  ? p.shelterSource === 'indoors'
+                    ? 'SHELTERED · INDOORS'
+                    : p.shelterSource === 'crawler'
+                      ? 'SHELTERED · CRAWLER'
+                      : p.shelterSource === 'cave'
+                        ? 'SHELTERED · CAVE'
+                        : 'SHELTERED · BEHIND COVER'
+                  : w.phase === 'storm'
+                    ? 'EXPOSED · HIDE BEHIND COVER'
+                    : 'EXPOSED'
+              }
+            </span>
           </div>
+          ${
+            w.phase === 'warning' || w.phase === 'storm'
+              ? (() => {
+                  const deg = ((Math.atan2(Math.cos(w.windAngle), -Math.sin(w.windAngle)) * 180) / Math.PI + 360) % 360;
+                  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+                  const windTo = dirs[Math.round(deg / 45) % 8];
+                  return `
+                    <div class="weather-card hud-box" style="border-color:${p.sheltered ? 'rgba(56,226,181,0.65)' : 'rgba(255,112,67,0.65)'};font-size:10.5px;">
+                      <span>WIND BLOWING → <strong>${windTo}</strong></span>
+                      <span style="color:${p.sheltered ? '#66ffd9' : '#ffb39b'};">${p.sheltered ? '0 STORM DMG' : 'HIDE ON ' + windTo + ' SIDE'}</span>
+                    </div>
+                  `;
+                })()
+              : ''
+          }
           ${packHudHtml}
           ${constructionTrackerHtml}
           ${

@@ -1,8 +1,30 @@
 import * as THREE from 'three';
-import { generateScenicProps, SCENIC_MESAS } from '../game/collision';
+import {
+  generateScenicProps,
+  getModuleLocalBoxes,
+  pointHitsStaticCollider,
+  SCENIC_MESAS,
+  SolidCollider,
+} from '../game/collision';
 import { getTerrainHeight } from '../game/terrain';
-import { POI, WeatherState, WORLD_RADIUS } from '../game/types';
+import {
+  BOW_APRON,
+  CrawlerState,
+  DECK_HEIGHT,
+  getDeckHalfLength,
+  getDeckHalfWidth,
+  isModuleComplete,
+  POI,
+  TILE_SIZE,
+  WeatherState,
+  WORLD_RADIUS,
+} from '../game/types';
 import { ProceduralTextureSet } from './textures';
+
+export interface StormObstacleContext {
+  worldColliders: SolidCollider[];
+  crawler: CrawlerState;
+}
 
 export interface DesertWorld {
   group: THREE.Group;
@@ -11,7 +33,13 @@ export interface DesertWorld {
   fog: THREE.FogExp2;
   sunDisc: THREE.Mesh;
   beaconLights: THREE.Mesh[];
-  update(dt: number, cameraPos: THREE.Vector3, weather: WeatherState, timeOfDay: number): void;
+  update(
+    dt: number,
+    cameraPos: THREE.Vector3,
+    weather: WeatherState,
+    timeOfDay: number,
+    stormObstacles?: StormObstacleContext,
+  ): void;
 }
 
 export function createDesertWorld(
@@ -746,7 +774,13 @@ export function createDesertWorld(
     fog,
     sunDisc,
     beaconLights,
-    update(dt: number, cameraPos: THREE.Vector3, weather: WeatherState, timeOfDay: number) {
+    update(
+      dt: number,
+      cameraPos: THREE.Vector3,
+      weather: WeatherState,
+      timeOfDay: number,
+      stormObstacles?: StormObstacleContext,
+    ) {
       pulseClock += dt;
 
       // Sun arc across desert sky
@@ -787,22 +821,130 @@ export function createDesertWorld(
       sunLight.intensity = (0.7 + dayFactor * 1.65) * (1 - stormI * 0.62);
       hemiLight.intensity = (0.45 + dayFactor * 0.55) * (1 - stormI * 0.35);
 
-      // Animate drifting desert sand particles (gentle breeze -> furious storm sheet)
+      // Pre-filter nearby static world obstacles & Crawler geometry for real 3D sandstorm particle collision!
+      const nearbyCols: SolidCollider[] = [];
+      let checkCrawler = false;
+      let cosC = 1;
+      let sinC = 0;
+      let cHalfW = 0;
+      let cHalfL = 0;
+      let gridW = 0;
+      let gridL = 0;
+      const crawler = stormObstacles?.crawler;
+
+      if (stormObstacles && stormI > 0.04) {
+        for (const col of stormObstacles.worldColliders) {
+          const cx = col.kind === 'circle' ? col.x : col.cx;
+          const cz = col.kind === 'circle' ? col.z : col.cz;
+          const pad = col.kind === 'circle' ? col.radius : Math.max(col.halfW, col.halfD);
+          if (Math.abs(cx - cameraPos.x) < 52 + pad && Math.abs(cz - cameraPos.z) < 52 + pad) {
+            nearbyCols.push(col);
+          }
+        }
+        if (crawler) {
+          const cSpan = Math.max(getDeckHalfWidth(crawler.cols), getDeckHalfLength(crawler.rows)) + 55;
+          if (Math.hypot(crawler.x - cameraPos.x, crawler.z - cameraPos.z) < cSpan) {
+            checkCrawler = true;
+            cosC = Math.cos(crawler.yaw);
+            sinC = Math.sin(crawler.yaw);
+            cHalfW = getDeckHalfWidth(crawler.cols) + 3.4;
+            cHalfL = getDeckHalfLength(crawler.rows) + 1.2;
+            gridW = crawler.cols * TILE_SIZE;
+            gridL = crawler.rows * TILE_SIZE;
+          }
+        }
+      }
+
+      // Animate drifting desert sand particles — colliding with solid rocks, walls, buildings & Crawler hull!
       const windSpeed = 5 + stormI * 44;
-      const wx = Math.cos(weather.windAngle) * windSpeed * dt;
-      const wz = Math.sin(weather.windAngle) * windSpeed * dt;
+      const dirX = Math.cos(weather.windAngle);
+      const dirZ = Math.sin(weather.windAngle);
+      const perpX = -dirZ;
+      const perpZ = dirX;
+      const wx = dirX * windSpeed * dt;
+      const wz = dirZ * windSpeed * dt;
       const pos = dustGeo.attributes.position as THREE.BufferAttribute;
 
       for (let i = 0; i < particleCount; i++) {
         let ox = pOffsets[i * 3] + wx;
         let oy = pOffsets[i * 3 + 1] + Math.sin(pulseClock * 2 + i) * 0.6 * dt;
         let oz = pOffsets[i * 3 + 2] + wz;
-        if (ox > 45) ox -= 90;
-        if (ox < -45) ox += 90;
-        if (oz > 45) oz -= 90;
-        if (oz < -45) oz += 90;
+
+        let respawnUpwind = false;
+        if (ox > 45 || ox < -45 || oz > 45 || oz < -45) {
+          respawnUpwind = true;
+        }
         if (oy > 24) oy -= 26;
         if (oy < -2) oy += 26;
+
+        // Real 3D particle-vs-obstacle collision: sand slams into solid objects and stops instead of passing through!
+        if (!respawnUpwind && stormObstacles && stormI > 0.04) {
+          const px = cameraPos.x + ox;
+          const py = cameraPos.y + oy;
+          const pz = cameraPos.z + oz;
+
+          for (let j = 0; j < nearbyCols.length; j++) {
+            if (pointHitsStaticCollider(px, py, pz, nearbyCols[j])) {
+              respawnUpwind = true;
+              break;
+            }
+          }
+
+          if (!respawnUpwind && checkCrawler && crawler) {
+            const dxC = px - crawler.x;
+            const dzC = pz - crawler.z;
+            const lx = dxC * cosC - dzC * sinC;
+            const lz = dxC * sinC + dzC * cosC;
+            const ly = py - crawler.y;
+
+            // Collide with colossal Crawler hull & caterpillar tracks
+            if (ly >= 0 && ly <= DECK_HEIGHT && Math.abs(lx) <= cHalfW && lz >= -cHalfL - BOW_APRON && lz <= cHalfL) {
+              respawnUpwind = true;
+            } else if (ly > DECK_HEIGHT && ly <= DECK_HEIGHT + 13) {
+              // Collide with completed deck buildings & Bulwark Walls!
+              const relY = ly - DECK_HEIGHT;
+              for (let m = 0; m < crawler.modules.length; m++) {
+                const mod = crawler.modules[m];
+                if (!isModuleComplete(mod)) continue;
+                const tileX = -gridW / 2 + (mod.col + 0.5) * TILE_SIZE;
+                const tileZ = -gridL / 2 + (mod.row + 0.5) * TILE_SIZE;
+                const mx = lx - tileX;
+                const mz = lz - tileZ;
+                if (Math.abs(mx) > 13 || Math.abs(mz) > 13) continue;
+                const rot = (mod.rotation * Math.PI) / 2;
+                const cosM = Math.cos(rot);
+                const sinM = Math.sin(rot);
+                const rx = mx * cosM - mz * sinM;
+                const rz = mx * sinM + mz * cosM;
+                const boxes = getModuleLocalBoxes(mod.type);
+                for (let b = 0; b < boxes.length; b++) {
+                  const box = boxes[b];
+                  if (
+                    relY >= box.minY &&
+                    relY <= box.maxY &&
+                    rx >= box.minX &&
+                    rx <= box.maxX &&
+                    rz >= box.minZ &&
+                    rz <= box.maxZ
+                  ) {
+                    respawnUpwind = true;
+                    break;
+                  }
+                }
+                if (respawnUpwind) break;
+              }
+            }
+          }
+        }
+
+        if (respawnUpwind) {
+          // Recycle cleanly to the upwind face so every solid object casts a true, calm 3D wind-shadow behind it!
+          const spread = (Math.random() - 0.5) * 84;
+          const depth = 38 + Math.random() * 7;
+          ox = -dirX * depth + perpX * spread;
+          oz = -dirZ * depth + perpZ * spread;
+          oy = Math.random() * 26 - 2;
+        }
 
         pOffsets[i * 3] = ox;
         pOffsets[i * 3 + 1] = oy;

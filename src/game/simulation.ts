@@ -1,4 +1,9 @@
-import { buildWorldStaticColliders, resolveCircleVsStaticCollider, SolidCollider } from './collision';
+import {
+  buildWorldStaticColliders,
+  checkWindShelter,
+  resolveCircleVsStaticCollider,
+  SolidCollider,
+} from './collision';
 import {
   autoAddItemToContainer,
   BackpackContainer,
@@ -338,6 +343,7 @@ export class GameSimulation {
       restedBonusTimer: 0,
       onCrawler: true,
       sheltered: false,
+      shelterSource: 'none',
       distanceFromCrawler: 0,
     };
 
@@ -1687,6 +1693,7 @@ export class GameSimulation {
     playerWorldX: number,
     playerWorldZ: number,
     isSprinting: boolean,
+    playerWorldY?: number,
   ): { crawlerDx: number; crawlerDy: number; crawlerDz: number; crawlerDyaw: number; gameOverReason: string | null } {
     const safeDt = Math.min(0.1, Math.max(0, dt));
 
@@ -1891,9 +1898,8 @@ export class GameSimulation {
       dp.yaw = this.crawler.yaw + dp.localYaw;
     }
 
-    // Passive Module Production & Shelter Detection (completed buildings only!)
+    // Passive Module Production (completed buildings only!)
     const stormWaterMult = this.weather.phase === 'storm' ? 2.0 : 1.0;
-    let shelterModuleCount = 0;
     let wallCount = 0;
     let houseCount = 0;
 
@@ -1920,22 +1926,15 @@ export class GameSimulation {
           this.crawler.hull = Math.min(this.crawler.maxHull, this.crawler.hull + heal);
         }
       }
-      if (def.providesShelter) shelterModuleCount += 1;
       if (mod.type === 'wall') wallCount += 1;
       if (mod.type === 'house') houseCount += 1;
       if (mod.cooldown > 0) mod.cooldown = Math.max(0, mod.cooldown - safeDt);
     }
 
-    // Player Survival Simulation (Water + Food + Sandstorm Shelter including Major Towns, Outposts & Caves!)
+    // Player Survival Simulation (Water + Food + Physical Wind-Collision Sandstorm Shelter!)
     this.player.distanceFromCrawler = Math.hypot(
       playerWorldX - this.crawler.x,
       playerWorldZ - this.crawler.z,
-    );
-
-    const inNaturalShelter = this.pois.some(
-      (p) =>
-        (p.kind === 'town' || p.kind === 'outpost' || p.kind === 'cave') &&
-        Math.hypot(playerWorldX - p.x, playerWorldZ - p.z) < p.radius + 8,
     );
 
     // Horizon skyline discovery range across the 7.2 km expanse (Major Towns spot from 450m, Fortresses 350m!)
@@ -1957,7 +1956,27 @@ export class GameSimulation {
       }
     }
 
-    this.player.sheltered = inNaturalShelter || (this.player.onCrawler && shelterModuleCount > 0);
+    const effectivePlayerY =
+      playerWorldY ??
+      (this.player.onCrawler ? this.crawler.y + DECK_HEIGHT : getTerrainHeight(playerWorldX, playerWorldZ));
+    const windShelter = checkWindShelter({
+      playerX: playerWorldX,
+      playerY: effectivePlayerY,
+      playerZ: playerWorldZ,
+      onCrawler: this.player.onCrawler,
+      windAngle: this.weather.windAngle,
+      crawlerX: this.crawler.x,
+      crawlerY: this.crawler.y,
+      crawlerZ: this.crawler.z,
+      crawlerYaw: this.crawler.yaw,
+      crawlerCols: this.crawler.cols,
+      crawlerRows: this.crawler.rows,
+      modules: this.crawler.modules,
+      worldColliders: this.worldColliders,
+      pois: this.pois,
+    });
+    this.player.sheltered = windShelter.sheltered;
+    this.player.shelterSource = windShelter.source;
 
     const isRested = this.player.restedBonusTimer > 0;
     if (isRested) {
@@ -2056,7 +2075,7 @@ export class GameSimulation {
         w.timeInPhase = 0;
         w.phaseDuration = 28;
         w.windAngle = Math.random() * Math.PI * 2;
-        this.pushNotification('SANDSTORM APPROACHING — Return to your Crawler or seek shelter!', 'warn', 7.0);
+        this.pushNotification('SANDSTORM APPROACHING — Check wind direction & get behind walls, rocks, buildings, or your Crawler!', 'warn', 7.0);
       }
     } else if (w.phase === 'warning') {
       w.intensity = Math.min(0.45, (w.timeInPhase / w.phaseDuration) * 0.45);
@@ -2064,7 +2083,7 @@ export class GameSimulation {
         w.phase = 'storm';
         w.timeInPhase = 0;
         w.phaseDuration = 42;
-        this.pushNotification('SANDSTORM HIT! Shelter in your Crew House, Bulwark, Medbay, or Outpost!', 'danger', 6.0);
+        this.pushNotification('SANDSTORM HIT! Hide downwind behind rocks, walls, buildings, or your Crawler hull to block damage!', 'danger', 6.5);
       }
     } else if (w.phase === 'storm') {
       w.intensity = Math.min(1.0, w.intensity + dt * 0.35);

@@ -9,7 +9,7 @@ import {
 import { canPlaceGridItem, moveItemToPosition, quickTransferItem } from './inventory';
 import { GameSimulation } from './simulation';
 import { getTerrainHeight } from './terrain';
-import { ARMOR_SPECS, DECK_HEIGHT, isModuleComplete, MODULE_DEFS, MODULE_SCALE, WEAPON_SPECS } from './types';
+import { ARMOR_SPECS, DECK_HEIGHT, getDeckHalfWidth, isModuleComplete, MODULE_DEFS, MODULE_SCALE, WEAPON_SPECS } from './types';
 
 describe('Crawl v0.7 — Timed Construction, 9-POI Sparse Basin & Conquest', () => {
   it('starts on a 2x2 Mk I chassis with scavenged starter materials and pre-built Moisture Condenser', () => {
@@ -217,12 +217,15 @@ describe('Crawl v0.7 — Timed Construction, 9-POI Sparse Basin & Conquest', () 
     expect(sim.crawler.timber).toBeGreaterThan(timberBefore);
     expect(sim.quests.find((q) => q.id === 'outpost_trade')?.completed).toBe(true);
 
-    // Sandstorm shelter check
+    // Sandstorm shelter check: standing downwind behind the completed Cargo Silo blocks the storm!
     sim.weather.phase = 'storm';
     sim.weather.intensity = 1.0;
+    sim.weather.windAngle = 0; // Wind blowing +X (East), so standing East (+X) of Cargo Silo at (1,0) is sheltered!
     sim.player.onCrawler = true;
+    const cargoTile = sim.getTileLocalCenter(1, 0);
+    const behindCargo = sim.localToWorld(cargoTile.lx + 10, DECK_HEIGHT, cargoTile.lz);
     const hpSheltered = sim.player.health;
-    sim.step(0.1, sim.crawler.x, sim.crawler.z, false);
+    sim.step(0.1, behindCargo.x, behindCargo.z, false, behindCargo.y);
     expect(sim.player.sheltered).toBe(true);
     expect(sim.player.health).toBe(hpSheltered);
   });
@@ -513,19 +516,100 @@ describe('Crawl v0.7 — Timed Construction, 9-POI Sparse Basin & Conquest', () 
     expect(sim.player.nutrition).toBeGreaterThan(70);
     expect(sim.crawler.foodReserve).toBeLessThan(foodBefore);
 
-    // Major Desert Town AND Cave both shelter the player on foot from haboob sandstorms!
+    // Hiding downwind behind a Major Desert Town building OR inside a Cave shelters the player from haboob sandstorms!
     sim.player.onCrawler = false;
     sim.weather.phase = 'storm';
     sim.weather.intensity = 1.0;
-    const hpTown = sim.player.health;
-    sim.step(0.1, ironspire.x, ironspire.z, false);
-    expect(sim.player.sheltered).toBe(true);
-    expect(sim.player.health).toBe(hpTown);
+    sim.weather.windAngle = 0; // Wind blowing East (+X)
+    const townHall = sim.worldColliders.find((c) => c.tag === 'town_hall' && c.kind === 'obb')!;
+    expect(townHall.kind).toBe('obb');
+    if (townHall.kind === 'obb') {
+      const shelterX = townHall.cx + townHall.halfW + 3.5;
+      const shelterZ = townHall.cz;
+      const hpTown = sim.player.health;
+      sim.step(0.1, shelterX, shelterZ, false, getTerrainHeight(shelterX, shelterZ));
+      expect(sim.player.sheltered).toBe(true);
+      expect(sim.player.shelterSource).toBe('cover');
+      expect(sim.player.health).toBe(hpTown);
+    }
 
     const cave = sim.pois.find((p) => p.kind === 'cave')!;
     const hpCave = sim.player.health;
-    sim.step(0.1, cave.x, cave.z, false);
+    sim.step(0.1, cave.x, cave.z, false, getTerrainHeight(cave.x, cave.z));
     expect(sim.player.sheltered).toBe(true);
+    expect(sim.player.shelterSource).toBe('cave');
     expect(sim.player.health).toBe(hpCave);
+  });
+
+  it('collides sandstorms with world objects, Bulwark Walls, and Crawler hull so hiding downwind stops HP damage', () => {
+    const sim = new GameSimulation();
+    sim.weather.phase = 'storm';
+    sim.weather.intensity = 1.0;
+    sim.weather.windAngle = 0; // Wind blowing East (+X), upwind is West (-X)
+    sim.player.hydration = 100;
+    sim.player.nutrition = 100;
+
+    // 1. Standing exposed in open desert far from cover -> takes storm HP damage
+    const openX = 500;
+    const openZ = 500;
+    sim.player.onCrawler = false;
+    sim.player.health = 100;
+    sim.step(0.5, openX, openZ, false, getTerrainHeight(openX, openZ));
+    expect(sim.player.sheltered).toBe(false);
+    expect(sim.player.shelterSource).toBe('none');
+    expect(sim.player.health).toBeLessThan(100);
+
+    // 2. Standing downwind (+X) behind a solid world bunker -> sheltered, 0 HP damage!
+    const bunker = sim.worldColliders.find((c) => c.tag === 'outpost_bunker' && c.kind === 'obb')!;
+    expect(bunker.kind).toBe('obb');
+    if (bunker.kind === 'obb') {
+      const leeX = bunker.cx + bunker.halfW + 3;
+      const leeZ = bunker.cz;
+      sim.player.health = 85;
+      sim.step(0.5, leeX, leeZ, false, getTerrainHeight(leeX, leeZ));
+      expect(sim.player.sheltered).toBe(true);
+      expect(sim.player.shelterSource).toBe('cover');
+      expect(sim.player.health).toBe(85);
+
+      // Stepping to the upwind (-X) side of the exact same bunker -> exposed & takes HP damage!
+      const windwardX = bunker.cx - bunker.halfW - 3;
+      sim.step(0.5, windwardX, leeZ, false, getTerrainHeight(windwardX, leeZ));
+      expect(sim.player.sheltered).toBe(false);
+      expect(sim.player.health).toBeLessThan(85);
+    }
+
+    // 3. Standing downwind behind a completed Bulwark Wall on the Crawler deck -> sheltered, 0 HP damage!
+    sim.crawler.alloy += 200;
+    sim.crawler.scrap += 200;
+    sim.crawler.timber += 200;
+    expect(sim.placeModule('wall', 1, 0, 0, true).ok).toBe(true);
+    sim.weather.windAngle = Math.PI / 2; // Wind blowing South (+Z), wall runs along X at negative local Z
+    sim.player.onCrawler = true;
+    const wallTile = sim.getTileLocalCenter(1, 0);
+
+    const behindWall = sim.localToWorld(wallTile.lx, DECK_HEIGHT, wallTile.lz + 2);
+    sim.player.health = 80;
+    sim.step(0.5, behindWall.x, behindWall.z, false, behindWall.y);
+    expect(sim.player.sheltered).toBe(true);
+    expect(sim.player.shelterSource).toBe('cover');
+    expect(sim.player.health).toBe(80);
+
+    // Stepping to the upwind (-Z) side in front of the Bulwark Wall -> exposed & takes HP damage!
+    const inFrontOfWall = sim.localToWorld(wallTile.lx, DECK_HEIGHT, wallTile.lz - 12);
+    sim.step(0.5, inFrontOfWall.x, inFrontOfWall.z, false, inFrontOfWall.y);
+    expect(sim.player.sheltered).toBe(false);
+    expect(sim.player.health).toBeLessThan(80);
+
+    // 4. Standing on foot downwind (+X) behind the colossal Crawler hull -> sheltered, 0 HP damage!
+    sim.weather.windAngle = 0; // Wind blowing East (+X)
+    sim.player.onCrawler = false;
+    const crawlerHalfW = getDeckHalfWidth(sim.crawler.cols) + 3.6;
+    const behindCrawlerX = sim.crawler.x + crawlerHalfW + 6;
+    const behindCrawlerZ = sim.crawler.z;
+    sim.player.health = 75;
+    sim.step(0.5, behindCrawlerX, behindCrawlerZ, false, getTerrainHeight(behindCrawlerX, behindCrawlerZ));
+    expect(sim.player.sheltered).toBe(true);
+    expect(sim.player.shelterSource).toBe('crawler');
+    expect(sim.player.health).toBe(75);
   });
 });

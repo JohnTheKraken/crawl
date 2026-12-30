@@ -725,7 +725,7 @@ function tick(now: number): void {
       (player.keys.has('KeyW') || player.keys.has('KeyA') || player.keys.has('KeyS') || player.keys.has('KeyD')) &&
       sim.player.stamina > 3;
 
-    delta = sim.step(dt, player.pos.x, player.pos.z, sprintHeld);
+    delta = sim.step(dt, player.pos.x, player.pos.z, sprintHeld, player.pos.y);
     if (delta.gameOverReason) {
       gameOverReason = delta.gameOverReason;
       mode = 'gameover';
@@ -789,7 +789,10 @@ function tick(now: number): void {
   entitiesVisuals.syncBackpacks(sim.deployedBackpacks, dt);
   entitiesVisuals.syncEnemies(combatAI.enemies, dt);
   entitiesVisuals.updateFX(dt);
-  desertWorld.update(dt, camera.position, sim.weather, sim.timeOfDay);
+  desertWorld.update(dt, camera.position, sim.weather, sim.timeOfDay, {
+    worldColliders: sim.worldColliders,
+    crawler: sim.crawler,
+  });
 
   if (isSimRunning) {
     sound.updateAmbience(
@@ -797,6 +800,7 @@ function tick(now: number): void {
       sim.hasActiveFuelPower(),
       sim.player.distanceFromCrawler,
       sim.weather.intensity,
+      sim.player.sheltered,
     );
   }
 
