@@ -20,6 +20,7 @@ export interface CannonVisualRef {
 export interface CrawlerVisuals {
   root: THREE.Group;
   helmLocalPos: THREE.Vector3;
+  cargoLockerLocalPos: THREE.Vector3;
   cannonRefs: Map<string, CannonVisualRef>;
   sync(
     crawler: CrawlerState,
@@ -65,6 +66,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
   const armoryGlowMat = new THREE.MeshBasicMaterial({ color: 0xff7043 });
 
   const helmLocalPos = new THREE.Vector3(0, DECK_HEIGHT, -12);
+  const cargoLockerLocalPos = new THREE.Vector3(3.6, DECK_HEIGHT, 9.0);
   const cannonRefs = new Map<string, CannonVisualRef>();
   const wheelMeshes: THREE.Mesh[] = [];
   const exhaustStacks: THREE.Vector3[] = [];
@@ -307,6 +309,31 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       curb.rotation.x = rampAngle;
       chassisGroup.add(curb);
     }
+
+    // 8. DECK CARGO INTAKE LOCKER (Right beside the rear boarding ramp for fast backpack offloading!)
+    const lockerX = 3.7;
+    const lockerZ = deckL / 2 - 1.05;
+    cargoLockerLocalPos.set(lockerX, DECK_HEIGHT, lockerZ);
+    const lockerGroup = new THREE.Group();
+    lockerGroup.position.set(lockerX, DECK_HEIGHT, lockerZ);
+
+    const lockerBody = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.2), darkSteelMat);
+    lockerBody.position.y = 0.75;
+    lockerBody.castShadow = true;
+    lockerGroup.add(lockerBody);
+
+    const lockerTrim = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.22, 1.25), hazardMat);
+    lockerTrim.position.y = 1.52;
+    lockerGroup.add(lockerTrim);
+
+    const lockerScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.9, 0.42, 0.08),
+      new THREE.MeshBasicMaterial({ color: 0x38e2b5 }),
+    );
+    lockerScreen.position.set(0, 1.05, -0.62);
+    lockerGroup.add(lockerScreen);
+
+    chassisGroup.add(lockerGroup);
 
     builtCols = cols;
     builtRows = rows;
@@ -764,6 +791,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
   return {
     root,
     helmLocalPos,
+    cargoLockerLocalPos,
     cannonRefs,
     sync(
       crawler: CrawlerState,

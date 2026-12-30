@@ -746,6 +746,7 @@ export type ControlMode =
   | 'build'
   | 'armory'
   | 'smithy'
+  | 'inventory'
   | 'trade'
   | 'ledger'
   | 'paused'

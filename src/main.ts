@@ -3,9 +3,10 @@ import './style.css';
 import { SoundEngine } from './audio/soundEngine';
 import { CombatAISystem } from './engine/combatAI';
 import { InteractTarget, PlayerController } from './engine/playerController';
+import { GridContainer, moveItemToPosition, quickTransferItem } from './game/inventory';
 import { GameSimulation } from './game/simulation';
 import { ArmorId, ControlMode, ModuleType, POI, QuestId, WEAPON_ORDER, WeaponId } from './game/types';
-import { GameHUD } from './ui/hud';
+import { GameHUD, HeldInventoryItem } from './ui/hud';
 import { createCrawlerVisuals } from './world/crawlerVisuals';
 import { createDesertWorld } from './world/desertWorld';
 import { createEntitiesVisuals } from './world/entitiesVisuals';
@@ -39,6 +40,10 @@ player.resetOnDeck(sim);
 
 let mode: ControlMode = 'title';
 let activeOutpost: POI | null = null;
+let activeLootNodeId: string | null = null;
+let activeBackpackId: string | null = null;
+let cargoLockerOpen = false;
+let heldItem: HeldInventoryItem | null = null;
 let buildCol = 1;
 let buildRow = 0;
 let buildType: ModuleType = 'cannon';
@@ -59,6 +64,54 @@ function exitLock(): void {
   }
 }
 
+function closeInventoryContext(): void {
+  activeLootNodeId = null;
+  activeBackpackId = null;
+  cargoLockerOpen = false;
+  heldItem = null;
+}
+
+function resolveContainerById(containerId: string): GridContainer | null {
+  if (containerId === sim.pockets.id) return sim.pockets;
+  if (sim.wornBackpack && containerId === sim.wornBackpack.id) return sim.wornBackpack;
+  const dp = sim.getDeployedBackpackById(containerId);
+  if (dp) return dp.backpack;
+  for (const c of sim.nodeContainers.values()) {
+    if (c.id === containerId) return c;
+  }
+  return null;
+}
+
+function pickQuickTransferDestination(srcId: string): GridContainer | null {
+  const nearbyPack =
+    (activeBackpackId ? sim.getDeployedBackpackById(activeBackpackId) : null) ??
+    sim.getNearbyDeployedBackpack(player.pos.x, player.pos.z, 7.0);
+  const secondaryPack = nearbyPack
+    ? sim.deployedBackpacks.find(
+        (d) =>
+          d.backpack.id !== nearbyPack.backpack.id &&
+          Math.hypot(player.pos.x - d.x, player.pos.z - d.z) < 7.0,
+      ) ?? null
+    : null;
+
+  // From a World Loot Cache -> prefer nearby Deployed Backpack, fallback to Belt Pockets
+  if (srcId.startsWith('cache_')) {
+    return nearbyPack ? nearbyPack.backpack : sim.pockets;
+  }
+  // From Belt Pockets -> transfer into nearby Deployed Backpack
+  if (srcId === sim.pockets.id) {
+    return nearbyPack ? nearbyPack.backpack : null;
+  }
+  // From a Deployed Backpack -> transfer into second Deployed Backpack (if looting another pack!) or Belt Pockets
+  if (nearbyPack && srcId === nearbyPack.backpack.id) {
+    return secondaryPack ? secondaryPack.backpack : sim.pockets;
+  }
+  if (secondaryPack && srcId === secondaryPack.backpack.id) {
+    return nearbyPack ? nearbyPack.backpack : sim.pockets;
+  }
+  return sim.pockets;
+}
+
 function resetWholeGame(): void {
   scene.clear();
   scene.add(camera);
@@ -70,6 +123,7 @@ function resetWholeGame(): void {
   combatAI = new CombatAISystem(sim);
   player.resetOnDeck(sim);
   activeOutpost = null;
+  closeInventoryContext();
   buildCol = 1;
   buildRow = 0;
   buildType = 'cannon';
@@ -78,7 +132,7 @@ function resetWholeGame(): void {
   mode = 'foot';
   requestLock();
   sim.pushNotification(
-    'Walk onto any open deck plot [E] or press [B] to construct Cannons, Walls, Houses, Armories, or Smithies!',
+    'Press [G] to deploy your Backpack onto the ground, [I] for Rig/Pack, [E] to Search Caches or Build on Plots!',
     'info',
     7.5,
   );
@@ -91,7 +145,7 @@ const hud = new GameHUD(uiRoot, {
     player.resetOnDeck(sim);
     requestLock();
     sim.pushNotification(
-      'Welcome aboard! Walk onto an empty deck plot [E] or press [B] to build a Cannon, Bulwark Wall, House, Armory, or Smithy.',
+      'Welcome aboard! Drop your backpack [G] when scavenging to pack loot grids, or walk onto a deck plot [E] to build!',
       'info',
       7.5,
     );
@@ -102,6 +156,7 @@ const hud = new GameHUD(uiRoot, {
   onCloseModal() {
     mode = 'foot';
     activeOutpost = null;
+    closeInventoryContext();
     requestLock();
   },
   onRequestPointerLock() {
@@ -145,6 +200,127 @@ const hud = new GameHUD(uiRoot, {
     const res = sim.forgeHullPlating();
     sound.playUI(res.ok ? 'build' : 'warn');
   },
+  onDeployBackpack() {
+    const res = sim.deployWornBackpack(player.pos.x, player.pos.y, player.pos.z, player.yaw);
+    if (res.ok) {
+      const latest = sim.deployedBackpacks[sim.deployedBackpacks.length - 1];
+      if (latest && !activeBackpackId) {
+        activeBackpackId = latest.backpack.id;
+      }
+      sound.playUI('build');
+    } else {
+      sound.playUI('warn');
+    }
+  },
+  onEquipBackpack(packId: string) {
+    heldItem = null;
+    const res = sim.equipDeployedBackpack(packId);
+    if (res.ok) {
+      if (activeBackpackId === packId && !sim.getDeployedBackpackById(packId)) {
+        activeBackpackId = null;
+      }
+      sound.playUI('loot');
+    } else {
+      sound.playUI('warn');
+    }
+  },
+  onOffloadToCrawler(containerId: string) {
+    heldItem = null;
+    const container = resolveContainerById(containerId);
+    if (!container) return;
+    const res = sim.offloadContainerToCrawler(container);
+    sound.playUI(res.ok ? 'coin' : 'warn');
+  },
+  onGridItemClick(containerId: string, itemId: string, shiftKey: boolean) {
+    const src = resolveContainerById(containerId);
+    if (!src) return;
+
+    if (shiftKey) {
+      heldItem = null;
+      const dst = pickQuickTransferDestination(containerId);
+      if (!dst || dst.id === src.id) {
+        sim.pushNotification('Deploy your backpack [G] onto the ground first to pack large items!', 'warn', 4.0);
+        sound.playUI('warn');
+        return;
+      }
+      const res = quickTransferItem(src, dst, itemId);
+      if (res.ok) {
+        if (activeLootNodeId) sim.syncHarvestNodeAfterLoot(activeLootNodeId);
+        sound.playUI('loot');
+      } else {
+        sim.pushNotification(res.message, 'warn', 3.5);
+        sound.playUI('warn');
+      }
+      return;
+    }
+
+    // Clicking an item while already holding one: cancel if same item, or attempt merge/stack on its tile!
+    if (heldItem) {
+      if (heldItem.itemId === itemId) {
+        heldItem = null;
+        return;
+      }
+      const targetItem = src.items.find((i) => i.id === itemId);
+      const heldSrc = resolveContainerById(heldItem.sourceContainerId);
+      if (targetItem && heldSrc) {
+        const res = moveItemToPosition(heldSrc, src, heldItem.itemId, targetItem.x, targetItem.y, heldItem.rotated);
+        if (res.ok) {
+          heldItem = null;
+          if (activeLootNodeId) sim.syncHarvestNodeAfterLoot(activeLootNodeId);
+          sound.playUI('loot');
+          return;
+        }
+      }
+    }
+
+    const clicked = src.items.find((i) => i.id === itemId);
+    if (!clicked) return;
+    heldItem = {
+      sourceContainerId: containerId,
+      itemId,
+      rotated: clicked.rotated,
+    };
+    sound.playUI('hit');
+  },
+  onGridCellClick(containerId: string, x: number, y: number) {
+    if (!heldItem) return;
+    const src = resolveContainerById(heldItem.sourceContainerId);
+    const dst = resolveContainerById(containerId);
+    if (!src || !dst) {
+      heldItem = null;
+      return;
+    }
+    const res = moveItemToPosition(src, dst, heldItem.itemId, x, y, heldItem.rotated);
+    if (res.ok) {
+      heldItem = null;
+      if (activeLootNodeId) sim.syncHarvestNodeAfterLoot(activeLootNodeId);
+      sound.playUI('loot');
+    } else {
+      sim.pushNotification(res.message, 'warn', 3.0);
+      sound.playUI('warn');
+    }
+  },
+  onRotateHeldItem() {
+    if (!heldItem) return;
+    heldItem = { ...heldItem, rotated: !heldItem.rotated };
+    sound.playUI('hit');
+  },
+  onCancelHeldItem() {
+    heldItem = null;
+  },
+  onUseGridItem(containerId: string, itemId: string) {
+    const container = resolveContainerById(containerId);
+    if (!container) return;
+    const res = sim.useGridItem(container, itemId);
+    if (res.ok) {
+      if (heldItem?.itemId === itemId) heldItem = null;
+      if (activeLootNodeId) sim.syncHarvestNodeAfterLoot(activeLootNodeId);
+      sound.playUI('loot');
+    } else {
+      sim.pushNotification(res.message, 'warn', 3.0);
+      sound.playUI('warn');
+    }
+  },
   onUpgradeChassis() {
     const res = sim.upgradeChassis();
     sound.playUI(res.ok ? 'build' : 'warn');
@@ -187,9 +363,17 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mousedown', (e) => {
+  if (e.button === 2 && mode === 'inventory' && heldItem) {
+    heldItem = null;
+    return;
+  }
   if (e.button !== 0) return;
   if (!player.pointerLocked) return;
   player.firing = true;
+});
+
+window.addEventListener('contextmenu', (e) => {
+  if (mode === 'inventory') e.preventDefault();
 });
 
 window.addEventListener('mouseup', (e) => {
@@ -214,9 +398,17 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (e.code === 'Escape') {
-    if (mode === 'build' || mode === 'armory' || mode === 'smithy' || mode === 'trade' || mode === 'ledger') {
+    if (
+      mode === 'build' ||
+      mode === 'armory' ||
+      mode === 'smithy' ||
+      mode === 'inventory' ||
+      mode === 'trade' ||
+      mode === 'ledger'
+    ) {
       mode = 'foot';
       activeOutpost = null;
+      closeInventoryContext();
       requestLock();
     } else if (mode === 'helm' || mode === 'cannon') {
       mode = 'foot';
@@ -227,6 +419,36 @@ window.addEventListener('keydown', (e) => {
     } else if (mode === 'foot') {
       mode = 'paused';
       exitLock();
+    }
+    return;
+  }
+
+  // Tarkov Inventory & Item Rotation Hotkeys
+  if (e.code === 'KeyI') {
+    if (mode === 'inventory') {
+      mode = 'foot';
+      closeInventoryContext();
+      requestLock();
+    } else if (mode === 'foot' || mode === 'helm') {
+      mode = 'inventory';
+      exitLock();
+    }
+    return;
+  }
+
+  if (mode === 'inventory') {
+    if (e.code === 'KeyR' && heldItem) {
+      heldItem = { ...heldItem, rotated: !heldItem.rotated };
+      sound.playUI('hit');
+    } else if (e.code === 'KeyG') {
+      const res = sim.deployWornBackpack(player.pos.x, player.pos.y, player.pos.z, player.yaw);
+      if (res.ok) {
+        const latest = sim.deployedBackpacks[sim.deployedBackpacks.length - 1];
+        if (latest && !activeBackpackId) activeBackpackId = latest.backpack.id;
+        sound.playUI('build');
+      } else {
+        sound.playUI('warn');
+      }
     }
     return;
   }
@@ -299,7 +521,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.code === 'KeyE') {
+  if (e.code === 'KeyG') {
+    const res = sim.deployWornBackpack(player.pos.x, player.pos.y, player.pos.z, player.yaw);
+    sound.playUI(res.ok ? 'build' : 'warn');
+  } else if (e.code === 'KeyE') {
     handleInteract();
   } else if (e.code === 'KeyQ') {
     const res = sim.drinkWater();
@@ -334,13 +559,24 @@ function handleInteract(): void {
   const target = currentInteractTarget;
   if (!target) return;
 
-  if (target.kind === 'helm') {
+  if (target.kind === 'backpack') {
+    closeInventoryContext();
+    activeBackpackId = target.packId;
+    mode = 'inventory';
+    exitLock();
+    sound.playUI('loot');
+  } else if (target.kind === 'cargo_locker') {
+    closeInventoryContext();
+    cargoLockerOpen = true;
+    mode = 'inventory';
+    exitLock();
+    sound.playUI('loot');
+  } else if (target.kind === 'helm') {
     mode = 'helm';
     player.yaw = sim.crawler.yaw;
     player.pitch = -0.08;
     sound.playUI('loot');
   } else if (target.kind === 'plot') {
-    // Directly open Deck Plot Architect centered on the exact plot the player is standing on!
     buildCol = target.col;
     buildRow = target.row;
     mode = 'build';
@@ -366,8 +602,13 @@ function handleInteract(): void {
       sound.playUI(res.ok ? 'loot' : 'warn');
     }
   } else if (target.kind === 'node') {
-    const res = sim.harvestNode(target.nodeId);
-    sound.playUI(res.ok ? 'loot' : 'warn');
+    // Open searchable Tarkov loot cache grid alongside any nearby deployed backpack!
+    closeInventoryContext();
+    activeLootNodeId = target.nodeId;
+    sim.openHarvestNodeContainer(target.nodeId);
+    mode = 'inventory';
+    exitLock();
+    sound.playUI('loot');
   } else if (target.kind === 'outpost') {
     activeOutpost = target.poi;
     mode = 'trade';
@@ -420,7 +661,8 @@ function tick(now: number): void {
     mode === 'cannon' ||
     mode === 'build' ||
     mode === 'armory' ||
-    mode === 'smithy';
+    mode === 'smithy' ||
+    mode === 'inventory';
 
   let delta = { crawlerDx: 0, crawlerDy: 0, crawlerDz: 0, crawlerDyaw: 0, gameOverReason: null as string | null };
 
@@ -457,6 +699,7 @@ function tick(now: number): void {
     combatAI.update(dt, player.pos, player.mountedCannonId, crawlerVisuals, entitiesVisuals, combatCallbacks);
   }
   entitiesVisuals.syncNodes(sim.nodes, dt);
+  entitiesVisuals.syncBackpacks(sim.deployedBackpacks, dt);
   entitiesVisuals.syncEnemies(combatAI.enemies, dt);
   entitiesVisuals.updateFX(dt);
   desertWorld.update(dt, camera.position, sim.weather, sim.timeOfDay);
@@ -487,6 +730,10 @@ function tick(now: number): void {
       pointerLocked: player.pointerLocked,
       interactTarget: currentInteractTarget,
       activeOutpost,
+      activeLootNodeId,
+      activeBackpackId,
+      cargoLockerOpen,
+      heldItem,
       enemies: combatAI.enemies,
       buildCol,
       buildRow,

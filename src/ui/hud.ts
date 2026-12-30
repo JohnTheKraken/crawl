@@ -1,4 +1,13 @@
 import { InteractTarget } from '../engine/playerController';
+import {
+  canPlaceGridItem,
+  getContainerWeight,
+  getItemDims,
+  getItemWeight,
+  getUsedCellsCount,
+  GRID_ITEM_SPECS,
+  GridContainer,
+} from '../game/inventory';
 import { formatMaterialCost, GameSimulation } from '../game/simulation';
 import {
   ARMOR_ORDER,
@@ -19,6 +28,12 @@ import {
   WORLD_RADIUS,
 } from '../game/types';
 
+export interface HeldInventoryItem {
+  sourceContainerId: string;
+  itemId: string;
+  rotated: boolean;
+}
+
 export interface HUDCallbacks {
   onStartGame(): void;
   onRestartGame(): void;
@@ -34,6 +49,14 @@ export interface HUDCallbacks {
   onCraftAmmo(): void;
   onCraftArmor(id: ArmorId): void;
   onForgeHullPlating(): void;
+  onDeployBackpack(): void;
+  onEquipBackpack(packId: string): void;
+  onOffloadToCrawler(containerId: string): void;
+  onGridItemClick(containerId: string, itemId: string, shiftKey: boolean): void;
+  onGridCellClick(containerId: string, x: number, y: number): void;
+  onRotateHeldItem(): void;
+  onCancelHeldItem(): void;
+  onUseGridItem(containerId: string, itemId: string): void;
   onUpgradeChassis(): void;
   onBuyItem(itemId: string): void;
   onSellItem(itemId: string): void;
@@ -65,6 +88,10 @@ export class GameHUD {
     pointerLocked: boolean;
     interactTarget: InteractTarget | null;
     activeOutpost: POI | null;
+    activeLootNodeId: string | null;
+    activeBackpackId: string | null;
+    cargoLockerOpen: boolean;
+    heldItem: HeldInventoryItem | null;
     enemies: EnemyState[];
     buildCol: number;
     buildRow: number;
@@ -79,6 +106,14 @@ export class GameHUD {
     if (this.damageFlashTimer > 0) this.damageFlashTimer = Math.max(0, this.damageFlashTimer - opts.dt);
 
     if (mode !== 'foot' && mode !== 'helm' && mode !== 'cannon') {
+      const packSig = sim.deployedBackpacks
+        .map((d) => `${d.backpack.id}:${d.backpack.items.map((i) => `${i.id}@${i.x},${i.y},${i.rotated ? 1 : 0},${i.quantity}`).join(';')}`)
+        .join('/');
+      const lootContainer = opts.activeLootNodeId ? sim.openHarvestNodeContainer(opts.activeLootNodeId) : null;
+      const lootSig = lootContainer
+        ? lootContainer.items.map((i) => `${i.id}@${i.x},${i.y},${i.quantity}`).join(';')
+        : '';
+
       const sig = [
         mode,
         opts.buildCol,
@@ -101,6 +136,17 @@ export class GameHUD {
         sim.player.equippedArmor,
         sim.player.unlockedArmors.join(','),
         sim.player.ammo,
+        Math.floor(sim.player.health),
+        Math.floor(sim.player.hydration),
+        sim.pockets.items.map((i) => `${i.id}@${i.x},${i.y},${i.quantity}`).join(';'),
+        sim.wornBackpack?.id ?? 'none',
+        sim.wornBackpack?.items.length ?? 0,
+        packSig,
+        opts.activeLootNodeId ?? '',
+        lootSig,
+        opts.activeBackpackId ?? '',
+        opts.cargoLockerOpen ? '1' : '0',
+        opts.heldItem ? `${opts.heldItem.sourceContainerId}:${opts.heldItem.itemId}:${opts.heldItem.rotated ? 1 : 0}` : '',
         opts.activeOutpost?.id ?? '',
         sim.quests.map((q) => `${q.progress}:${q.completed}:${q.claimed}`).join(','),
         opts.muted ? '1' : '0',
@@ -123,6 +169,16 @@ export class GameHUD {
         this.renderArmoryModal(sim);
       } else if (mode === 'smithy') {
         this.renderSmithyModal(sim);
+      } else if (mode === 'inventory') {
+        this.renderInventoryModal(
+          sim,
+          opts.playerX,
+          opts.playerZ,
+          opts.activeLootNodeId,
+          opts.activeBackpackId,
+          opts.cargoLockerOpen,
+          opts.heldItem,
+        );
       } else if (mode === 'trade' && opts.activeOutpost) {
         this.renderTradeModal(sim, opts.activeOutpost);
       } else if (mode === 'ledger') {
@@ -143,23 +199,23 @@ export class GameHUD {
     this.root.innerHTML = `
       <div class="title-overlay">
         <div>
-          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.2</span>
+          <span class="title-badge">DESERT MOBILE-BASE SURVIVAL · v0.3</span>
         </div>
         <div class="title-hero">
           <div class="title-logo">CRAWL</div>
           <p class="title-sub">
             Command a colossal tracked fortress grinding slowly across an unforgiving desert basin.
-            Scavenge Scrap, Timber, Alloy, and Cloth from desert wrecks—then build Cannons, Defensive Bulwark Walls,
-            Crew Houses, Armories, and Smithy Forges directly onto your expanding platform plots.
+            Deploy your tactical backpack onto the sand to scavenge and pack multi-cell loot grids, haul it back to your
+            Crawler, and construct Cannons, blocking Bulwark Walls, Crew Houses, Armories, and Smithies on your deck plots.
           </p>
           <div class="title-pillars">
             <div class="pillar-card">
-              <strong>BUILD ON DECK PLOTS</strong>
-              Walk onto any open plot [E] or press [B] to construct Cannons, Walls, Houses, Armories &amp; Smithies.
+              <strong>DEPLOYABLE TARKOV BACKPACK</strong>
+              Drop your 3D rucksack on the ground [G], rotate &amp; pack scavenged loot grids, put it back on [E], and offload at deck.
             </div>
             <div class="pillar-card">
-              <strong>PHYSICAL WALL DEFENSE</strong>
-              Rotate Bulwark Walls along exposed edges to physically block Raider gunfire aimed at you &amp; your buildings.
+              <strong>BUILD ON DECK PLOTS</strong>
+              Walk onto any open plot [E] or press [B] to construct Cannons, Bulwark Walls, Houses, Armories &amp; Smithies.
             </div>
             <div class="pillar-card">
               <strong>ARMORY &amp; SMITHY CRAFTING</strong>
@@ -173,7 +229,7 @@ export class GameHUD {
           <button id="btn-start-crawl" class="btn-primary">BOARD THE CRAWLER</button>
         </div>
         <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-dim);">
-          WASD Move · E Interact / Build on Plot / Craft · B Deck Architect · 1-4 Switch Weapons · TAB Map &amp; Upgrades · H Foghorn
+          WASD Move · G Deploy Backpack · I Rig/Inventory · E Search/Equip/Build · B Deck Plots · TAB Map &amp; Upgrades · H Foghorn
         </div>
       </div>
     `;
@@ -211,6 +267,20 @@ export class GameHUD {
         angle: angToCrawler,
         color: '#ffb703',
       });
+    }
+
+    // Compass beacon for deployed backpacks (your dropped pack always visible, nearby drifter packs within 90m)
+    for (const dp of sim.deployedBackpacks) {
+      const dPack = Math.hypot(dp.x - playerX, dp.z - playerZ);
+      const isYours = dp.backpack.ownerLabel === 'Your Pack';
+      if (isYours || dPack < 95) {
+        const ang = Math.atan2(-(dp.x - playerX), -(dp.z - playerZ));
+        compassMarkers.push({
+          label: `${isYours ? '▣ YOUR PACK' : '▣ PACK'} ${Math.round(dPack)}m`,
+          angle: ang,
+          color: isYours ? '#ffe066' : '#38e2b5',
+        });
+      }
     }
 
     for (const poi of sim.pois) {
@@ -269,6 +339,16 @@ export class GameHUD {
       .toString()
       .padStart(2, '0');
 
+    const packHudHtml = sim.wornBackpack
+      ? `<div class="pack-hud-pill hud-box">
+          <span style="color:${sim.wornBackpack.accentHex};font-weight:700;">PACK WORN · ${sim.wornBackpack.cols}×${sim.wornBackpack.rows}</span>
+          <span>${getUsedCellsCount(sim.wornBackpack)}/${sim.wornBackpack.cols * sim.wornBackpack.rows} · ${getContainerWeight(sim.wornBackpack).toFixed(1)}kg</span>
+        </div>`
+      : `<div class="pack-hud-pill hud-box" style="border-color:rgba(56,226,181,0.65);color:#ccffef;">
+          <span>PACK DEPLOYED ON GROUND</span>
+          <span>+5% AGILITY</span>
+        </div>`;
+
     const vignetteAlpha = Math.max(this.damageFlashTimer * 1.4, p.hydration < 18 ? 0.35 : 0);
     const stormEdge = w.intensity * 0.45;
     const vignetteStyle =
@@ -306,6 +386,7 @@ export class GameHUD {
             <span class="weather-pill ${weatherClass}">${weatherLabel}</span>
             <span>${p.sheltered ? 'SHELTERED' : 'EXPOSED'}</span>
           </div>
+          ${packHudHtml}
           ${
             p.restedBonusTimer > 0
               ? `<div class="weather-card hud-box" style="border-color:rgba(232,185,106,0.65);color:#ffe4a3;">
@@ -388,12 +469,12 @@ export class GameHUD {
             </span>
           </div>
           <div class="controls-mini">
-            <span class="key-chip">[E] Build/Use</span>
-            <span class="key-chip">[B] Deck Grid</span>
-            <span class="key-chip">[1-4] Weapons</span>
+            <span class="key-chip">[G] Drop Pack</span>
+            <span class="key-chip">[I] Rig/Pack</span>
+            <span class="key-chip">[E] Loot/Use</span>
+            <span class="key-chip">[B] Build Deck</span>
             <span class="key-chip">[Q] Drink</span>
-            <span class="key-chip">[F] Weld</span>
-            <span class="key-chip">[TAB] Map/Upgrades</span>
+            <span class="key-chip">[TAB] Map</span>
           </div>
         </div>
 
@@ -647,6 +728,359 @@ export class GameHUD {
     this.root.querySelector('#btn-smithy-repair-mods')?.addEventListener('click', () => this.cb.onRepairAllModules());
     this.root.querySelectorAll<HTMLButtonElement>('[data-craft-armor]').forEach((b) => {
       b.addEventListener('click', () => this.cb.onCraftArmor(b.dataset.craftArmor as ArmorId));
+    });
+  }
+
+  private renderGridHtml(container: GridContainer, heldItem: HeldInventoryItem | null, sim: GameSimulation): string {
+    const cellPx = 54;
+    const gapPx = 2;
+    const padPx = 3;
+
+    // Resolve the actual item being held (if any) so we can highlight valid drop cells!
+    let heldKind: GridContainer['items'][number]['kind'] | null = null;
+    if (heldItem) {
+      const findIn = (c: GridContainer | null | undefined) => c?.items.find((i) => i.id === heldItem.itemId);
+      const found =
+        findIn(sim.pockets) ??
+        findIn(sim.wornBackpack) ??
+        sim.deployedBackpacks.map((d) => findIn(d.backpack)).find(Boolean) ??
+        Array.from(sim.nodeContainers.values()).map((c) => findIn(c)).find(Boolean);
+      heldKind = found?.kind ?? null;
+    }
+
+    let cellsHtml = '';
+    for (let y = 0; y < container.rows; y++) {
+      for (let x = 0; x < container.cols; x++) {
+        const canDrop =
+          heldItem && heldKind
+            ? canPlaceGridItem(
+                container,
+                heldKind,
+                x,
+                y,
+                heldItem.rotated,
+                heldItem.sourceContainerId === container.id ? heldItem.itemId : undefined,
+              )
+            : false;
+        cellsHtml += `<div class="tarkov-cell ${canDrop ? 'can-drop' : ''}" data-grid-cell="${container.id}" data-cx="${x}" data-cy="${y}"></div>`;
+      }
+    }
+
+    const itemsHtml = container.items
+      .map((item) => {
+        const spec = GRID_ITEM_SPECS[item.kind];
+        const dims = getItemDims(item);
+        const left = padPx + item.x * (cellPx + gapPx);
+        const top = padPx + item.y * (cellPx + gapPx);
+        const width = dims.w * cellPx + (dims.w - 1) * gapPx;
+        const height = dims.h * cellPx + (dims.h - 1) * gapPx;
+        const isHeld = heldItem?.itemId === item.id;
+        return `
+          <div
+            class="tarkov-item ${isHeld ? 'held' : ''}"
+            data-grid-item="${container.id}"
+            data-item-id="${item.id}"
+            title="${spec.name} (${dims.w}×${dims.h}, ${getItemWeight(item)}kg) — Click to pick up, Shift+Click to quick-transfer"
+            style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;border-color:${spec.accentHex};background:${spec.bgHex};"
+          >
+            <div class="tarkov-item-top">
+              <span style="color:${spec.accentHex}">${spec.shortName}</span>
+              ${dims.w >= 2 ? `<span style="color:var(--text-dim)">${dims.w}×${dims.h}</span>` : ''}
+            </div>
+            <div class="tarkov-item-bottom">
+              <span>×${item.quantity}</span>
+              ${
+                spec.usable
+                  ? `<button class="tarkov-use-btn" data-use-container="${container.id}" data-use-item="${item.id}">USE</button>`
+                  : `<span style="font-size:9px;color:var(--text-dim)">${getItemWeight(item)}kg</span>`
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    return `
+      <div class="tarkov-grid-wrap" style="grid-template-columns: repeat(${container.cols}, ${cellPx}px);">
+        ${cellsHtml}
+        ${itemsHtml}
+      </div>
+    `;
+  }
+
+  private renderInventoryModal(
+    sim: GameSimulation,
+    playerX: number,
+    playerZ: number,
+    activeLootNodeId: string | null,
+    activeBackpackId: string | null,
+    cargoLockerOpen: boolean,
+    heldItem: HeldInventoryItem | null,
+  ): void {
+    const lootCache = activeLootNodeId ? sim.openHarvestNodeContainer(activeLootNodeId) : null;
+    const focusedDeployed = activeBackpackId ? sim.getDeployedBackpackById(activeBackpackId) : null;
+    const nearbyDeployed = focusedDeployed ?? sim.getNearbyDeployedBackpack(playerX, playerZ, 7.0);
+
+    // Also allow looting a second nearby deployed backpack (e.g. your dropped pack beside a Fallen Drifter's pack!)
+    const secondaryDeployed =
+      nearbyDeployed
+        ? sim.deployedBackpacks.find(
+            (d) =>
+              d.backpack.id !== nearbyDeployed.backpack.id &&
+              Math.hypot(playerX - d.x, playerZ - d.z) < 7.0,
+          ) ?? null
+        : null;
+
+    // Resolve held item info for top guidance bar
+    let heldBanner = '';
+    if (heldItem) {
+      const findIn = (c: GridContainer | null | undefined) => c?.items.find((i) => i.id === heldItem.itemId);
+      const found =
+        findIn(sim.pockets) ??
+        findIn(sim.wornBackpack) ??
+        sim.deployedBackpacks.map((d) => findIn(d.backpack)).find(Boolean) ??
+        Array.from(sim.nodeContainers.values()).map((c) => findIn(c)).find(Boolean);
+      if (found) {
+        const spec = GRID_ITEM_SPECS[found.kind];
+        const dims = getItemDims({ kind: found.kind, rotated: heldItem.rotated });
+        heldBanner = `
+          <div class="tarkov-held-banner">
+            <span>HOLDING: <strong>${spec.name} ×${found.quantity}</strong> (${dims.w}×${dims.h}) — Click any highlighted cell to place</span>
+            <div style="display:flex;gap:8px;">
+              <button id="btn-rotate-item" class="btn-secondary">ROTATE [R]</button>
+              <button id="btn-cancel-held" class="btn-secondary btn-danger">CANCEL</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // Left column: Pockets + Worn Backpack status
+    const wornPackSection = sim.wornBackpack
+      ? `
+        <div class="tarkov-section">
+          <div class="tarkov-section-head">
+            <span class="tarkov-section-title" style="color:${sim.wornBackpack.accentHex}">
+              WORN: ${sim.wornBackpack.name.toUpperCase()} (${sim.wornBackpack.cols}×${sim.wornBackpack.rows})
+            </span>
+            <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);">
+              ${getUsedCellsCount(sim.wornBackpack)}/${sim.wornBackpack.cols * sim.wornBackpack.rows} cells · ${getContainerWeight(sim.wornBackpack).toFixed(1)}/${sim.wornBackpack.maxWeightKg}kg
+            </span>
+          </div>
+          <div class="tarkov-locked-box">
+            <div>
+              <strong>Backpack is strapped to your back.</strong> Deploy it onto the ground to open its grid, pack scavenged items, or drop weight before a fight.
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btn-deploy-pack" class="btn-primary" style="padding:9px 16px;font-size:12px;">
+                DEPLOY BACKPACK ON GROUND [G]
+              </button>
+              ${
+                sim.player.onCrawler || cargoLockerOpen
+                  ? `<button id="btn-offload-worn" class="btn-secondary" style="border-color:var(--accent-teal);color:#ccffef;">
+                      OFFLOAD PACK TO CRAWLER STORES
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>
+        </div>
+      `
+      : `
+        <div class="tarkov-section" style="border-color:rgba(56,226,181,0.5);">
+          <div class="tarkov-section-head">
+            <span class="tarkov-section-title" style="color:var(--accent-teal);">BACK SLOT EMPTY (+5% AGILITY)</span>
+            ${
+              nearbyDeployed
+                ? `<button class="btn-primary" style="padding:8px 14px;font-size:11.5px;" data-equip-pack="${nearbyDeployed.backpack.id}">
+                    PUT ON ${nearbyDeployed.backpack.name.toUpperCase()}
+                  </button>`
+                : ''
+            }
+          </div>
+          <div style="font-size:12px;color:var(--text-dim);">
+            ${
+              nearbyDeployed
+                ? 'Your deployed backpack is open on the ground in the right pane. Pack your loot, then click Put On to strap it back onto your back!'
+                : 'No backpack is currently worn or within reach. Follow the yellow PACK marker on your compass to retrieve your dropped rucksack.'
+            }
+          </div>
+        </div>
+      `;
+
+    // Right column sections: World Loot Cache, Deployed Ground Backpack(s), and/or Crawler Cargo Hold!
+    const rightSections: string[] = [];
+
+    if (cargoLockerOpen || sim.player.onCrawler) {
+      const c = sim.crawler;
+      rightSections.push(`
+        <div class="tarkov-section" style="border-color:rgba(56,226,181,0.55);background:rgba(16,28,24,0.75);">
+          <div class="tarkov-section-head">
+            <span class="tarkov-section-title" style="color:var(--accent-teal);">CRAWLER CARGO LOCKER (ABOARD DECK)</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btn-offload-pockets" class="btn-secondary">OFFLOAD POCKETS</button>
+              ${
+                nearbyDeployed
+                  ? `<button class="btn-primary" style="padding:7px 14px;font-size:11.5px;" data-offload-id="${nearbyDeployed.backpack.id}">OFFLOAD GROUND PACK → CRAWLER</button>`
+                  : ''
+              }
+            </div>
+          </div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;font-family:var(--font-mono);font-size:11.5px;color:var(--text-dim);">
+            <span>SCRAP <strong style="color:var(--text-main)">${Math.floor(c.scrap)}/${c.maxScrap}</strong></span>
+            <span>TIMBER <strong style="color:#d9a066">${Math.floor(c.timber)}</strong></span>
+            <span>ALLOY <strong style="color:#9ad1f5">${Math.floor(c.alloy)}</strong></span>
+            <span>CLOTH <strong style="color:#f0dfc4">${Math.floor(c.cloth)}</strong></span>
+            <span>FUEL <strong>${Math.floor(c.fuel)}/${c.maxFuel}L</strong></span>
+            <span>WATER <strong>${Math.floor(c.waterReserve)}/${c.maxWaterReserve}L</strong></span>
+            <span>RELICS <strong style="color:#ffd75e">${c.relics}</strong></span>
+          </div>
+        </div>
+      `);
+    }
+
+    if (lootCache) {
+      rightSections.push(`
+        <div class="tarkov-section" style="border-color:rgba(240,164,59,0.6);">
+          <div class="tarkov-section-head">
+            <span class="tarkov-section-title">SCAVENGE CACHE: ${lootCache.name.toUpperCase()}</span>
+            <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);">
+              Shift+Click to pack into ${nearbyDeployed ? nearbyDeployed.backpack.name : 'Belt Pockets'}
+            </span>
+          </div>
+          ${
+            lootCache.items.length > 0
+              ? this.renderGridHtml(lootCache, heldItem, sim)
+              : `<div style="font-family:var(--font-mono);font-size:12px;color:var(--accent-teal);padding:12px 0;">CACHE COMPLETELY LOOTED!</div>`
+          }
+        </div>
+      `);
+    }
+
+    if (nearbyDeployed) {
+      const bp = nearbyDeployed.backpack;
+      const isSwapping = Boolean(sim.wornBackpack);
+      rightSections.push(`
+        <div class="tarkov-section" style="border-color:${bp.accentHex};">
+          <div class="tarkov-section-head">
+            <div>
+              <span class="tarkov-section-title" style="color:${bp.accentHex}">
+                GROUND PACK: ${bp.name.toUpperCase()} (${bp.cols}×${bp.rows})
+              </span>
+              <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-dim);">
+                Owner: ${bp.ownerLabel} · ${getUsedCellsCount(bp)}/${bp.cols * bp.rows} cells · ${getContainerWeight(bp).toFixed(1)}/${bp.maxWeightKg}kg
+              </div>
+            </div>
+            <button class="btn-primary" style="padding:8px 14px;font-size:11.5px;" data-equip-pack="${bp.id}">
+              ${isSwapping ? 'SWAP BACKPACKS' : 'PUT BACKPACK ON'}
+            </button>
+          </div>
+          ${this.renderGridHtml(bp, heldItem, sim)}
+        </div>
+      `);
+    }
+
+    if (secondaryDeployed) {
+      const bp2 = secondaryDeployed.backpack;
+      rightSections.push(`
+        <div class="tarkov-section" style="border-color:${bp2.accentHex};">
+          <div class="tarkov-section-head">
+            <div>
+              <span class="tarkov-section-title" style="color:${bp2.accentHex}">
+                NEARBY PACK: ${bp2.ownerLabel.toUpperCase()} (${bp2.cols}×${bp2.rows})
+              </span>
+              <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-dim);">
+                ${bp2.name} · ${getContainerWeight(bp2).toFixed(1)}/${bp2.maxWeightKg}kg
+              </div>
+            </div>
+            <button class="btn-secondary" data-equip-pack="${bp2.id}">
+              ${sim.wornBackpack ? 'SWAP TO THIS PACK' : 'PUT ON'}
+            </button>
+          </div>
+          ${this.renderGridHtml(bp2, heldItem, sim)}
+        </div>
+      `);
+    }
+
+    if (!lootCache && !nearbyDeployed && !cargoLockerOpen && !sim.player.onCrawler) {
+      rightSections.push(`
+        <div class="tarkov-section">
+          <div class="tarkov-section-title">GROUND SPACE EMPTY</div>
+          <div style="font-size:12.5px;color:var(--text-dim);line-height:1.5;">
+            Deploy your backpack on the ground <strong>[G]</strong> to organize your rucksack, or walk up to a desert Salvage Cache or Fallen Drifter's Pack and press <strong>[E]</strong> to scavenge.
+          </div>
+        </div>
+      `);
+    }
+
+    this.root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="tarkov-modal">
+          <div class="modal-head">
+            <h2>TACTICAL RIG &amp; DEPLOYABLE BACKPACK</h2>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);">Click Pick/Place · [R] Rotate · Shift+Click Quick-Pack</span>
+              <button id="btn-close-inv" class="btn-secondary">CLOSE [I / ESC]</button>
+            </div>
+          </div>
+
+          ${heldBanner}
+
+          <div class="tarkov-columns">
+            <div class="tarkov-pane">
+              <div class="tarkov-section">
+                <div class="tarkov-section-head">
+                  <span class="tarkov-section-title">BELT POCKETS (4×1)</span>
+                  <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim);">
+                    Always worn · ${getContainerWeight(sim.pockets).toFixed(1)}kg
+                  </span>
+                </div>
+                ${this.renderGridHtml(sim.pockets, heldItem, sim)}
+              </div>
+              ${wornPackSection}
+            </div>
+
+            <div class="tarkov-pane">
+              ${rightSections.join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-close-inv')?.addEventListener('click', () => this.cb.onCloseModal());
+    this.root.querySelector('#btn-deploy-pack')?.addEventListener('click', () => this.cb.onDeployBackpack());
+    this.root.querySelector('#btn-rotate-item')?.addEventListener('click', () => this.cb.onRotateHeldItem());
+    this.root.querySelector('#btn-cancel-held')?.addEventListener('click', () => this.cb.onCancelHeldItem());
+    this.root.querySelector('#btn-offload-worn')?.addEventListener('click', () => {
+      if (sim.wornBackpack) this.cb.onOffloadToCrawler(sim.wornBackpack.id);
+    });
+    this.root.querySelector('#btn-offload-pockets')?.addEventListener('click', () => {
+      this.cb.onOffloadToCrawler(sim.pockets.id);
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-offload-id]').forEach((b) => {
+      b.addEventListener('click', () => this.cb.onOffloadToCrawler(b.dataset.offloadId!));
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-equip-pack]').forEach((b) => {
+      b.addEventListener('click', () => this.cb.onEquipBackpack(b.dataset.equipPack!));
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-use-item]').forEach((b) => {
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.cb.onUseGridItem(b.dataset.useContainer!, b.dataset.useItem!);
+      });
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-grid-item]').forEach((el) => {
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.cb.onGridItemClick(el.dataset.gridItem!, el.dataset.itemId!, ev.shiftKey);
+      });
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-grid-cell]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.cb.onGridCellClick(el.dataset.gridCell!, Number(el.dataset.cx), Number(el.dataset.cy));
+      });
     });
   }
 

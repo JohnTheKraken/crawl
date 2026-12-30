@@ -1,4 +1,14 @@
 import { buildWorldStaticColliders, resolveCircleVsStaticCollider, SolidCollider } from './collision';
+import {
+  autoAddItemToContainer,
+  BackpackContainer,
+  createBackpack,
+  DeployedBackpack,
+  getContainerWeight,
+  GRID_ITEM_SPECS,
+  GridContainer,
+  GridItemKind,
+} from './inventory';
 import { createInitialHarvestNodes, createInitialPOIs, getCrawlerSlopeAngles, getTerrainHeight } from './terrain';
 import {
   ARMOR_SPECS,
@@ -153,6 +163,10 @@ export class GameSimulation {
   pois: POI[];
   nodes: HarvestNode[];
   worldColliders: SolidCollider[];
+  pockets: GridContainer;
+  wornBackpack: BackpackContainer | null;
+  deployedBackpacks: DeployedBackpack[];
+  nodeContainers = new Map<string, GridContainer>();
   quests: Quest[];
   stats: GameStats;
   notifications: NotificationEntry[] = [];
@@ -166,6 +180,45 @@ export class GameSimulation {
     this.nodes = createInitialHarvestNodes(this.pois);
     this.worldColliders = buildWorldStaticColliders(this.pois, getTerrainHeight);
     this.quests = createInitialQuests();
+
+    // Tarkov-style 4x1 tactical rig pockets + wearable/deployable 5x4 Scavenger Field Pack
+    this.pockets = {
+      id: 'pockets',
+      name: 'Belt Pockets (4×1)',
+      cols: 4,
+      rows: 1,
+      items: [],
+    };
+    autoAddItemToContainer(this.pockets, 'canteen', 1);
+    autoAddItemToContainer(this.pockets, 'ammo', 12);
+
+    this.wornBackpack = createBackpack('scavenger', 'Your Pack');
+    autoAddItemToContainer(this.wornBackpack, 'medkit', 1);
+    autoAddItemToContainer(this.wornBackpack, 'canteen', 1);
+
+    // Spawn 3 abandoned desert backpacks (showcasing future PvP backpack looting & pack upgrading!)
+    this.deployedBackpacks = [];
+    this.spawnAbandonedPack('scavenger', "Fallen Drifter's Pack", -62, -91, [
+      ['scrap', 24],
+      ['alloy', 10],
+      ['timber', 14],
+      ['medkit', 1],
+    ]);
+    this.spawnAbandonedPack('hauler', "Raider Captain's Pack", 52, -266, [
+      ['fuel', 25],
+      ['alloy', 16],
+      ['cloth', 16],
+      ['ammo', 24],
+      ['relic', 1],
+    ]);
+    this.spawnAbandonedPack('expedition', 'Expedition Rig Pack', -34, -410, [
+      ['relic', 1],
+      ['alloy', 20],
+      ['water', 30],
+      ['scrap', 30],
+      ['medkit', 2],
+    ]);
+
     this.stats = {
       distanceCrawled: 0,
       nodesHarvested: 0,
@@ -698,6 +751,328 @@ export class GameSimulation {
     return { ok: true, message: `Repaired +${healAmount} Hull.` };
   }
 
+  private spawnAbandonedPack(
+    tier: 'scavenger' | 'hauler' | 'expedition',
+    ownerLabel: string,
+    x: number,
+    z: number,
+    loot: Array<[GridItemKind, number]>,
+  ): void {
+    const pack = createBackpack(tier, ownerLabel);
+    for (const [kind, qty] of loot) {
+      autoAddItemToContainer(pack, kind, qty);
+    }
+    this.deployedBackpacks.push({
+      backpack: pack,
+      x,
+      y: getTerrainHeight(x, z),
+      z,
+      yaw: (x + z) * 0.05,
+      onCrawler: false,
+      localX: 0,
+      localY: 0,
+      localZ: 0,
+      localYaw: 0,
+    });
+  }
+
+  /**
+   * Drops the player's currently worn backpack physically onto the desert ground (or Crawler deck) in front of them.
+   */
+  deployWornBackpack(playerX: number, playerY: number, playerZ: number, playerYaw: number): SimActionResult {
+    if (!this.wornBackpack) {
+      return { ok: false, message: 'You are not wearing a backpack right now.' };
+    }
+    const pack = this.wornBackpack;
+    this.wornBackpack = null;
+
+    const dropDist = 1.55;
+    const fx = -Math.sin(playerYaw);
+    const fz = -Math.cos(playerYaw);
+    const wx = playerX + fx * dropDist;
+    const wz = playerZ + fz * dropDist;
+
+    if (this.player.onCrawler) {
+      const local = this.worldToLocal(wx, playerY, wz);
+      const halfW = (this.crawler.cols * TILE_SIZE) / 2 - 0.8;
+      const halfL = (this.crawler.rows * TILE_SIZE) / 2 - 0.8;
+      const clx = Math.max(-halfW, Math.min(halfW, local.lx));
+      const clz = Math.max(-halfL - 3.5, Math.min(halfL, local.lz));
+      const clampedW = this.localToWorld(clx, DECK_HEIGHT, clz);
+      this.deployedBackpacks.push({
+        backpack: pack,
+        x: clampedW.x,
+        y: clampedW.y,
+        z: clampedW.z,
+        yaw: playerYaw,
+        onCrawler: true,
+        localX: clx,
+        localY: DECK_HEIGHT,
+        localZ: clz,
+        localYaw: playerYaw - this.crawler.yaw,
+      });
+    } else {
+      const gy = getTerrainHeight(wx, wz);
+      this.deployedBackpacks.push({
+        backpack: pack,
+        x: wx,
+        y: gy,
+        z: wz,
+        yaw: playerYaw,
+        onCrawler: false,
+        localX: 0,
+        localY: 0,
+        localZ: 0,
+        localYaw: 0,
+      });
+    }
+
+    this.pushNotification(`Deployed ${pack.name} on the ground — ready to pack loot!`, 'info', 4.0);
+    return { ok: true, message: `Deployed ${pack.name}.` };
+  }
+
+  /**
+   * Picks up a deployed backpack onto the player's back (swapping & dropping current pack on that spot if already wearing one).
+   */
+  equipDeployedBackpack(packId: string): SimActionResult {
+    const idx = this.deployedBackpacks.findIndex((d) => d.backpack.id === packId);
+    if (idx === -1) return { ok: false, message: 'Backpack not found nearby.' };
+    const target = this.deployedBackpacks[idx];
+
+    if (this.wornBackpack) {
+      // Swap backpacks cleanly in place (works seamlessly for looting & stealing packs!)
+      const previous = this.wornBackpack;
+      this.wornBackpack = target.backpack;
+      target.backpack = previous;
+      this.pushNotification(`Swapped to ${this.wornBackpack.name} (${this.wornBackpack.cols}×${this.wornBackpack.rows})!`, 'good', 4.5);
+      return { ok: true, message: `Equipped ${this.wornBackpack.name}.` };
+    }
+
+    this.wornBackpack = target.backpack;
+    this.deployedBackpacks.splice(idx, 1);
+    this.pushNotification(`Equipped ${this.wornBackpack.name} onto your back.`, 'good', 3.5);
+    return { ok: true, message: `Put on ${this.wornBackpack.name}.` };
+  }
+
+  getDeployedBackpackById(packId: string): DeployedBackpack | undefined {
+    return this.deployedBackpacks.find((d) => d.backpack.id === packId);
+  }
+
+  getNearbyDeployedBackpack(playerX: number, playerZ: number, maxDist = 6.5): DeployedBackpack | null {
+    let best: DeployedBackpack | null = null;
+    let bestD = maxDist;
+    for (const d of this.deployedBackpacks) {
+      const dist = Math.hypot(playerX - d.x, playerZ - d.z);
+      if (dist < bestD) {
+        bestD = dist;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Returns (or lazily generates) the searchable Tarkov 2D loot container for a desert HarvestNode.
+   */
+  openHarvestNodeContainer(nodeId: string): GridContainer | null {
+    const node = this.nodes.find((n) => n.id === nodeId);
+    if (!node || node.harvested) return null;
+
+    let container = this.nodeContainers.get(nodeId);
+    if (!container) {
+      const cargoCount = this.crawler.modules.filter((m) => m.type === 'cargo').length;
+      const bonusMult = 1 + cargoCount * 0.25;
+      const names: Record<HarvestNode['kind'], string> = {
+        scrap: 'Salvage Steel Pile',
+        timber: 'Desert Timber Stack',
+        alloy: 'Alloy Ingot Crate',
+        cloth: 'Woven Canvas Cache',
+        fuel: 'Diesel Drum Stash',
+        water: 'Desert Water Cache',
+        relic: 'Old-World Relic Vault',
+      };
+      container = {
+        id: `cache_${node.id}`,
+        name: names[node.kind],
+        cols: 5,
+        rows: 4,
+        items: [],
+      };
+      const primaryAmt =
+        node.kind === 'relic' || node.kind === 'fuel' || node.kind === 'water'
+          ? node.amount
+          : Math.round(node.amount * bonusMult);
+      autoAddItemToContainer(container, node.kind, primaryAmt);
+
+      // Add thematic secondary salvage so Tarkov grid Tetris feels rewarding!
+      if (node.kind === 'scrap') {
+        autoAddItemToContainer(container, 'alloy', 6);
+        autoAddItemToContainer(container, 'ammo', 8);
+      } else if (node.kind === 'timber') {
+        autoAddItemToContainer(container, 'cloth', 8);
+      } else if (node.kind === 'alloy') {
+        autoAddItemToContainer(container, 'scrap', 14);
+      } else if (node.kind === 'cloth') {
+        autoAddItemToContainer(container, 'canteen', 1);
+      } else if (node.kind === 'fuel') {
+        autoAddItemToContainer(container, 'scrap', 12);
+      } else if (node.kind === 'water') {
+        autoAddItemToContainer(container, 'canteen', 1);
+      } else if (node.kind === 'relic') {
+        autoAddItemToContainer(container, 'alloy', 10);
+        autoAddItemToContainer(container, 'medkit', 1);
+      }
+
+      this.nodeContainers.set(nodeId, container);
+    }
+    return container;
+  }
+
+  /**
+   * Call after taking items out of a node container: once empty, marks the world node harvested & advances scavenger quest!
+   */
+  syncHarvestNodeAfterLoot(nodeId: string): void {
+    const node = this.nodes.find((n) => n.id === nodeId);
+    const container = this.nodeContainers.get(nodeId);
+    if (!node || !container) return;
+    if (container.items.length === 0 && !node.harvested) {
+      node.harvested = true;
+      node.respawnTimer = 420;
+      this.nodeContainers.delete(nodeId);
+      this.stats.nodesHarvested += 1;
+      this.advanceQuest('scavenge_wrecks', 1);
+      this.pushNotification(`Cleared ${container.name}!`, 'good', 3.2);
+    }
+  }
+
+  /**
+   * Uses a consumable item directly from Pockets, a Deployed Backpack, or a Loot Cache.
+   */
+  useGridItem(container: GridContainer, itemId: string): SimActionResult {
+    const idx = container.items.findIndex((i) => i.id === itemId);
+    if (idx === -1) return { ok: false, message: 'Item not found.' };
+    const item = container.items[idx];
+
+    if (item.kind === 'canteen') {
+      if (this.player.hydration >= 99) return { ok: false, message: 'Hydration is already full.' };
+      this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 32);
+      item.quantity -= 1;
+      if (item.quantity <= 0) container.items.splice(idx, 1);
+      this.pushNotification('Drank Pocket Water Flask (+32% Hydration)', 'good', 3.0);
+      return { ok: true, message: '+32% Hydration.' };
+    }
+    if (item.kind === 'water') {
+      if (this.player.hydration >= 99) return { ok: false, message: 'Hydration is already full.' };
+      this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 40);
+      item.quantity -= 10;
+      if (item.quantity <= 0) container.items.splice(idx, 1);
+      this.pushNotification('Drank from Purified Water Jug (+40% Hydration)', 'good', 3.0);
+      return { ok: true, message: '+40% Hydration.' };
+    }
+    if (item.kind === 'medkit') {
+      if (this.player.health >= this.player.maxHealth) return { ok: false, message: 'Health is already full.' };
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + 45);
+      item.quantity -= 1;
+      if (item.quantity <= 0) container.items.splice(idx, 1);
+      this.pushNotification('Applied Field Trauma Kit (+45 HP)', 'good', 3.0);
+      return { ok: true, message: '+45 HP restored.' };
+    }
+    if (item.kind === 'ammo') {
+      this.player.ammo += item.quantity;
+      const amt = item.quantity;
+      container.items.splice(idx, 1);
+      this.pushNotification(`Loaded +${amt} Rounds into ammo pouch`, 'good', 3.0);
+      return { ok: true, message: `+${amt} Ammo.` };
+    }
+    return { ok: false, message: 'Offload this salvage at your Crawler Cargo Locker.' };
+  }
+
+  /**
+   * Offloads all depositable salvage items (Scrap, Timber, Alloy, Cloth, Fuel, Water, Relics)
+   * from a backpack or pockets directly into the Crawler's main building & fuel stores!
+   */
+  offloadContainerToCrawler(container: GridContainer): SimActionResult {
+    let offloadedCount = 0;
+    const summary: string[] = [];
+
+    for (let i = container.items.length - 1; i >= 0; i--) {
+      const item = container.items[i];
+      if (!GRID_ITEM_SPECS[item.kind].depositable) continue;
+
+      if (item.kind === 'scrap') {
+        const space = Math.max(0, Math.floor(this.crawler.maxScrap - this.crawler.scrap));
+        const move = Math.min(space, item.quantity);
+        if (move > 0) {
+          this.crawler.scrap += move;
+          item.quantity -= move;
+          summary.push(`+${move} Scrap`);
+          offloadedCount++;
+        }
+      } else if (item.kind === 'timber') {
+        this.crawler.timber += item.quantity;
+        summary.push(`+${item.quantity} Timber`);
+        item.quantity = 0;
+        offloadedCount++;
+      } else if (item.kind === 'alloy') {
+        this.crawler.alloy += item.quantity;
+        summary.push(`+${item.quantity} Alloy`);
+        item.quantity = 0;
+        offloadedCount++;
+      } else if (item.kind === 'cloth') {
+        this.crawler.cloth += item.quantity;
+        summary.push(`+${item.quantity} Cloth`);
+        item.quantity = 0;
+        offloadedCount++;
+      } else if (item.kind === 'fuel') {
+        const space = Math.max(0, Math.floor(this.crawler.maxFuel - this.crawler.fuel));
+        const move = Math.min(space, item.quantity);
+        if (move > 0) {
+          this.crawler.fuel += move;
+          item.quantity -= move;
+          summary.push(`+${move}L Fuel`);
+          offloadedCount++;
+        }
+      } else if (item.kind === 'water') {
+        const space = Math.max(0, Math.floor(this.crawler.maxWaterReserve - this.crawler.waterReserve));
+        const move = Math.min(space, item.quantity);
+        if (move > 0) {
+          this.crawler.waterReserve += move;
+          item.quantity -= move;
+          summary.push(`+${move}L Water`);
+          offloadedCount++;
+        }
+      } else if (item.kind === 'relic') {
+        this.crawler.relics += item.quantity;
+        this.crawler.credits += 25 * item.quantity;
+        summary.push(`+${item.quantity} Relic`);
+        item.quantity = 0;
+        offloadedCount++;
+      }
+
+      if (item.quantity <= 0) {
+        container.items.splice(i, 1);
+      }
+    }
+
+    if (offloadedCount === 0) {
+      return { ok: false, message: 'No salvage to offload (or Crawler stores are full).' };
+    }
+    this.pushNotification(`Offloaded to Crawler: ${summary.join(', ')}`, 'good', 5.0);
+    return { ok: true, message: `Offloaded ${summary.join(', ')}.` };
+  }
+
+  /**
+   * Returns sprint speed multiplier based on worn backpack weight (encouraging dropping heavy packs before combat!).
+   */
+  getCarrySpeedMultiplier(): number {
+    if (!this.wornBackpack) return 1.05; // Light & nimble without backpack!
+    const w = getContainerWeight(this.wornBackpack);
+    const ratio = w / Math.max(1, this.wornBackpack.maxWeightKg);
+    if (ratio > 0.85) return 0.78;
+    if (ratio > 0.6) return 0.88;
+    return 1.0;
+  }
+
   harvestNode(nodeId: string): SimActionResult {
     const node = this.nodes.find((n) => n.id === nodeId);
     if (!node || node.harvested) {
@@ -996,6 +1371,16 @@ export class GameSimulation {
     this.crawler.y += (slope.centerY - this.crawler.y) * Math.min(1, safeDt * 6.0);
     this.crawler.pitch += (slope.pitch - this.crawler.pitch) * Math.min(1, safeDt * 3.5);
     this.crawler.roll += (slope.roll - this.crawler.roll) * Math.min(1, safeDt * 3.5);
+
+    // Sync any backpacks dropped aboard the Crawler deck so they travel seamlessly with the platform!
+    for (const dp of this.deployedBackpacks) {
+      if (!dp.onCrawler) continue;
+      const wPos = this.localToWorld(dp.localX, dp.localY, dp.localZ);
+      dp.x = wPos.x;
+      dp.y = wPos.y;
+      dp.z = wPos.z;
+      dp.yaw = this.crawler.yaw + dp.localYaw;
+    }
 
     // Passive Module Production & Shelter Detection
     const stormWaterMult = this.weather.phase === 'storm' ? 2.0 : 1.0;

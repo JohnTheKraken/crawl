@@ -22,6 +22,8 @@ import {
 import { CrawlerVisuals } from '../world/crawlerVisuals';
 
 export type InteractTarget =
+  | { kind: 'backpack'; packId: string; label: string }
+  | { kind: 'cargo_locker'; label: string }
   | { kind: 'helm'; label: string }
   | { kind: 'module'; module: PlacedModule; label: string }
   | { kind: 'plot'; col: number; row: number; label: string }
@@ -314,7 +316,8 @@ export class PlayerController {
       mode === 'cannon' ||
       mode === 'build' ||
       mode === 'armory' ||
-      mode === 'smithy'
+      mode === 'smithy' ||
+      mode === 'inventory'
     ) {
       const prevCx = sim.crawler.x - delta.crawlerDx;
       const prevCz = sim.crawler.z - delta.crawlerDz;
@@ -391,7 +394,7 @@ export class PlayerController {
       const wantsSprint = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && wantsMove;
       isSprinting = wantsSprint && sim.player.stamina > 3;
 
-      const moveSpeed = isSprinting ? 9.6 : 5.6;
+      const moveSpeed = (isSprinting ? 9.6 : 5.6) * sim.getCarrySpeedMultiplier();
       const targetVx = move.x * moveSpeed;
       const targetVz = move.z * moveSpeed;
 
@@ -523,6 +526,24 @@ export class PlayerController {
   }
 
   findInteractTarget(sim: GameSimulation, crawlerVisuals: CrawlerVisuals): InteractTarget | null {
+    // 0. Deployed Backpacks on the ground or Crawler deck (yours OR abandoned drifter packs!)
+    let bestPackId: string | null = null;
+    let bestPackLabel = '';
+    let bestPackDist = 3.8;
+    for (const dp of sim.deployedBackpacks) {
+      const d = Math.hypot(this.pos.x - dp.x, this.pos.z - dp.z);
+      if (d < bestPackDist && Math.abs(this.pos.y - dp.y) < 2.6) {
+        bestPackDist = d;
+        bestPackId = dp.backpack.id;
+        bestPackLabel = sim.wornBackpack
+          ? `[E] Loot / Swap ${dp.backpack.ownerLabel} (${dp.backpack.cols}×${dp.backpack.rows})`
+          : `[E] Open / Put On ${dp.backpack.name} (${dp.backpack.ownerLabel})`;
+      }
+    }
+    if (bestPackId) {
+      return { kind: 'backpack', packId: bestPackId, label: bestPackLabel };
+    }
+
     if (sim.player.onCrawler) {
       // 1. Helm Console
       const helmW = sim.localToWorld(
@@ -535,12 +556,23 @@ export class PlayerController {
         return { kind: 'helm', label: '[E] Take Helm — Pilot Crawler' };
       }
 
-      // 2. Interactive Deck Buildings (Cannon, House, Armory, Smithy, Medbay, Condenser, Refinery)
+      // 1b. Deck Cargo Intake Locker beside rear boarding ramp
+      const lockerW = sim.localToWorld(
+        crawlerVisuals.cargoLockerLocalPos.x,
+        crawlerVisuals.cargoLockerLocalPos.y + 0.8,
+        crawlerVisuals.cargoLockerLocalPos.z,
+      );
+      const dLocker = Math.hypot(this.pos.x - lockerW.x, this.pos.z - lockerW.z);
+      if (dLocker < 4.2) {
+        return { kind: 'cargo_locker', label: '[E] Crawler Cargo Locker — Offload Backpack' };
+      }
+
+      // 2. Interactive Deck Buildings (Cannon, House, Armory, Smithy, Medbay, Condenser, Refinery, Cargo Silo)
       let bestMod: PlacedModule | null = null;
       let bestModDist = 5.6;
       for (const mod of sim.crawler.modules) {
         const def = MODULE_DEFS[mod.type];
-        if (!def.interactPrompt) continue;
+        if (!def.interactPrompt && mod.type !== 'cargo') continue;
         const tile = sim.getTileLocalCenter(mod.col, mod.row);
         const w = sim.localToWorld(tile.lx, tile.ly, tile.lz);
         const d = Math.hypot(this.pos.x - w.x, this.pos.z - w.z);
@@ -550,6 +582,9 @@ export class PlayerController {
         }
       }
       if (bestMod) {
+        if (bestMod.type === 'cargo') {
+          return { kind: 'cargo_locker', label: '[E] Cargo Silo — Offload Backpack to Crawler' };
+        }
         return {
           kind: 'module',
           module: bestMod,
@@ -570,7 +605,7 @@ export class PlayerController {
       }
     }
 
-    // 4. Nearby harvestable desert caches
+    // 4. Nearby searchable desert caches (opens Tarkov Loot Grid!)
     let bestNodeId: string | null = null;
     let bestNodeLabel = '';
     let bestNodeDist = 5.2;
@@ -582,19 +617,19 @@ export class PlayerController {
         bestNodeId = node.id;
         const name =
           node.kind === 'scrap'
-            ? `Salvage Steel (+${node.amount})`
+            ? 'Salvage Steel Pile'
             : node.kind === 'timber'
-              ? `Desert Timber (+${node.amount})`
+              ? 'Desert Timber Stack'
               : node.kind === 'alloy'
-                ? `Hardened Alloy (+${node.amount})`
+                ? 'Hardened Alloy Crate'
                 : node.kind === 'cloth'
-                  ? `Woven Cloth (+${node.amount})`
+                  ? 'Woven Canvas Cache'
                   : node.kind === 'fuel'
-                    ? `Diesel Drums (+${node.amount}L)`
+                    ? 'Diesel Drum Stash'
                     : node.kind === 'water'
-                      ? `Water Cache (+${node.amount}L)`
-                      : 'Old-World Relic Core';
-        bestNodeLabel = `[E] Scavenge ${name}`;
+                      ? 'Desert Water Cache'
+                      : 'Old-World Relic Vault';
+        bestNodeLabel = `[E] Search ${name}`;
       }
     }
     if (bestNodeId) {

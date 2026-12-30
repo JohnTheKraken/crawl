@@ -6,6 +6,7 @@ import {
   resolveCircleVsStaticCollider,
   resolveDeckCollisionsLocal,
 } from './collision';
+import { canPlaceGridItem, moveItemToPosition, quickTransferItem } from './inventory';
 import { GameSimulation } from './simulation';
 import { getTerrainHeight } from './terrain';
 import { ARMOR_SPECS, DECK_HEIGHT, MODULE_DEFS, WEAPON_SPECS } from './types';
@@ -265,5 +266,63 @@ describe('Crawl v0.2 — GameSimulation & Plot Building', () => {
       expect(push.hit).toBe(true);
       expect(pointHitsStaticCollider(bunker.cx, midY, bunker.cz, bunker)).toBe(true);
     }
+  });
+
+  it('supports Tarkov 2D grid backpack deployment, item rotation, cache looting, pack swapping, and Crawler offloading', () => {
+    const sim = new GameSimulation();
+    expect(sim.wornBackpack).not.toBeNull();
+    const starterPackId = sim.wornBackpack!.id;
+
+    // 1. Deploy worn backpack onto Crawler deck and confirm it rides along with the moving Crawler
+    const deployRes = sim.deployWornBackpack(0, DECK_HEIGHT, 2, 0);
+    expect(deployRes.ok).toBe(true);
+    expect(sim.wornBackpack).toBeNull();
+    const deployed = sim.getDeployedBackpackById(starterPackId)!;
+    expect(deployed).toBeDefined();
+    expect(deployed.onCrawler).toBe(true);
+
+    const startPackZ = deployed.z;
+    sim.setThrottle(1);
+    for (let i = 0; i < 20; i++) {
+      sim.step(0.05, sim.crawler.x, sim.crawler.z, false);
+    }
+    expect(deployed.z).toBeLessThan(startPackZ - 0.5);
+
+    // 2. Open a desert Timber loot cache and rotate a 3x1 Timber plank into 1x3 inside the deployed backpack!
+    const timberNode = sim.nodes.find((n) => n.kind === 'timber')!;
+    const cache = sim.openHarvestNodeContainer(timberNode.id)!;
+    expect(cache.items.length).toBeGreaterThan(0);
+    const timberItem = cache.items.find((i) => i.kind === 'timber')!;
+    expect(canPlaceGridItem(deployed.backpack, 'timber', 4, 0, true)).toBe(true);
+    const placedRot = moveItemToPosition(cache, deployed.backpack, timberItem.id, 4, 0, true);
+    expect(placedRot.ok).toBe(true);
+
+    // Quick-transfer remaining items out of cache -> marks desert node harvested!
+    while (cache.items.length > 0) {
+      expect(quickTransferItem(cache, deployed.backpack, cache.items[0].id).ok).toBe(true);
+    }
+    sim.syncHarvestNodeAfterLoot(timberNode.id);
+    expect(timberNode.harvested).toBe(true);
+
+    // 3. Put the backpack back on, then swap with a larger 6x5 Raider Captain's Pack (future PvP flow!)
+    expect(sim.equipDeployedBackpack(starterPackId).ok).toBe(true);
+    expect(sim.wornBackpack?.id).toBe(starterPackId);
+
+    const raiderPack = sim.deployedBackpacks.find((d) => d.backpack.tier === 'hauler')!;
+    expect(raiderPack).toBeDefined();
+    const raiderPackId = raiderPack.backpack.id;
+    expect(sim.equipDeployedBackpack(raiderPackId).ok).toBe(true);
+    expect(sim.wornBackpack?.id).toBe(raiderPackId);
+    expect(sim.wornBackpack?.cols).toBe(6);
+    // Starter pack was dropped right on the ground in its place!
+    expect(sim.getDeployedBackpackById(starterPackId)).toBeDefined();
+
+    // 4. Offload salvage from worn pack into Crawler Stores (keeping non-depositable ammo/medkits!)
+    const alloyBefore = sim.crawler.alloy;
+    const offloadRes = sim.offloadContainerToCrawler(sim.wornBackpack!);
+    expect(offloadRes.ok).toBe(true);
+    expect(sim.crawler.alloy).toBeGreaterThan(alloyBefore);
+    // Ammo stays inside the pack until used!
+    expect(sim.wornBackpack!.items.some((i) => i.kind === 'ammo')).toBe(true);
   });
 });

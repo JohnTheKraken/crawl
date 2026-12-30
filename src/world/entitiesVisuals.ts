@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DeployedBackpack } from '../game/inventory';
 import { getTerrainHeight } from '../game/terrain';
 import { EnemyState, HarvestNode } from '../game/types';
 import { ProceduralTextureSet } from './textures';
@@ -26,6 +27,7 @@ interface ExplosionFX {
 
 export interface EntitiesVisuals {
   syncNodes(nodes: HarvestNode[], dt: number): void;
+  syncBackpacks(packs: DeployedBackpack[], dt: number): void;
   syncEnemies(enemies: EnemyState[], dt: number): void;
   spawnProjectile(opts: {
     x: number;
@@ -48,11 +50,13 @@ export interface EntitiesVisuals {
 
 export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTextureSet): EntitiesVisuals {
   const nodeGroup = new THREE.Group();
+  const packGroup = new THREE.Group();
   const enemyGroup = new THREE.Group();
   const fxGroup = new THREE.Group();
-  scene.add(nodeGroup, enemyGroup, fxGroup);
+  scene.add(nodeGroup, packGroup, enemyGroup, fxGroup);
 
   const nodeMeshes = new Map<string, THREE.Group>();
+  const packMeshes = new Map<string, THREE.Group>();
   const enemyMeshes = new Map<string, THREE.Group>();
   const projectiles: ProjectileVisual[] = [];
   const explosions: ExplosionFX[] = [];
@@ -367,6 +371,73 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
     return g;
   }
 
+  function createBackpackMesh(dp: DeployedBackpack): THREE.Group {
+    const g = new THREE.Group();
+    const tierColor =
+      dp.backpack.tier === 'expedition' ? 0xb5892b : dp.backpack.tier === 'hauler' ? 0x2f6e5e : 0x876a49;
+    const canvasMat = new THREE.MeshStandardMaterial({
+      map: textures.canvasTarp,
+      color: tierColor,
+      roughness: 0.9,
+    });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x452d1d, roughness: 0.85 });
+    const buckleMat = new THREE.MeshStandardMaterial({ color: 0xc99c3c, roughness: 0.35, metalness: 0.8 });
+
+    // Main padded tactical rucksack body (slightly tilted back as if resting upright on the sand)
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.82, 0.42), canvasMat);
+    body.position.set(0, 0.42, 0);
+    body.rotation.x = -0.14;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+
+    // Top folding flap lid + brass buckle clasp
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.16, 0.46), leatherMat);
+    lid.position.set(0, 0.84, -0.05);
+    lid.rotation.x = -0.14;
+    lid.castShadow = true;
+    g.add(lid);
+
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.08), buckleMat);
+    buckle.position.set(0, 0.68, -0.26);
+    g.add(buckle);
+
+    // Side utility pouches
+    for (const sx of [-0.41, 0.41]) {
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.28), leatherMat);
+      pouch.position.set(sx, 0.34, 0.02);
+      pouch.castShadow = true;
+      g.add(pouch);
+    }
+
+    // Rolled desert bedroll strapped across the top
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.72, 10), clothMat);
+    roll.rotation.z = Math.PI / 2;
+    roll.position.set(0, 0.96, 0.04);
+    roll.castShadow = true;
+    g.add(roll);
+
+    // Dual leather shoulder straps along the back
+    for (const sx of [-0.2, 0.2]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.68, 0.06), leatherMat);
+      strap.position.set(sx, 0.42, 0.23);
+      strap.rotation.x = -0.14;
+      g.add(strap);
+    }
+
+    // Subtle ground highlight ring so deployed packs are unmistakable on dunes & deck
+    const ringColor = dp.backpack.tier === 'expedition' ? 0xffd75e : dp.backpack.tier === 'hauler' ? 0x38e2b5 : 0xf0a43b;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.62, 0.78, 18),
+      new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.06;
+    g.add(ring);
+
+    return g;
+  }
+
   let clock = 0;
 
   return {
@@ -385,6 +456,29 @@ export function createEntitiesVisuals(scene: THREE.Scene, textures: ProceduralTe
         if (!node.harvested && node.kind === 'relic') {
           mesh.children[0].rotation.y += dt * 1.6;
           mesh.children[0].position.y = 1.45 + Math.sin(clock * 2.8) * 0.22;
+        }
+      }
+    },
+
+    syncBackpacks(packs: DeployedBackpack[], _dt: number) {
+      const activeIds = new Set<string>();
+      for (const dp of packs) {
+        const key = `${dp.backpack.id}:${dp.backpack.tier}`;
+        activeIds.add(key);
+        let mesh = packMeshes.get(key);
+        if (!mesh) {
+          mesh = createBackpackMesh(dp);
+          packMeshes.set(key, mesh);
+          packGroup.add(mesh);
+        }
+        mesh.position.set(dp.x, dp.y, dp.z);
+        mesh.rotation.y = dp.yaw;
+      }
+
+      for (const [key, mesh] of packMeshes.entries()) {
+        if (!activeIds.has(key)) {
+          packGroup.remove(mesh);
+          packMeshes.delete(key);
         }
       }
     },
