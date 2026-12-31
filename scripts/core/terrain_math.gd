@@ -41,7 +41,7 @@ static func get_height(x: float, z: float) -> float:
 	var crest_wave: float = sin(wind_coord * 1.65 + smooth_noise(x * 0.0035, z * 0.0035) * 1.8)
 	var dune_ridges: float = (1.0 - abs(crest_wave)) * 9.2
 	var ripples: float = sin(x * 0.014 - z * 0.011) * 2.1
-	var spawn_flat: float = clampf((dist - 85.0) / 170.0, 0.0, 1.0)
+	var spawn_flat: float = clampf((dist - 115.0) / 170.0, 0.0, 1.0)
 	var rim_lift: float = 0.0
 	if dist > GameData.WORLD_RADIUS - 400.0:
 		var t: float = minf(1.0, (dist - (GameData.WORLD_RADIUS - 400.0)) / 420.0)
@@ -176,7 +176,7 @@ static func generate_scenic_props(pois: Array[Dictionary]) -> Array[Dictionary]:
 			continue
 		var py: float = get_height(px, pz)
 		var kind: String = "rock"
-		var rad: float = 2.0 + float(i % 5) * 1.65
+		var rad: float = 2.2 + float(i % 5) * 1.92 # Small rocks (2.5m) pass under 6.0m keel; giant boulders (9-11m) crunch underbelly!
 		if i % 10 == 0:
 			kind = "ribs"
 			rad = 5.5
@@ -207,9 +207,9 @@ static func generate_initial_nodes(pois: Array[Dictionary]) -> Array[Dictionary]
 		})
 		nid += 1
 
-	# 2 starter desert caches right near spawn
-	add_node.call("scrap", 30, -112.0, -124.0, "")
-	add_node.call("food", 26, 128.0, -110.0, "")
+	# 2 starter desert caches right near spawn (outside 128m x 128m Crawler footprint)
+	add_node.call("scrap", 30, -138.0, -132.0, "")
+	add_node.call("food", 26, 142.0, -124.0, "")
 
 	# POI-specific node layouts
 	var poi_nodes: Dictionary = {

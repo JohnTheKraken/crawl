@@ -94,9 +94,10 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Crawler Downward Gravity & Ground-Colliding Tank Track Physics: upgraded the articulated Crawler chassis and all 20+ independent bogies to a 4-substep Newtonian gravity + spring-damper suspension & ground-collision solver with differential counter-rotating Port/Starboard track steering, slope gravity drag, dune-impact sand bursts, and real Godot AnimatableBody3D/HeightMapShape3D physics colliders",
-              "Sealed Center Flex-Seam Hole: mounted heavy bolted steel universal-joint deck patches across the center and bow flex-crease junctions (plus flush seam bridge plates) so the deck stays completely solid and walkable at any dune angle",
-              "Fuel- & Engine-Reactive Rear Smoke Stacks: rear exhaust stacks now billow heavy soot plumes when burning Gasoline or Bio-Fuel under engine power and shut off completely on Solar Electric, Relic Fusion, or when the engine is off"
+              "Colossal 4-Acre Crawler Redesign: expanded the articulated War-Rig to 128m × 128m (~4.05 sq acres) with quad articulated tank track pods lifting the keel to a balanced 6.0m ground clearance (glides over dunes without scraping, yet tall >6.0m desert boulders crunch the underbelly & jolt the suspension)",
+              "Yellow Split-Level Panoramic Bow Helm & Live 3D Radar: pushed forward with unobstructed glass views both above the deck and through an under-floor chin glass cupola ([C] perspective toggle in the fitted Driver's Seat), two opposite top side doors, a live 3D marine-brass Radar Panel beside the seat, and a rear door descending into the Belly Engine Room",
+              "Sea-of-Thieves Belly Engine Room Maintenance: walkable under-deck Engine Room with 6 repairable Blender stations (Twin V16 Diesel Engines, Fuel Manifold, Hydraulic Track Gearbox, 2 Underbelly Keel Bulkheads) that catch fire or breach during heavy combat & boulder impacts until repaired hands-on",
+              "Colossal Blue 90-Degree Siege Dome Cannon & 4 Retractable Boarding Ladders: weathered-blue armored dome cannon strictly bounded to a 90° (±45°) node firing sector (with painted purple deck boundary lines & ballistic HUD arc/elevation gauges), 4 steel boarding ladders (2 front with deck winch levers to retract/lower for boarding safety + 2 rear), twin massive aft-pluming stern exhausts (burnable fuel only), physical corpse/wreck looting (no auto-loot on kill), and real Godot RigidBody3D tumbling debris + camera trauma shake"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -119,8 +120,11 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Crawler Downward Gravity & Ground-Colliding Tank Track Physics: 4-substep Newtonian gravity + hydraulic spring-damper suspension, ground-colliding bogies with dune-impact sand bursts, differential counter-rotating tracks when steering, slope gravity resistance, and solid Godot chassis/track/terrain colliders
-          - Center Flex-Seam Deck Patch: bolted steel universal-joint hub patches seal the center and bow flex-crease crossings with flush expansion bridge plates
-          - Fuel- & Engine-Reactive Exhaust Stacks: rear stacks plume heavy smoke only when burning Gasoline or Bio-Fuel with the engine running, and turn off completely on Solar Electric, Relic Fusion, or when the engine is off" \
+              --notes "- Colossal 4-Acre Articulated Crawler (128m × 128m, ~4.05 sq acres) with Quad Articulated Tank Track Pods & balanced 6.0m underbelly clearance (passes over dunes cleanly while tall >6.0m boulders crunch the keel & damage the Engine Room)
+          - Yellow Split-Level Panoramic Bow Helm: pushed forward with above-deck & under-floor chin glass views ([C] toggle in fitted Captain's Seat), two opposite top side doors, live 3D SubViewport Marine-Brass Radar Panel next to the seat, and rear interior companionway door to the Belly Engine Room
+          - Sea-of-Thieves Belly Engine Room: 6 interactive hands-on repair stations (Twin V16 Engines, Fuel Manifold, Track Gearbox, 2 Keel Bulkheads) with pulsing emergency alarm lighting, fire/breach VFX, and real speed/steering/hull penalties until repaired
+          - Colossal Blue Armored Siege Cannon: strictly clamped to its node's 90° (±45°) horizontal arc (with painted purple deck sector boundary lines) and [-12°..+38°] vertical pitch, plus ballistic HUD traverse/elevation gauges & suspension recoil
+          - 4 Steel Boarding Ladders (2 Front with Retract/Lower Winch Levers + 2 Rear) & Twin Massive Stern Exhaust Turbines (heavy aft smoke plumes ONLY on burnable Gasoline/Bio-Fuel while running; OFF on Solar/Fusion or engine off)
+          - Physical Corpse & Wreck Looting (no auto-loot on kill) + Real Godot RigidBody3D tumbling shrapnel/rock debris & dynamic camera shake trauma" \
               "${ASSETS[@]}"
           fi

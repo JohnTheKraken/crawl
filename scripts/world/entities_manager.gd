@@ -2,12 +2,14 @@ class_name EntitiesManager
 extends Node3D
 
 ## Manages 3D visuals for all Blender enemies (with Boss Crests & floating HP bars),
-## 8 desert resource caches, deployable 3D Tarkov backpacks, and glowing tracer projectiles.
+## physical lootable enemy corpses/wrecks (v2.0.0 no auto-loot!), 8 desert resource caches,
+## deployable 3D Tarkov backpacks, and glowing tracer projectiles.
 
 var assets: AssetLibrary
 var sim: GameSim
 
-var _enemy_nodes: Dictionary = {} # enemy_id -> {"root", "hp_bar", "hp_fill"}
+var _enemy_nodes: Dictionary = {} # enemy_id -> {"root", "mdl", "lbl", "base_scale"}
+var _corpse_nodes: Dictionary = {} # corpse_id -> {"root", "lbl"}
 var _node_meshes: Dictionary = {} # node_id -> Node3D
 var _pack_meshes: Dictionary = {} # dp_id -> Node3D
 var _proj_meshes: Dictionary = {} # proj_id -> MeshInstance3D
@@ -44,17 +46,20 @@ func rebuild_all() -> void:
 	for c in get_children():
 		c.queue_free()
 	_enemy_nodes.clear()
+	_corpse_nodes.clear()
 	_node_meshes.clear()
 	_pack_meshes.clear()
 	_proj_meshes.clear()
 	_sync_nodes()
 	_sync_packs()
 	_sync_enemies(0.0)
+	_sync_corpses()
 
 func sync_all(dt: float) -> void:
 	_sync_nodes()
 	_sync_packs()
 	_sync_enemies(dt)
+	_sync_corpses()
 	_sync_projectiles()
 
 func _sync_nodes() -> void:
@@ -111,7 +116,7 @@ func _sync_packs() -> void:
 			(_pack_meshes[pid] as Node3D).queue_free()
 			_pack_meshes.erase(pid)
 
-func _sync_enemies(dt: float) -> void:
+func _sync_enemies(_dt: float) -> void:
 	var live: Dictionary = {}
 	for e in sim.enemies:
 		var eid: String = e["id"]
@@ -169,6 +174,60 @@ func _sync_enemies(dt: float) -> void:
 		if show_bar:
 			var nm: String = String(e["boss_title"]) if bool(e["is_boss"]) else String(GameData.ENEMY_SPECS[e["kind"]]["name"])
 			lbl.text = "%s [%d/%d]" % [nm, int(ceil(float(e["hp"]))), int(e["max_hp"])]
+
+func _sync_corpses() -> void:
+	var live: Dictionary = {}
+	for cp in sim.corpse_loots:
+		if bool(cp.get("looted", false)):
+			continue
+		var cid: String = String(cp["id"])
+		live[cid] = true
+		if not _corpse_nodes.has(cid):
+			var root := Node3D.new()
+			root.name = "Corpse_" + cid
+			var kind: String = String(cp.get("kind", "raider"))
+			var is_boss: bool = bool(cp.get("is_boss", false))
+			var sc: float = 1.24 if is_boss else 1.0
+			var mdl: Node3D = assets.instantiate_model("enemy_" + kind, Vector3.ONE * sc)
+			if kind == "skiff" or kind == "wurm":
+				mdl.rotation = Vector3(-0.28, 0.0, 0.56)
+				mdl.position = Vector3(0.0, 0.25, 0.0)
+			else:
+				mdl.rotation = Vector3(0.24, 0.0, 1.42)
+				mdl.position = Vector3(0.0, 0.32, 0.0)
+			root.add_child(mdl)
+
+			# Salvage beacon light so fallen corpses & boss wrecks gleam in the desert dust
+			var beacon := OmniLight3D.new()
+			beacon.light_color = Color(1.0, 0.80, 0.26) if is_boss else Color(0.96, 0.72, 0.28)
+			beacon.light_energy = 2.6 if is_boss else 1.8
+			beacon.omni_range = 14.0 if is_boss else 10.0
+			beacon.position = Vector3(0.0, 1.35, 0.0)
+			root.add_child(beacon)
+
+			var lbl := Label3D.new()
+			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			lbl.font_size = 34 if is_boss else 26
+			lbl.pixel_size = 0.015
+			lbl.modulate = Color(1.0, 0.86, 0.34)
+			lbl.outline_modulate = Color(0.06, 0.05, 0.03)
+			lbl.outline_size = 7
+			lbl.position = Vector3(0.0, 2.25 if not is_boss else 3.1, 0.0)
+			root.add_child(lbl)
+
+			root.position = Vector3(float(cp["x"]), float(cp["y"]), float(cp["z"]))
+			root.rotation.y = float(cp.get("yaw", 0.0))
+			add_child(root)
+			_corpse_nodes[cid] = {"root": root, "lbl": lbl}
+
+		var entry: Dictionary = _corpse_nodes[cid]
+		var items_cnt: int = (cp["container"]["items"] as Array).size() if cp.has("container") else 0
+		(entry["lbl"] as Label3D).text = "[E] LOOT %s (%d)" % [String(cp["name"]).to_upper(), items_cnt]
+
+	for cid in _corpse_nodes.keys().duplicate():
+		if not live.has(cid):
+			(_corpse_nodes[cid]["root"] as Node3D).queue_free()
+			_corpse_nodes.erase(cid)
 
 func _sync_projectiles() -> void:
 	var live: Dictionary = {}

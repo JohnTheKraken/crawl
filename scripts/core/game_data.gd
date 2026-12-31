@@ -5,14 +5,21 @@ extends RefCounted
 ## Maintains 100% parity with CRAWL v0.8.0 mechanics, dimensions, costs, and formulas.
 
 const WORLD_RADIUS: float = 3600.0
-const TILE_SIZE: float = 36.0
-const DECK_MARGIN: float = 7.0
-const DECK_HEIGHT: float = 16.5
-const BOW_APRON: float = 16.0
-const RAMP_LENGTH: float = 36.0
+const TILE_SIZE: float = 54.0 # 2x2 Mk I = 128m x 128m = 16,384 m^2 (~4.05 sq acres!)
+const DECK_MARGIN: float = 10.0
+const DECK_HEIGHT: float = 14.5 # Top deck surface above flat desert floor
+const BELLY_FLOOR_Y: float = 7.4 # Walkable Belly Engine Room floor (5.2m headroom below upper deck)
+const BELLY_KEEL_Y: float = 6.0 # Balanced 6.0m ground clearance (clears dunes, large boulders scrape!)
+const BOW_APRON: float = 14.0
+const RAMP_LENGTH: float = 32.0
 const RAMP_HALF_WIDTH: float = 7.5
-const MODULE_SCALE: float = 2.2
-const PLOT_PAD_HALF: float = TILE_SIZE * 0.5 - 4.5 # 13.5m -> 27m x 27m buildable pad
+const LADDER_X_OFFSET: float = 22.0 # 2 front ladders + 2 rear ladders at lx = +-22m
+const MODULE_SCALE: float = 2.6
+const CANNON_SCALE: float = 3.55 # Colossal Blue Armored Siege Dome Cannon filling its node
+const CANNON_MAX_YAW_RAD: float = PI * 0.25 # Strict 90-degree total firing arc (+-45 deg per node)
+const CANNON_MIN_PITCH_RAD: float = -0.21 # -12 deg depression limit
+const CANNON_MAX_PITCH_RAD: float = 0.66 # +38 deg elevation limit
+const PLOT_PAD_HALF: float = TILE_SIZE * 0.5 - 6.0 # 21.0m -> 42m x 42m buildable node pad
 const PLAYER_EYE_HEIGHT: float = 1.75
 const PLAYER_RADIUS: float = 0.52
 const DAY_DURATION_SEC: float = 720.0 # 12 real minutes per desert day
@@ -274,6 +281,7 @@ const GRID_ITEM_SPECS: Dictionary = {
 	"ammo": {"name": "Brass Ammo Box", "short": "AMMO", "w": 1, "h": 1, "kg": 0.04, "max_stack": 36, "usable": true, "depositable": false, "color": Color(0.80, 0.66, 0.28)},
 	"medkit": {"name": "Field Trauma Kit", "short": "MED", "w": 1, "h": 2, "kg": 1.10, "max_stack": 2, "usable": true, "depositable": false, "color": Color(0.86, 0.24, 0.20)},
 	"canteen": {"name": "Pocket Water Flask", "short": "FLASK", "w": 1, "h": 1, "kg": 0.60, "max_stack": 3, "usable": true, "depositable": false, "color": Color(0.32, 0.76, 0.94)},
+	"credits": {"name": "Wasteland Credit Chips", "short": "SCRIP", "w": 1, "h": 1, "kg": 0.01, "max_stack": 500, "usable": true, "depositable": true, "color": Color(0.96, 0.80, 0.26)},
 }
 
 const TRADE_ITEMS: Array[Dictionary] = [

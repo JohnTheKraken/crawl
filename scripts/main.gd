@@ -1,8 +1,9 @@
 extends Node3D
 
-## Root orchestrator for CRAWL v1.0.0 (Blender 4.0.2 + Godot 4.8 Forward+).
+## Root orchestrator for CRAWL v2.0.0 (Blender 4.0.2 + Godot 4.8 Forward+).
 ## Wires AssetLibrary, GameSim, DesertWorld, CrawlerRig, EntitiesManager, VfxManager,
-## PlayerFPS, SoundManager, and HudUI with exact Crawl keybindings & interact movement-halt.
+## PlayerFPS, SoundManager, and HudUI with v2.0.0 Helm Upper/Lower View, Ladders/Winches,
+## Sea-of-Thieves Belly Engine Room repairs, Physical Corpse Looting, and RigidBody3D Debris.
 
 var assets: AssetLibrary
 var sim: GameSim
@@ -106,6 +107,7 @@ func _open_modal(target_mode: String) -> void:
 func _close_modal_to_foot() -> void:
 	sim.mode = "foot"
 	sim.active_cache_node_id = ""
+	sim.active_corpse_id = ""
 	sim.cargo_locker_open = false
 	hud_ui.held_item_id = ""
 	hud_ui.held_src_id = ""
@@ -145,7 +147,10 @@ func _input(event: InputEvent) -> void:
 		if code == KEY_ESCAPE:
 			if sim.mode in ["build", "armory", "smithy", "inventory", "trade", "ledger"]:
 				_close_modal_to_foot()
-			elif sim.mode == "helm" or sim.mode == "cannon":
+			elif sim.mode == "helm":
+				player_fps.exit_helm_seat()
+				player_fps.set_pointer_lock(true)
+			elif sim.mode == "cannon":
 				sim.mode = "foot"
 				sim.active_cannon_module_id = ""
 				player_fps.halt_movement()
@@ -186,6 +191,7 @@ func _input(event: InputEvent) -> void:
 				_close_modal_to_foot()
 			else:
 				sim.active_cache_node_id = ""
+				sim.active_corpse_id = ""
 				sim.cargo_locker_open = bool(sim.player["on_crawler"])
 				_open_modal("inventory")
 			return
@@ -203,7 +209,7 @@ func _input(event: InputEvent) -> void:
 				hud_ui.force_refresh_modal()
 			return
 
-		# Helm throttle step
+		# Helm Seat Controls (Throttle + Steer + Above/Underbelly Glass Perspective Toggle [C]!)
 		if sim.mode == "helm":
 			if code == KEY_W or code == KEY_UP:
 				var mx: int = sim.get_max_throttle_for_mode()
@@ -212,9 +218,17 @@ func _input(event: InputEvent) -> void:
 			elif code == KEY_S or code == KEY_DOWN:
 				sim.crawler["throttle"] = maxi(-1, int(sim.crawler["throttle"]) - 1)
 				sound_mgr.play_sfx("ui_hit", -6.0)
+			elif code == KEY_C:
+				var cur_v: String = String(sim.player.get("helm_view_mode", "upper"))
+				var nxt_v: String = "lower" if cur_v == "upper" else "upper"
+				sim.player["helm_view_mode"] = nxt_v
+				sound_mgr.play_sfx("ui_hit", -5.0)
+				sim.push_notification(
+					"Helm Optics: UNDERBELLY GLASS CUPOLA (Watch for large boulders!)" if nxt_v == "lower" else "Helm Optics: UPPER PANORAMIC BRIDGE",
+					"info"
+				)
 			elif code == KEY_E:
-				sim.mode = "foot"
-				player_fps.halt_movement()
+				player_fps.exit_helm_seat()
 			elif code == KEY_V:
 				sim.cycle_fuel_mode()
 			elif code == KEY_H:
@@ -239,10 +253,16 @@ func _input(event: InputEvent) -> void:
 				_handle_interact()
 				return
 			KEY_F:
-				if player_fps.current_interact.get("kind") == "scaffold":
+				var ikind: String = String(player_fps.current_interact.get("kind", ""))
+				if ikind == "scaffold":
 					player_fps.halt_movement()
 					sim.active_build_module_id = String(player_fps.current_interact["id"])
 					sim.push_notification("Welding deck structure...", "info")
+				elif ikind == "engine_station" and bool(player_fps.current_interact.get("damaged", false)):
+					player_fps.halt_movement()
+					sim.active_repair_station_id = String(player_fps.current_interact["id"])
+					sim._repair_tick_timer = 0.0
+					sim.push_notification("Repairing Engine Room station...", "info")
 				else:
 					sim.weld_hull_field()
 				return
@@ -276,16 +296,53 @@ func _handle_interact() -> void:
 	player_fps.halt_movement()
 
 	match String(target["kind"]):
+		"ladder_dismount":
+			player_fps.dismount_ladder()
+		"ladder":
+			player_fps.mount_ladder(String(target["id"]), bool(target.get("from_top", false)))
+		"ladder_retracted":
+			sim.push_notification("Ladder is retracted up! Flip the deck-side winch lever to lower it.", "warn")
+			sound_mgr.play_sfx("ui_warn", -6.0)
+		"ladder_lever":
+			sim.toggle_ladder(String(target["id"]))
+		"corpse":
+			var cp: Dictionary = sim.get_corpse_by_id(String(target["id"]))
+			if not cp.is_empty():
+				sim.open_corpse_loot(cp)
+				player_fps.set_pointer_lock(false)
+				hud_ui.force_refresh_modal()
+		"engine_station":
+			var sid: String = String(target["id"])
+			var st: Dictionary = sim.get_engine_station_by_id(sid)
+			if st.is_empty():
+				return
+			if bool(st["damaged"]):
+				if sim.active_repair_station_id == sid:
+					sim.active_repair_station_id = ""
+					sim.push_notification("Paused repairing %s." % String(st["name"]), "info")
+				else:
+					sim.active_repair_station_id = sid
+					sim._repair_tick_timer = 0.0
+					sim.push_notification("Repairing %s (Sea-of-Thieves Engine Bay)..." % String(st["name"]), "info")
+			else:
+				sim.push_notification("%s operating normally at 100%% integrity." % String(st["name"]), "good")
 		"backpack":
 			sim.active_ground_pack_id = String(target["id"])
 			sim.active_cache_node_id = ""
+			sim.active_corpse_id = ""
 			sim.cargo_locker_open = bool(sim.player["on_crawler"])
 			_open_modal("inventory")
 		"helm":
 			sim.mode = "helm"
-			sim.push_notification("At the Helm. [W/S] Throttle · [A/D] Steer · [E] Step Off.", "info")
+			sim.player["helm_view_mode"] = "upper"
+			sim.player["yaw"] = float(sim.crawler["yaw"])
+			sim.player["pitch"] = -0.06
+			sim.push_notification("Seated at Helm. [W/S] Throttle · [A/D] Steer · [C] Underbelly Glass View · [E] Stand Up.", "info")
+		"radar":
+			_open_modal("ledger")
 		"cargo_locker":
 			sim.active_cache_node_id = ""
+			sim.active_corpse_id = ""
 			sim.cargo_locker_open = true
 			_open_modal("inventory")
 		"scaffold":
@@ -304,13 +361,15 @@ func _handle_interact() -> void:
 			match String(mod["type"]):
 				"cannon":
 					sim.active_cannon_module_id = mod["id"]
-					player_fps.cannon_yaw = float(mod["turret_yaw"])
-					player_fps.cannon_pitch = float(mod["turret_pitch"])
+					player_fps.cannon_yaw = GameSim.clamp_cannon_yaw(float(mod["turret_yaw"]))
+					player_fps.cannon_pitch = GameSim.clamp_cannon_pitch(float(mod["turret_pitch"]))
 					sim.mode = "cannon"
+					sim.push_notification("Manning Blue Siege Cannon (90 deg Sector Bound). [LMB] Fire · [E] Exit.", "info")
 				"armory": _open_modal("armory")
 				"smithy": _open_modal("smithy")
 				"cargo":
 					sim.active_cache_node_id = ""
+					sim.active_corpse_id = ""
 					sim.cargo_locker_open = true
 					_open_modal("inventory")
 				_:
@@ -334,7 +393,7 @@ func _process(dt: float) -> void:
 	var delta_crawler: Dictionary = sim.step(dt, player_fps.is_wants_sprint(), player_fps.is_move_input_active())
 	player_fps.update_controller(dt, delta_crawler)
 
-	# Consume simulation events for VFX & structural rebuilds (audio fires synchronously via sim.audio_event!)
+	# Consume simulation events for VFX, RigidBody3D debris & structural rebuilds
 	for evt in sim.frame_events:
 		match String(evt["type"]):
 			"modules_changed": crawler_rig.rebuild_modules()
@@ -342,13 +401,20 @@ func _process(dt: float) -> void:
 				crawler_rig.rebuild_chassis()
 				crawler_rig.rebuild_modules()
 			"cannon_shot":
-				vfx_mgr.spawn_flash_light(evt["origin"], Color(1.0, 0.65, 0.2), 8.0, 22.0, 0.16)
+				vfx_mgr.spawn_flash_light(evt["origin"], Color(1.0, 0.65, 0.2), 11.0, 32.0, 0.20)
 			"explosion":
 				vfx_mgr.spawn_explosion(evt["pos"], float(evt.get("scale", 1.0)))
+			"debris_burst":
+				vfx_mgr.spawn_debris_burst(
+					evt["pos"],
+					int(evt.get("count", 6)),
+					float(evt.get("force", 10.0)),
+					String(evt.get("kind", "metal"))
+				)
 			"spark_hit":
-				vfx_mgr.spawn_sparks(evt["pos"], 5, 0.8)
+				vfx_mgr.spawn_sparks(evt["pos"], 6, 0.85)
 			"weld_spark":
-				vfx_mgr.spawn_sparks(evt["pos"], 6, 0.7)
+				vfx_mgr.spawn_sparks(evt["pos"], 7, 0.75)
 	sim.frame_events.clear()
 
 	# Sync 3D world, Crawler, entities, VFX, audio & HUD

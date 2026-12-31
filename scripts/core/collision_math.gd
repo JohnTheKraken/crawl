@@ -72,12 +72,20 @@ static func get_module_local_boxes(mod_type: String, completed: bool) -> Array[D
 				[-3.95, -0.45, -3.65, 3.65, 0.0, 3.0],
 				[0.55, 3.85, -3.35, 2.15, 0.0, 2.7],
 			]
-	var s: float = GameData.MODULE_SCALE
+	var s: float = GameData.CANNON_SCALE if mod_type == "cannon" else GameData.MODULE_SCALE
 	var out: Array[Dictionary] = []
 	for r in raw:
+		var rx0: float = r[0] * s
+		var rx1: float = r[1] * s
+		var rz0: float = r[2] * s
+		var rz1: float = r[3] * s
+		if mod_type == "cannon":
+			# Match colossal Blue Siege Dome Cannon barbette footprint (~15.5m half-size inside 21m pad)
+			rx0 = -4.35 * s; rx1 = 4.35 * s
+			rz0 = -4.35 * s; rz1 = 4.35 * s
 		out.append({
-			"min_x": r[0] * s, "max_x": r[1] * s,
-			"min_z": r[2] * s, "max_z": r[3] * s,
+			"min_x": rx0, "max_x": rx1,
+			"min_z": rz0, "max_z": rz1,
 			"min_y": r[4] * s, "max_y": r[5] * s,
 		})
 	return out
@@ -289,13 +297,52 @@ static func resolve_deck_collisions(
 	var half_w: float = GameData.get_deck_half_w(cols)
 	var half_l: float = GameData.get_deck_half_l(rows)
 	var rel_y: float = ly - GameData.DECK_HEIGHT
+	var helm_z0: float = -half_l # Bow edge reference where Helm Cockpit origin sits
 
-	# 1. Helm console desk
-	var helm_z: float = -half_l - GameData.BOW_APRON * 0.56
-	if rel_y < 1.5:
-		cur = push_circle_out_of_aabb(cur.x, cur.y, rad, -1.8, 1.8, helm_z - 0.85, helm_z + 0.85)
+	# ── A. LOWER BELLY ENGINE ROOM & COMPANIONWAY STAIRS (rel_y < -2.2) ──────
+	if rel_y < -2.2:
+		# Companionway stairwell corridor (z = helm_z0 + 4.8 .. helm_z0 + 16.2)
+		if cur.y < helm_z0 + 15.8:
+			cur.x = clampf(cur.x, -2.3 + rad, 2.3 - rad)
+			cur.y = maxf(cur.y, helm_z0 + 4.8 + rad)
+		else:
+			# Main Belly Engine Room Hall (x = -17.4..+17.4, z = helm_z0+15.0 .. helm_z0+53.0)
+			cur.x = clampf(cur.x, -17.4 + rad, 17.4 - rad)
+			cur.y = clampf(cur.y, helm_z0 + 15.0 + rad, helm_z0 + 53.0 - rad)
+			# Solid Engine Room machinery blocks (leave wide 12m center maintenance aisle clear!)
+			var mach_boxes: Array[Array] = [
+				[-13.5, -7.2, helm_z0 + 20.5, helm_z0 + 27.5], # Port V16 Diesel Engine
+				[7.2, 13.5, helm_z0 + 20.5, helm_z0 + 27.5],   # Starboard V16 Diesel Engine
+				[-13.2, -7.6, helm_z0 + 33.8, helm_z0 + 38.4], # High-Pressure Fuel/Steam Manifold
+				[7.6, 13.2, helm_z0 + 33.8, helm_z0 + 38.4],   # Hydraulic Track Drive Gearbox
+			]
+			for mb in mach_boxes:
+				cur = push_circle_out_of_aabb(cur.x, cur.y, rad, mb[0], mb[1], mb[2], mb[3])
+		return cur
 
-	# 2. Deck module solid boxes (walkable doorways preserved!)
+	# ── B. YELLOW PANORAMIC BOW HELM WALLS (opposite top side doors & rear engine door OPEN!) ──
+	if rel_y > -1.8 and rel_y < 4.4:
+		# Side walls at x = +-7.55, leaving Port & Starboard doors OPEN at z = [helm_z0 - 2.2 .. helm_z0 + 1.8]
+		for side in [-1.0, 1.0]:
+			var wx: float = side * 7.55
+			# Forward side wall segment (helm_z0 - 6.2 .. helm_z0 - 2.2)
+			cur = push_circle_out_of_aabb(cur.x, cur.y, rad, wx - 0.35, wx + 0.35, helm_z0 - 6.2, helm_z0 - 2.2)
+			# Rear side wall segment (helm_z0 + 1.8 .. helm_z0 + 5.7)
+			cur = push_circle_out_of_aabb(cur.x, cur.y, rad, wx - 0.35, wx + 0.35, helm_z0 + 1.8, helm_z0 + 5.7)
+			# Rear bulkhead wings left & right of open Engine Room Door (x = [-2.2 .. +2.2])
+			var x_in: float = 2.25 if side > 0.0 else -7.7
+			var x_out: float = 7.7 if side > 0.0 else -2.25
+			cur = push_circle_out_of_aabb(cur.x, cur.y, rad, x_in, x_out, helm_z0 + 5.25, helm_z0 + 5.90)
+		# Keep player cleanly inside front panoramic glass nose when in the helm cockpit
+		if abs(cur.x) < 7.5 and cur.y < helm_z0 - 4.0:
+			var max_nose_x: float = lerpf(7.1, 4.8, clampf((-cur.y + helm_z0 - 4.0) / 8.0, 0.0, 1.0))
+			cur.x = clampf(cur.x, -max_nose_x + rad, max_nose_x - rad)
+			cur.y = maxf(cur.y, helm_z0 - 11.8 + rad)
+			# Driver's seat pedestal & radar console soft push-out (when not seated)
+			cur = push_circle_out_of_aabb(cur.x, cur.y, rad, -0.95, 0.95, helm_z0 - 9.55, helm_z0 - 8.75)
+			cur = push_circle_out_of_aabb(cur.x, cur.y, rad, 1.15, 2.35, helm_z0 - 9.35, helm_z0 - 8.20)
+
+	# ── C. DECK MODULE SOLID BOXES (walkable doorways preserved!) ──────────────
 	for mod in modules:
 		var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
 		var rot: float = float(int(mod["rotation"])) * PI * 0.5
@@ -317,16 +364,16 @@ static func resolve_deck_collisions(
 					cur.x = tc.x + mx * ic - mz * is_
 					cur.y = tc.y + mx * is_ + mz * ic
 
-	# 3. Perimeter deck safety railings (jumpable over at rel_y >= 0.95)
-	if rel_y > -0.45 and rel_y < 0.95 and cur.y <= half_l + 0.1:
-		if cur.y >= -half_l - 0.2:
-			cur.x = clampf(cur.x, -half_w + 0.2 + rad, half_w - 0.2 - rad)
-		else:
-			var apron_hw: float = minf(half_w * 2.0, 44.0) * 0.5
-			cur.x = clampf(cur.x, -apron_hw + 0.2 + rad, apron_hw - 0.2 - rad)
-			cur.y = maxf(cur.y, -half_l - GameData.BOW_APRON + 0.05 + rad)
-		if abs(cur.x) > GameData.RAMP_HALF_WIDTH - 0.35:
-			cur.y = minf(cur.y, half_l - 0.2 - rad)
+	# ── D. PERIMETER DECK SAFETY RAILINGS (leave Bow Helm + 4 Ladder mouths clear!) ──
+	if rel_y > -0.45 and rel_y < 0.95 and cur.y <= half_l + 0.1 and cur.y >= -half_l - 0.25:
+		cur.x = clampf(cur.x, -half_w + 0.25 + rad, half_w - 0.25 - rad)
+		var near_front_ladder: bool = abs(abs(cur.x) - GameData.LADDER_X_OFFSET) < 1.85
+		var inside_helm_mouth: bool = abs(cur.x) < 7.6
+		if not near_front_ladder and not inside_helm_mouth:
+			cur.y = maxf(cur.y, -half_l + 0.25 + rad)
+		var near_rear_ladder: bool = abs(abs(cur.x) - GameData.LADDER_X_OFFSET) < 1.85
+		if not near_rear_ladder:
+			cur.y = minf(cur.y, half_l - 0.25 - rad)
 
 	return cur
 
@@ -362,9 +409,15 @@ static func check_wind_shelter(
 	var lup_x: float = up_x * cos(cyaw) - up_z * sin(cyaw)
 	var lup_z: float = up_x * sin(cyaw) + up_z * cos(cyaw)
 
-	# 2. On Crawler: indoors or behind module cover
+	# 2. On Crawler: Inside Bow Helm, Inside Belly Engine Room, or indoors/behind deck modules!
 	if on_crawler:
 		var rel_torso_y: float = ly + 1.1 - GameData.DECK_HEIGHT
+		# Inside Yellow Panoramic Bow Helm cockpit
+		if abs(lx) <= 7.6 and lz >= -half_l - 12.6 and lz <= -half_l + 5.8 and rel_torso_y >= -2.5 and rel_torso_y <= 4.6:
+			return {"sheltered": true, "source": "helm"}
+		# Inside Under-Deck Belly Engine Room
+		if rel_torso_y < -1.5 and abs(lx) <= 18.5 and lz >= -half_l + 4.0 and lz <= -half_l + 54.0:
+			return {"sheltered": true, "source": "engine_room"}
 		for mod in modules:
 			if not bool(mod["completed"]):
 				continue

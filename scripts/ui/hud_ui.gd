@@ -1,10 +1,12 @@
 class_name HudUI
 extends CanvasLayer
 
-## Complete Diesel-Dune Tactical HUD & Modal UI for CRAWL v1.0.0 (Godot 4.8).
-## Includes Title screen, Live HUD (Compass, Vitals, Wind/Shelter, POI/Boss banners, Build bar),
-## Deck Architect [B], Tarkov 2D Grid Inventory [I]/[G]/[E], Ledger/Radar/Engine/Chassis/Contracts [TAB],
-## Trade, Armory, Smithy, Pause (with Save), and Game Over screens.
+## Complete Diesel-Dune Tactical HUD & Modal UI for CRAWL v2.0.0 (Godot 4.8 Forward+).
+## - v2.0.0 Colossal 4-Acre Crawler telemetry (Yellow Bow Helm Upper/Underbelly View, Belly Engine Room Alerts)
+## - Ballistic 90-Degree Blue Siege Cannon Sector & Elevation Scale Overlay
+## - Physical Corpse / Wreck Tarkov Loot Grid with instant "LOOT ALL" button
+## - Deck Architect [B], Tarkov Grid Inventory [I]/[G]/[E], Basin Radar/Engine Room/Chassis/Contracts [TAB],
+##   Trade, Armory, Smithy, Pause (with Save), and Game Over screens.
 
 signal request_start_game(load_save: bool)
 signal request_resume()
@@ -30,6 +32,8 @@ var _radar_canvas: RadarCanvas
 # Live HUD dynamic labels/bars
 var _compass_lbl: Label
 var _meta_lbl: Label
+var _engine_alert_box: PanelContainer
+var _engine_alert_lbl: Label
 var _banner_box: PanelContainer
 var _banner_title: Label
 var _banner_sub: Label
@@ -44,6 +48,10 @@ var _backpack_lbl: Label
 var _quest_lbl: Label
 var _resources_lbl: Label
 var _reticle_lbl: Label
+var _cannon_hud_box: PanelContainer
+var _cannon_arc_lbl: Label
+var _cannon_yaw_bar: ProgressBar
+var _cannon_elev_bar: ProgressBar
 var _interact_box: PanelContainer
 var _interact_lbl: Label
 var _build_bar_box: PanelContainer
@@ -56,7 +64,7 @@ var _weapon_lbl: Label
 var _hotkey_lbl: Label
 
 # Tarkov Grid held-item selection
-var held_src_id: String = "" # "pockets", "cache", "ground", "second"
+var held_src_id: String = "" # "pockets", "cache", "corpse", "ground", "second"
 var held_item_id: String = ""
 var held_rotated: bool = false
 
@@ -161,7 +169,7 @@ func _build_ui_tree() -> void:
 	_title_panel.add_child(t_center)
 
 	var t_card := PanelContainer.new()
-	t_card.custom_minimum_size = Vector2(720, 0)
+	t_card.custom_minimum_size = Vector2(740, 0)
 	t_card.add_theme_stylebox_override("panel", _steel_panel_box(28, Color(0.95, 0.92, 0.88, 0.92)))
 	t_center.add_child(t_card)
 
@@ -169,7 +177,7 @@ func _build_ui_tree() -> void:
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("ROAD WARRIOR × WATERWORLD EDITION · v1.3.1 · 2K HD PBR + GODOT 4 FORWARD+", 12, Color(0.90, 0.66, 0.28))
+	var badge := _make_lbl("COLOSSAL 4-ACRE CRAWLER OVERHAUL · v2.0.0 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 
@@ -177,7 +185,7 @@ func _build_ui_tree() -> void:
 	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(logo)
 
-	var sub := _make_lbl("Command a colossal welded-steel tracked War-Rig across 7.2 km of scorched Outback dunes & dried salt flats.\nWeld modular deck fortifications, scavenge 9 hostile ruins with deployable packs, and survive blinding Haboob storms.", 14, Color(0.82, 0.78, 0.68))
+	var sub := _make_lbl("Command a colossal 4-acre articulated tracked War-Rig from its panoramic Yellow Bow Helm (above & underbelly glass).\nMaintain your Belly Engine Room during combat & boulder impacts, man 90° Blue Siege Cannons, climb retractable boarding ladders, and physically loot every fallen foe.", 14, Color(0.84, 0.80, 0.70))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(sub)
@@ -198,20 +206,21 @@ func _build_ui_tree() -> void:
 		cont_btn.pressed.connect(func(): request_start_game.emit(true))
 		btn_row.add_child(cont_btn)
 
-	var hints := _make_lbl("[WASD] Move · [Shift] Sprint · [E] Interact · [F] Weld · [B] Deck Architect · [G] Drop Pack · [I] Grid Rig · [V] Fuel Drive · [TAB] Radar & Engine", 12, Color(0.68, 0.64, 0.54))
+	var hints := _make_lbl("[WASD] Move/Climb · [E] Interact/Loot/Helm/Ladders · [C in Helm] Underbelly Glass View · [F] Repair/Weld · [B] Deck Architect · [G] Drop Pack · [I] Grid · [TAB] Radar", 12, Color(0.68, 0.64, 0.54))
 	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hints.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(hints)
 
-	# 2. Live Gameplay HUD — Dark S.T.A.L.K.E.R. x Dune Tactical Console
+	# 2. Live Gameplay HUD
 	_live_hud = Control.new()
 	_live_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_live_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_live_hud)
 
-	# Top-center Compass + Meta
+	# Top-center Compass + Meta + Belly Engine Room Warning Pill
 	var top_c := VBoxContainer.new()
-	top_c.anchor_left = 0.25; top_c.anchor_right = 0.75; top_c.offset_top = 12
+	top_c.anchor_left = 0.24; top_c.anchor_right = 0.76; top_c.offset_top = 12
+	top_c.add_theme_constant_override("separation", 6)
 	top_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(top_c)
 
@@ -223,9 +232,18 @@ func _build_ui_tree() -> void:
 	_compass_lbl = _make_lbl("N  ·  E  ·  S  ·  W", 14, Color(0.90, 0.76, 0.46))
 	_compass_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	comp_v.add_child(_compass_lbl)
-	_meta_lbl = _make_lbl("ABOARD CRAWLER · DAY 1", 12, Color(0.72, 0.68, 0.58))
+	_meta_lbl = _make_lbl("ABOARD 4-ACRE CRAWLER · DAY 1", 12, Color(0.72, 0.68, 0.58))
 	_meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	comp_v.add_child(_meta_lbl)
+
+	# Belly Engine Room Fault Alarm Pill
+	_engine_alert_box = PanelContainer.new()
+	_engine_alert_box.visible = false
+	_engine_alert_box.add_theme_stylebox_override("panel", _style_box(Color(0.24, 0.04, 0.02, 0.92), Color(1.0, 0.34, 0.16), 2, 4, 7))
+	top_c.add_child(_engine_alert_box)
+	_engine_alert_lbl = _make_lbl("", 13, Color(1.0, 0.76, 0.34))
+	_engine_alert_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_engine_alert_box.add_child(_engine_alert_lbl)
 
 	# Discovery / Conquest Banner
 	_banner_box = PanelContainer.new()
@@ -299,7 +317,7 @@ func _build_ui_tree() -> void:
 	# Top-Right Resource & Drive Panel
 	var top_r := PanelContainer.new()
 	top_r.anchor_left = 1.0; top_r.anchor_right = 1.0
-	top_r.offset_left = -346; top_r.offset_right = -16; top_r.offset_top = 16
+	top_r.offset_left = -352; top_r.offset_right = -16; top_r.offset_top = 16
 	top_r.add_theme_stylebox_override("panel", _steel_panel_box(12, Color(0.95, 0.92, 0.86, 0.90)))
 	top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(top_r)
@@ -314,11 +332,41 @@ func _build_ui_tree() -> void:
 	_reticle_lbl = _make_lbl("+", 24, Color(1.0, 0.96, 0.85, 0.85))
 	ret_c.add_child(_reticle_lbl)
 
-	# Center-Bottom Interact Prompt, Build Progress Bar & Station Banner
+	# Ballistic 90-Degree Siege Cannon Traverse & Elevation Scale HUD (visible only when manning Cannon!)
+	_cannon_hud_box = PanelContainer.new()
+	_cannon_hud_box.visible = false
+	_cannon_hud_box.anchor_left = 0.36; _cannon_hud_box.anchor_right = 0.64
+	_cannon_hud_box.anchor_top = 0.68; _cannon_hud_box.anchor_bottom = 0.68
+	_cannon_hud_box.offset_top = -12; _cannon_hud_box.offset_bottom = 76
+	_cannon_hud_box.add_theme_stylebox_override("panel", _style_box(Color(0.05, 0.06, 0.09, 0.86), Color(0.66, 0.32, 0.88, 0.90), 2, 4, 8))
+	_cannon_hud_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_live_hud.add_child(_cannon_hud_box)
+	var chv := VBoxContainer.new()
+	chv.add_theme_constant_override("separation", 4)
+	_cannon_hud_box.add_child(chv)
+	_cannon_arc_lbl = _make_lbl("90° SECTOR TRAVERSE: 0°  |  ELEVATION: +3°", 12, Color(0.86, 0.68, 1.0))
+	_cannon_arc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chv.add_child(_cannon_arc_lbl)
+	_cannon_yaw_bar = ProgressBar.new()
+	_cannon_yaw_bar.custom_minimum_size = Vector2(280, 10)
+	_cannon_yaw_bar.show_percentage = false
+	var y_fill := StyleBoxFlat.new()
+	y_fill.bg_color = Color(0.62, 0.28, 0.88)
+	_cannon_yaw_bar.add_theme_stylebox_override("fill", y_fill)
+	chv.add_child(_cannon_yaw_bar)
+	_cannon_elev_bar = ProgressBar.new()
+	_cannon_elev_bar.custom_minimum_size = Vector2(280, 10)
+	_cannon_elev_bar.show_percentage = false
+	var e_fill := StyleBoxFlat.new()
+	e_fill.bg_color = Color(0.28, 0.64, 0.96)
+	_cannon_elev_bar.add_theme_stylebox_override("fill", e_fill)
+	chv.add_child(_cannon_elev_bar)
+
+	# Center-Bottom Interact Prompt, Build/Repair Progress Bar & Station Banner
 	var cb := VBoxContainer.new()
-	cb.anchor_left = 0.28; cb.anchor_right = 0.72
+	cb.anchor_left = 0.24; cb.anchor_right = 0.76
 	cb.anchor_top = 1.0; cb.anchor_bottom = 1.0
-	cb.offset_top = -170; cb.offset_bottom = -18
+	cb.offset_top = -175; cb.offset_bottom = -18
 	cb.alignment = BoxContainer.ALIGNMENT_END
 	cb.add_theme_constant_override("separation", 8)
 	cb.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -395,7 +443,7 @@ func _build_ui_tree() -> void:
 	var bot_r := PanelContainer.new()
 	bot_r.anchor_left = 1.0; bot_r.anchor_right = 1.0
 	bot_r.anchor_top = 1.0; bot_r.anchor_bottom = 1.0
-	bot_r.offset_left = -360; bot_r.offset_right = -16; bot_r.offset_top = -132; bot_r.offset_bottom = -16
+	bot_r.offset_left = -368; bot_r.offset_right = -16; bot_r.offset_top = -132; bot_r.offset_bottom = -16
 	bot_r.add_theme_stylebox_override("panel", _steel_panel_box(12, Color(0.95, 0.92, 0.86, 0.90)))
 	bot_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(bot_r)
@@ -404,11 +452,11 @@ func _build_ui_tree() -> void:
 	_weapon_lbl = _make_lbl("SCRAP CARBINE  12 / 48", 17, Color(0.92, 0.78, 0.48))
 	_weapon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wrv.add_child(_weapon_lbl)
-	_hotkey_lbl = _make_lbl("[1-4] Weapons · [R] Reload · [Q] Drink · [C] Eat · [X] Medkit\n[G] Drop Pack · [I] Grid · [B] Build · [V] Drive · [TAB] Ledger", 11, Color(0.68, 0.64, 0.54))
+	_hotkey_lbl = _make_lbl("[1-4] Weapons · [R] Reload · [Q] Drink · [C] Eat/Helm View · [X] Medkit\n[G] Drop Pack · [I] Grid · [B] Build · [V] Drive · [TAB] Radar/Engine", 11, Color(0.68, 0.64, 0.54))
 	_hotkey_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wrv.add_child(_hotkey_lbl)
 
-	# 3. Unified Modal Frame (Build / Inventory / Ledger / Trade / Armory / Smithy / Pause / GameOver)
+	# 3. Unified Modal Frame
 	_modal_backdrop = PanelContainer.new()
 	_modal_backdrop.visible = false
 	_modal_backdrop.add_theme_stylebox_override("panel", _steel_panel_box(20, Color(0.96, 0.93, 0.88, 0.97)))
@@ -473,7 +521,6 @@ func update_ui(dt: float) -> void:
 
 func _position_modal_rect() -> void:
 	if sim.mode == "build":
-		# Right-aligned sidebar over live 3D elevated deck overview!
 		_modal_backdrop.anchor_left = 0.58; _modal_backdrop.anchor_right = 0.99
 		_modal_backdrop.anchor_top = 0.03; _modal_backdrop.anchor_bottom = 0.97
 	elif sim.mode == "paused" or sim.mode == "gameover":
@@ -486,7 +533,7 @@ func _position_modal_rect() -> void:
 	_modal_backdrop.offset_top = 0; _modal_backdrop.offset_bottom = 0
 
 func _compute_modal_signature() -> String:
-	return "%s|%d|%d|%d|%d|%d|%s|%s|%d|%d|%s|%s|%s|%d|%d" % [
+	return "%s|%d|%d|%d|%d|%d|%s|%s|%d|%d|%s|%s|%s|%d|%d|%s|%d|%d" % [
 		sim.mode, int(sim.crawler["scrap"]), int(sim.crawler["credits"]), int(sim.crawler["tier"]),
 		sim.modules.size(), sim.deployed_backpacks.size(),
 		String(sim.crawler["fuel_mode"]), str(sim.selected_plot), sim.selected_rotation,
@@ -494,6 +541,7 @@ func _compute_modal_signature() -> String:
 		held_item_id + ("R" if held_rotated else ""),
 		sim.pockets["items"].size(),
 		sim.worn_backpack["items"].size() if not sim.worn_backpack.is_empty() else -1,
+		sim.active_corpse_id, sim.corpse_loots.size(), sim.count_damaged_engine_stations(),
 	]
 
 func _refresh_live_hud() -> void:
@@ -510,10 +558,24 @@ func _refresh_live_hud() -> void:
 	_compass_lbl.text = "HDG %03d° (%s)%s" % [heading_deg, card, near_poi_str]
 
 	var dist_rig: float = Vector2(float(sim.player["x"]) - float(sim.crawler["x"]), float(sim.player["z"]) - float(sim.crawler["z"])).length()
-	var loc_txt: String = "ABOARD CRAWLER" if bool(sim.player["on_crawler"]) else "ON FOOT · %dm FROM RIG" % int(dist_rig)
+	var loc_txt: String = "ON FOOT · %dm FROM RIG" % int(dist_rig)
+	if sim.mode == "helm":
+		loc_txt = "YELLOW HELM · UNDERBELLY CUPOLA" if String(sim.player.get("helm_view_mode", "upper")) == "lower" else "YELLOW HELM · UPPER BRIDGE"
+	elif String(sim.player.get("on_ladder_id", "")) != "":
+		loc_txt = "CLIMBING BOARDING LADDER"
+	elif bool(sim.player.get("in_belly", false)):
+		loc_txt = "BELLY ENGINE ROOM"
+	elif bool(sim.player["on_crawler"]):
+		loc_txt = "ABOARD 4-ACRE CRAWLER"
 	var hr: int = int(sim.time_of_day * 24.0)
 	var mn: int = int(fmod(sim.time_of_day * 24.0, 1.0) * 60.0)
 	_meta_lbl.text = "%s · DAY %d (%02d:%02d) · PLOTS %d/%d" % [loc_txt, sim.days_elapsed, hr, mn, sim.modules.size(), int(sim.crawler["cols"]) * int(sim.crawler["rows"])]
+
+	# Belly Engine Room Fault Alarm Pill
+	var dmg_eng: int = sim.count_damaged_engine_stations()
+	_engine_alert_box.visible = dmg_eng > 0
+	if _engine_alert_box.visible:
+		_engine_alert_lbl.text = "⚠ BELLY ENGINE ROOM: %d DAMAGED STATION%s — ENTER REAR HELM DOOR TO REPAIR!" % [dmg_eng, "S" if dmg_eng > 1 else ""]
 
 	# Discovery / Conquest Banner
 	_banner_box.visible = not sim.banner_alert.is_empty()
@@ -562,7 +624,7 @@ func _refresh_live_hud() -> void:
 	var sh_txt: String = ("SHELTERED (%s · 0 STORM DMG)" % String(sim.player["shelter_source"]).to_upper()) if bool(sim.player["sheltered"]) else "EXPOSED"
 	var w_ang_deg: int = int(posmod(round(rad_to_deg(float(sim.weather["wind_angle"]))), 360.0))
 	var w_card: String = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"][int(round(float(w_ang_deg) / 45.0)) % 8]
-	var w_extra: String = ("\nWind blowing %s — hide on leeward side or indoors!" % w_card) if sim.weather["phase"] in ["warning", "storm"] else ""
+	var w_extra: String = ("\nWind blowing %s — hide inside Yellow Helm, Belly Engine Room, or leeward!" % w_card) if sim.weather["phase"] in ["warning", "storm"] else ""
 	_weather_lbl.text = "WEATHER: %s\nSTATUS: %s%s" % [wphase, sh_txt, w_extra]
 
 	# Backpack & Well-Rested
@@ -596,8 +658,9 @@ func _refresh_live_hud() -> void:
 	var th: int = int(sim.crawler["throttle"])
 	var th_lbl: String = String(GameData.THROTTLE_SPECS[th]["label"])
 	var solar_n: int = sim.count_completed_modules("solar")
-	_resources_lbl.text = "DRIVE [V]: %s · %s (%.1f m/s)\nSCRAP: %d/%d   TIMBER: %d\nALLOY: %d   CLOTH: %d\nGAS: %dL   WATER: %dL   FOOD: %d\nCREDITS: %d Cr   RELICS: %d%s" % [
-		String(GameData.FUEL_MODE_SPECS[fm]["short"]), th_lbl, float(sim.crawler["speed"]),
+	var exh_s: String = "PLUMING" if sim.is_exhaust_smoke_active() else "CLEAN/OFF"
+	_resources_lbl.text = "DRIVE [V]: %s · %s (%.1f m/s) · EXH: %s\nSCRAP: %d/%d   TIMBER: %d\nALLOY: %d   CLOTH: %d\nGAS: %dL   WATER: %dL   FOOD: %d\nCREDITS: %d Cr   RELICS: %d%s" % [
+		String(GameData.FUEL_MODE_SPECS[fm]["short"]), th_lbl, float(sim.crawler["speed"]), exh_s,
 		int(sim.crawler["scrap"]), int(sim.crawler["max_scrap"]), int(sim.crawler["timber"]),
 		int(sim.crawler["alloy"]), int(sim.crawler["cloth"]),
 		int(sim.crawler["fuel"]), int(sim.crawler["water_reserve"]), int(sim.crawler["food_reserve"]),
@@ -605,21 +668,53 @@ func _refresh_live_hud() -> void:
 		("   SOLAR: %d (%d%%)" % [solar_n, int(100.0 * float(sim.crawler["solar_charge"]) / maxf(1.0, float(sim.crawler["max_solar_charge"])))]) if solar_n > 0 else "",
 	]
 
-	# Reticle, Interact Prompt, Build Bar, Station Banner
+	# Reticle & Ballistic 90-Degree Blue Siege Cannon Overlay
 	_reticle_lbl.text = "◎" if sim.mode == "cannon" else "+"
 	_reticle_lbl.add_theme_color_override("font_color", Color(1.0, 0.25, 0.15) if float(sim.player["hit_flash"]) > 0.0 else Color(1.0, 0.96, 0.85, 0.85))
+	_cannon_hud_box.visible = (sim.mode == "cannon")
+	if _cannon_hud_box.visible:
+		var yaw_deg: float = -rad_to_deg(player_fps.cannon_yaw)
+		var pitch_deg: float = rad_to_deg(player_fps.cannon_pitch)
+		var yaw_max_d: float = rad_to_deg(GameData.CANNON_MAX_YAW_RAD)
+		var p_min_d: float = rad_to_deg(GameData.CANNON_MIN_PITCH_RAD)
+		var p_max_d: float = rad_to_deg(GameData.CANNON_MAX_PITCH_RAD)
+		var stop_warn: String = " [SECTOR STOP]" if abs(yaw_deg) >= yaw_max_d - 1.5 else ""
+		_cannon_arc_lbl.text = "90° NODE ARC: %+0.0f° (±45°)%s   |   ELEV: %+0.0f°" % [yaw_deg, stop_warn, pitch_deg]
+		_cannon_yaw_bar.min_value = -yaw_max_d
+		_cannon_yaw_bar.max_value = yaw_max_d
+		_cannon_yaw_bar.value = yaw_deg
+		_cannon_elev_bar.min_value = p_min_d
+		_cannon_elev_bar.max_value = p_max_d
+		_cannon_elev_bar.value = pitch_deg
 
 	_interact_box.visible = (sim.mode == "foot") and (not player_fps.current_interact.is_empty())
 	if _interact_box.visible:
 		_interact_lbl.text = String(player_fps.current_interact["prompt"])
 
+	# Unified Construction Scaffold / Belly Engine Room Repair Bar
 	var build_mod: Dictionary = {}
 	if sim.active_build_module_id != "":
 		build_mod = sim.get_module_by_id(sim.active_build_module_id)
 	elif player_fps.current_interact.get("kind") == "scaffold":
 		build_mod = sim.get_module_by_id(String(player_fps.current_interact["id"]))
-	_build_bar_box.visible = (not build_mod.is_empty()) and (not bool(build_mod["completed"]))
-	if _build_bar_box.visible:
+
+	var rep_st: Dictionary = {}
+	if sim.active_repair_station_id != "":
+		rep_st = sim.get_engine_station_by_id(sim.active_repair_station_id)
+	elif player_fps.current_interact.get("kind") == "engine_station" and bool(player_fps.current_interact.get("damaged", false)):
+		rep_st = sim.get_engine_station_by_id(String(player_fps.current_interact["id"]))
+
+	if not rep_st.is_empty() and bool(rep_st["damaged"]):
+		_build_bar_box.visible = true
+		var rprog: float = float(rep_st["repair_progress"])
+		var rdur: float = maxf(0.1, float(rep_st["repair_time"]))
+		var rpct: int = int(round(100.0 * rprog / rdur))
+		var active_r: bool = (sim.active_repair_station_id == String(rep_st["id"]))
+		_build_bar_lbl.text = "%s %s — %d%%" % ["REPAIRING" if active_r else "DAMAGED", String(rep_st["name"]).to_upper(), rpct]
+		_build_bar.max_value = rdur
+		_build_bar.value = rprog
+	elif (not build_mod.is_empty()) and (not bool(build_mod["completed"])):
+		_build_bar_box.visible = true
 		var def: Dictionary = GameData.MODULE_DEFS[build_mod["type"]]
 		var prog: float = float(build_mod["build_progress"])
 		var dur: float = maxf(1.0, float(build_mod["build_duration"]))
@@ -629,11 +724,14 @@ func _refresh_live_hud() -> void:
 		_build_bar_lbl.text = "%s %s — %d%% (%ds left)" % ["WELDING" if welding else "SCAFFOLD", String(def["name"]).to_upper(), pct, rem]
 		_build_bar.max_value = dur
 		_build_bar.value = prog
+	else:
+		_build_bar_box.visible = false
 
 	if sim.mode == "helm":
-		_station_lbl.text = "HELM STATION · [W/S] Throttle · [A/D] Steer · [V] Fuel Mode · [H] Foghorn · [E/ESC] Step Off"
+		var vtag: String = "UNDERBELLY GLASS" if String(sim.player.get("helm_view_mode", "upper")) == "lower" else "UPPER BRIDGE"
+		_station_lbl.text = "HELM SEAT (%s) · [W/S] Throttle · [A/D] Steer · [C] Toggle Above/Underbelly View · [V] Drive · [H] Horn · [E/ESC] Stand" % vtag
 	elif sim.mode == "cannon":
-		_station_lbl.text = "DECK CANNON · [Mouse] Aim · [LMB] Fire 85mm HE Shell · [E/ESC] Dismount"
+		_station_lbl.text = "BLUE SIEGE CANNON (90° SECTOR BOUND) · [Mouse] Aim · [LMB] Fire 155mm HE Shell · [E/ESC] Dismount"
 	elif not player_fps.pointer_locked:
 		_station_lbl.text = "Click anywhere to lock mouse look · [ESC] Pause"
 	else:
@@ -657,7 +755,7 @@ func _refresh_live_hud() -> void:
 
 	# Weapon Display
 	if sim.mode == "cannon":
-		_weapon_lbl.text = "TWIN DECK CANNON   ∞ / HE"
+		_weapon_lbl.text = "BLUE SIEGE CANNON   ∞ / 155mm HE"
 	else:
 		var wspec: Dictionary = GameData.WEAPON_SPECS[sim.player["weapon"]]
 		var rel_s: String = " [RELOADING...]" if float(sim.player["reload_timer"]) > 0.0 else ""
@@ -694,7 +792,6 @@ func _build_architect_modal() -> void:
 	_modal_title_lbl.text = "DECK ARCHITECT [B]"
 	_modal_body.add_child(_make_lbl("SCRAP: %d · TIMBER: %d · ALLOY: %d · CLOTH: %d" % [int(sim.crawler["scrap"]), int(sim.crawler["timber"]), int(sim.crawler["alloy"]), int(sim.crawler["cloth"])], 14, Color(0.98, 0.84, 0.50)))
 
-	# Interactive cols x rows plot grid
 	var cols: int = int(sim.crawler["cols"])
 	var rows: int = int(sim.crawler["rows"])
 	var grid := GridContainer.new()
@@ -724,7 +821,6 @@ func _build_architect_modal() -> void:
 			)
 			grid.add_child(b)
 
-	# Selected plot action row
 	var cur_mod: Dictionary = sim.get_module_at(sim.selected_plot.x, sim.selected_plot.y)
 	var act_row := HBoxContainer.new()
 	act_row.add_theme_constant_override("separation", 8)
@@ -776,7 +872,7 @@ func _build_architect_modal() -> void:
 		_modal_body.add_child(card_btn)
 
 func _build_inventory_modal() -> void:
-	_modal_title_lbl.text = "TARKOV TACTICAL RIG & BACKPACKS [I]"
+	_modal_title_lbl.text = "CORPSE SALVAGE & TARKOV TACTICAL RIG [I]" if sim.active_corpse_id != "" else "TARKOV TACTICAL RIG & BACKPACKS [I]"
 	if held_item_id != "":
 		var hrow := HBoxContainer.new()
 		hrow.add_theme_constant_override("separation", 10)
@@ -837,7 +933,23 @@ func _build_inventory_modal() -> void:
 	else:
 		bpv.add_child(_make_lbl("BACK SLOT EMPTY (+5% Combat Agility)", 14, Color(0.45, 0.92, 0.60)))
 
-	# RIGHT: Cargo Locker, World Supply Cache, Nearby Ground Packs
+	# RIGHT: Physical Fallen Corpse / Wreck Loot, Supply Cache, Cargo Locker, Nearby Ground Packs
+	if sim.active_corpse_id != "":
+		var cp: Dictionary = sim.get_corpse_by_id(sim.active_corpse_id)
+		if not cp.is_empty() and not bool(cp.get("looted", false)) and cp.has("container"):
+			_add_grid_widget(right_col, cp["container"], "corpse", "FALLEN %s SALVAGE" % String(cp["name"]).to_upper())
+			var la_btn := _make_btn("LOOT ALL FROM FALLEN %s" % String(cp["name"]).to_upper(), Color(1.0, 0.78, 0.24))
+			var cont_cp: Dictionary = cp["container"]
+			la_btn.pressed.connect(func():
+				var n_m: int = sim.loot_all_from_container(cont_cp)
+				if n_m > 0:
+					sim.push_notification("Looted %d items from fallen %s!" % [n_m, String(cp["name"])], "good")
+				else:
+					sim.push_notification("Pack/Pockets full! Drop or offload items first.", "warn")
+				force_refresh_modal()
+			)
+			right_col.add_child(la_btn)
+
 	if bool(sim.player["on_crawler"]) or sim.cargo_locker_open:
 		var cl := PanelContainer.new()
 		cl.add_theme_stylebox_override("panel", _style_box(Color(0.08, 0.09, 0.07, 0.92), Color(0.42, 0.84, 0.52, 0.75), 1, 6, 10))
@@ -857,6 +969,13 @@ func _build_inventory_modal() -> void:
 		for n in sim.nodes:
 			if n["id"] == sim.active_cache_node_id and not bool(n["harvested"]) and not n["cache_container"].is_empty():
 				_add_grid_widget(right_col, n["cache_container"], "cache", String(n["cache_container"]["name"]))
+				var la_c := _make_btn("LOOT ALL FROM CACHE", Color(1.0, 0.78, 0.24))
+				var cont_c: Dictionary = n["cache_container"]
+				la_c.pressed.connect(func():
+					sim.loot_all_from_container(cont_c)
+					force_refresh_modal()
+				)
+				right_col.add_child(la_c)
 				break
 
 	# Nearby Deployed Ground Packs (<= 7.0m)
@@ -890,6 +1009,10 @@ func _build_inventory_modal() -> void:
 func _get_container_by_tag(tag: String) -> Dictionary:
 	if tag == "pockets":
 		return sim.pockets
+	if tag == "corpse" and sim.active_corpse_id != "":
+		var cp: Dictionary = sim.get_corpse_by_id(sim.active_corpse_id)
+		if not cp.is_empty() and cp.has("container"):
+			return cp["container"]
 	if tag == "cache" and sim.active_cache_node_id != "":
 		for n in sim.nodes:
 			if n["id"] == sim.active_cache_node_id:
@@ -970,6 +1093,8 @@ func _add_grid_widget(parent: VBoxContainer, container: Dictionary, tag: String,
 				sim.use_grid_item(cont_ref, iid)
 				if sim.active_cache_node_id != "":
 					sim.check_cache_emptied(sim.active_cache_node_id)
+				if sim.active_corpse_id != "":
+					sim.check_corpse_emptied(sim.active_corpse_id)
 				force_refresh_modal()
 			)
 			urow.add_child(ub)
@@ -985,7 +1110,7 @@ func _on_grid_cell_clicked(tag: String, gx: int, gy: int) -> void:
 	# Shift+Click quick transfer
 	if Input.is_key_pressed(KEY_SHIFT) and not clicked.is_empty():
 		var dst_order: Array[String] = []
-		if tag == "cache": dst_order = ["ground", "pockets"]
+		if tag == "cache" or tag == "corpse": dst_order = ["ground", "pockets"]
 		elif tag == "pockets": dst_order = ["ground", "second"]
 		elif tag == "ground": dst_order = ["second", "pockets"]
 		else: dst_order = ["ground", "pockets"]
@@ -995,6 +1120,8 @@ func _on_grid_cell_clicked(tag: String, gx: int, gy: int) -> void:
 				sim.emit_event("ui_sound", {"kind": "hit"})
 				if tag == "cache":
 					sim.check_cache_emptied(sim.active_cache_node_id)
+				elif tag == "corpse":
+					sim.check_corpse_emptied(sim.active_corpse_id)
 				held_item_id = ""; held_src_id = ""
 				force_refresh_modal()
 				return
@@ -1013,11 +1140,13 @@ func _on_grid_cell_clicked(tag: String, gx: int, gy: int) -> void:
 			sim.emit_event("ui_sound", {"kind": "hit"})
 			if held_src_id == "cache":
 				sim.check_cache_emptied(sim.active_cache_node_id)
+			elif held_src_id == "corpse":
+				sim.check_corpse_emptied(sim.active_corpse_id)
 		held_item_id = ""; held_src_id = ""; held_rotated = false
 		force_refresh_modal()
 
 func _build_ledger_modal() -> void:
-	_modal_title_lbl.text = "BASIN RADAR, ENGINE BAY, CHASSIS & CONTRACTS [TAB]"
+	_modal_title_lbl.text = "BASIN RADAR, BELLY ENGINE ROOM, CHASSIS & CONTRACTS [TAB]"
 	var split := HBoxContainer.new()
 	split.add_theme_constant_override("separation", 18)
 	_modal_body.add_child(split)
@@ -1042,6 +1171,19 @@ func _build_ledger_modal() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 10)
 	split.add_child(right)
+
+	# Belly Engine Room Live Diagnostics
+	var dmg_n: int = sim.count_damaged_engine_stations()
+	right.add_child(_make_lbl("BELLY ENGINE ROOM DIAGNOSTICS (%s)" % ("ALL SYSTEMS NOMINAL" if dmg_n == 0 else "%d FAULTS — GO BELOW DECK TO REPAIR" % dmg_n), 15, Color(0.45, 0.94, 0.56) if dmg_n == 0 else Color(1.0, 0.38, 0.24)))
+	var eng_grid := GridContainer.new()
+	eng_grid.columns = 2
+	eng_grid.add_theme_constant_override("h_separation", 14)
+	eng_grid.add_theme_constant_override("v_separation", 3)
+	right.add_child(eng_grid)
+	for st in sim.engine_stations:
+		var dmgd: bool = bool(st["damaged"])
+		var s_txt: String = "• %s: %s" % [String(st["name"]), ("BREACH/FAULT" if dmgd else "ONLINE")]
+		eng_grid.add_child(_make_lbl(s_txt, 12, Color(1.0, 0.40, 0.26) if dmgd else Color(0.62, 0.90, 0.66)))
 
 	# Engine & Multi-Fuel Bay
 	right.add_child(_make_lbl("ENGINE & MULTI-FUEL BAY", 15, Color(1.0, 0.78, 0.32)))
@@ -1187,9 +1329,10 @@ func _build_gameover_modal() -> void:
 	_modal_title_lbl.text = "EXPEDITION LOST"
 	_modal_body.add_child(_make_lbl(sim.game_over_reason, 16, Color(1.0, 0.42, 0.30)))
 	_modal_body.add_child(_make_lbl(
-		"Days Survived: %d\nDistance Crawled: %.0f m\nCaches Scavenged: %d\nThreats Eliminated: %d\nBuildings Completed: %d\nItems Crafted: %d\nShots Blocked by Bulwarks: %d\nChassis Tier Reached: Mk %d" % [
+		"Days Survived: %d\nDistance Crawled: %.0f m\nCaches Scavenged: %d\nThreats Eliminated: %d\nCorpses Looted: %d\nBelly Engine Repairs: %d\nBuildings Completed: %d\nItems Crafted: %d\nShots Blocked by Bulwarks: %d\nChassis Tier Reached: Mk %d" % [
 			sim.days_elapsed, float(sim.crawler["distance_traveled"]),
 			int(sim.stats["caches_harvested"]), int(sim.stats["enemies_defeated"]),
+			int(sim.stats.get("corpses_looted", 0)), int(sim.stats.get("engine_repairs", 0)),
 			int(sim.stats["buildings_completed"]), int(sim.stats["items_crafted"]),
 			int(sim.stats["shots_blocked"]), int(sim.crawler["tier"]),
 		], 14, Color(0.92, 0.86, 0.76)))

@@ -56,6 +56,14 @@ func _draw() -> void:
 			var ep := center + Vector2(float(e["x"]) * scale_f, float(e["z"]) * scale_f)
 			draw_circle(ep, 3.4 if bool(e["is_boss"]) else 2.2, Color(1.0, 0.28, 0.18))
 
+	# Unlooted fallen corpses / wrecks within 650m
+	for cp in sim.corpse_loots:
+		if bool(cp.get("looted", false)):
+			continue
+		if Vector2(float(cp["x"]) - cx, float(cp["z"]) - cz).length() <= 650.0:
+			var cpp := center + Vector2(float(cp["x"]) * scale_f, float(cp["z"]) * scale_f)
+			draw_circle(cpp, 2.8, Color(1.0, 0.84, 0.28))
+
 	# Rotated War-Rig Crawler triangle
 	var cp := center + Vector2(cx * scale_f, cz * scale_f)
 	var yaw: float = float(sim.crawler["yaw"])

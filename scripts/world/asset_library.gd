@@ -43,8 +43,15 @@ const MODEL_PATHS: Dictionary = {
 	"mod_solar": "res://assets/models/modules/solar.glb",
 
 	"crawler_helm_bridge": "res://assets/models/crawler/helm_bridge.glb",
+	"crawler_helm_cockpit": "res://assets/models/crawler/helm_cockpit.glb",
 	"crawler_cargo_locker": "res://assets/models/crawler/cargo_locker.glb",
 	"crawler_exhaust_stack": "res://assets/models/crawler/exhaust_stack.glb",
+	"crawler_massive_rear_exhaust": "res://assets/models/crawler/massive_rear_exhaust.glb",
+	"crawler_boarding_ladder": "res://assets/models/crawler/boarding_ladder.glb",
+	"crawler_ladder_lever": "res://assets/models/crawler/ladder_lever.glb",
+	"crawler_engine_v16": "res://assets/models/crawler/engine_v16.glb",
+	"crawler_engine_manifold": "res://assets/models/crawler/engine_manifold.glb",
+	"crawler_keel_breach_frame": "res://assets/models/crawler/keel_breach_frame.glb",
 	"crawler_beacon_mast": "res://assets/models/crawler/beacon_mast.glb",
 	"crawler_track_bogie": "res://assets/models/crawler/track_bogie.glb",
 	"crawler_flex_hinge": "res://assets/models/crawler/flex_hinge.glb",
@@ -128,6 +135,11 @@ const BLENDER_MAT_RULES: Dictionary = {
 	"ChitinBelly": {"set": "organic_chitin", "use_albedo": true, "tint": Color(1.0, 0.84, 0.68), "normal_scale": 0.95},
 	"WurmHide": {"set": "organic_chitin", "use_albedo": true, "tint": Color(1.0, 0.82, 0.68), "normal_scale": 1.3},
 	"WurmArmor": {"set": "organic_chitin", "use_albedo": true, "tint": Color(0.70, 0.60, 0.54), "normal_scale": 1.35},
+	"HelmYellow": {"set": "metal_painted_hull", "use_albedo": true, "tint": Color(1.0, 0.78, 0.22), "normal_scale": 1.05},
+	"SiegeBlue": {"set": "metal_painted_hull", "use_albedo": true, "tint": Color(0.28, 0.62, 0.94), "normal_scale": 1.15},
+	"SiegeBlueDark": {"set": "metal_gunmetal", "use_albedo": true, "tint": Color(0.24, 0.44, 0.68), "normal_scale": 1.2},
+	"BastionOrange": {"set": "metal_rust", "use_albedo": true, "tint": Color(1.0, 0.60, 0.28), "normal_scale": 1.2},
+	"ArcPurple": {"set": "metal_painted_hull", "use_albedo": false, "tint": Color(0.58, 0.28, 0.94), "normal_scale": 0.75},
 }
 
 var pbr_textures: Dictionary = {} # set_name -> {"albedo", "normal", "orm"}
@@ -154,7 +166,7 @@ func load_all() -> void:
 	# 3. Load 2048x1024 32-bit Cycles Nishita Desert HDRI
 	hdri_texture = _safe_load_tex("res://assets/env/desert_sky.hdr")
 
-	# 4. Preload all 59 Blender .glb scenes
+	# 4. Preload all 68 Blender .glb scenes
 	for key in MODEL_PATHS.keys():
 		var path: String = MODEL_PATHS[key]
 		if ResourceLoader.exists(path):
@@ -223,6 +235,10 @@ func _upgrade_materials_recursive(node: Node) -> void:
 				if orig_mat == null:
 					continue
 				var mname: String = orig_mat.resource_name.split(".")[0]
+				if mname == "ArmoredGlass":
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.set_surface_override_material(s, _get_armored_glass_mat())
+					continue
 				if mname.begins_with("Glow"):
 					if orig_mat is StandardMaterial3D:
 						var em := orig_mat.duplicate() as StandardMaterial3D
@@ -233,6 +249,20 @@ func _upgrade_materials_recursive(node: Node) -> void:
 					mi.set_surface_override_material(s, _get_cached_blender_pbr(mname, orig_mat))
 	for child in node.get_children():
 		_upgrade_materials_recursive(child)
+
+func _get_armored_glass_mat() -> StandardMaterial3D:
+	if _material_cache.has("ArmoredGlass"):
+		return _material_cache["ArmoredGlass"]
+	var mat := StandardMaterial3D.new()
+	mat.resource_name = "ArmoredGlass_PBR"
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.56, 0.80, 0.90, 0.20)
+	mat.roughness = 0.08
+	mat.metallic = 0.14
+	mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	_material_cache["ArmoredGlass"] = mat
+	return mat
 
 func _get_cached_blender_pbr(mname: String, orig_mat: Material) -> StandardMaterial3D:
 	if _material_cache.has(mname):

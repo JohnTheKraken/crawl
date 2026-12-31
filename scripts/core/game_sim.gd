@@ -25,33 +25,43 @@ var world_colliders: Array[Dictionary] = []
 var nodes: Array[Dictionary] = []
 var modules: Array[Dictionary] = []
 var enemies: Array[Dictionary] = []
+var corpse_loots: Array[Dictionary] = [] # Physical lootable corpses/wrecks dropped on death (no auto-loot!)
 var projectiles: Array[Dictionary] = []
 var quests: Array[Dictionary] = []
 var notifications: Array[Dictionary] = []
+
+# Sea-of-Thieves Belly Engine Room Stations & 4 Boarding Ladders (front 2 retractable!)
+var engine_stations: Array[Dictionary] = []
+var ladders: Array[Dictionary] = []
+var _rock_hit_cooldowns: Dictionary = {} # prop_id -> remaining seconds
 
 # Tarkov Inventory State
 var pockets: Dictionary = {}
 var worn_backpack: Dictionary = {} # Empty dict when no backpack worn!
 var deployed_backpacks: Array[Dictionary] = []
 var active_cache_node_id: String = ""
+var active_corpse_id: String = ""
 var active_ground_pack_id: String = ""
 var cargo_locker_open: bool = false
 
 # Station / UI selection state
 var active_cannon_module_id: String = ""
 var active_build_module_id: String = ""
-var selected_plot: Vector2i = Vector2i(1, 0)
-var selected_blueprint: String = "cannon"
+var active_repair_station_id: String = ""
+var selected_plot: Vector2i = Vector2i(1, 1)
+var selected_blueprint: String = "solar"
 var selected_rotation: int = 0
 var banner_alert: Dictionary = {} # {"title", "subtitle", "color", "timer"}
 
 # Internal timers & counters
 var _next_module_id: int = 1
 var _next_enemy_id: int = 1
+var _next_corpse_id: int = 1
 var _next_proj_id: int = 1
 var _next_pack_id: int = 1
 var _roam_spawn_timer: float = 58.0
 var _construct_tick_timer: float = 0.0
+var _repair_tick_timer: float = 0.0
 
 # Articulated terrain-conforming deck lattice & multi-bogie track suspension physics
 var flex_lattice_x: PackedFloat32Array = PackedFloat32Array()
@@ -76,20 +86,26 @@ func reset_world() -> void:
 	total_time = 0.0
 	_next_module_id = 1
 	_next_enemy_id = 1
+	_next_corpse_id = 1
 	_next_proj_id = 1
 	_next_pack_id = 1
 	_roam_spawn_timer = 58.0
 	_construct_tick_timer = 0.0
+	_repair_tick_timer = 0.0
+	_rock_hit_cooldowns.clear()
+	corpse_loots.clear()
 	frame_events.clear()
 	notifications.clear()
 	banner_alert = {}
 	active_cache_node_id = ""
+	active_corpse_id = ""
 	active_ground_pack_id = ""
 	cargo_locker_open = false
 	active_cannon_module_id = ""
 	active_build_module_id = ""
-	selected_plot = Vector2i(1, 0)
-	selected_blueprint = "cannon"
+	active_repair_station_id = ""
+	selected_plot = Vector2i(1, 1)
+	selected_blueprint = "solar"
 	selected_rotation = 0
 
 	var start_y: float = TerrainMath.get_height(0.0, 0.0)
@@ -117,13 +133,18 @@ func reset_world() -> void:
 		"tread_scroll_right": 0.0,
 		"distance_traveled": 0.0,
 		"horn_timer": 0.0,
+		"shake_trauma": 0.0,
+		"underbelly_scrapes": 0,
 	}
 
+	var start_hl: float = GameData.get_deck_half_l(2)
 	player = {
-		"x": 0.0, "y": start_y + GameData.DECK_HEIGHT + 0.05, "z": 16.0,
+		"x": 0.0, "y": start_y + GameData.DECK_HEIGHT + 0.05, "z": -start_hl + 22.0,
 		"yaw": 0.0, "pitch": -0.04,
 		"vx": 0.0, "vy": 0.0, "vz": 0.0,
-		"grounded": true, "on_crawler": true,
+		"grounded": true, "on_crawler": true, "in_belly": false,
+		"on_ladder_id": "", "ladder_y": GameData.DECK_HEIGHT,
+		"helm_view_mode": "upper", # "upper" (fitted driver seat panoramic) or "lower" (underbelly glass cupola)
 		"health": 100.0, "max_health": 100.0,
 		"stamina": 100.0, "is_sprinting": false, "sprint_exhausted": false,
 		"hydration": 92.0, "nutrition": 90.0,
@@ -147,6 +168,8 @@ func reset_world() -> void:
 	stats = {
 		"caches_harvested": 0,
 		"enemies_defeated": 0,
+		"corpses_looted": 0,
+		"engine_repairs": 0,
 		"buildings_completed": 0,
 		"items_crafted": 0,
 		"trades_completed": 0,
@@ -160,10 +183,16 @@ func reset_world() -> void:
 	world_colliders = CollisionMath.build_world_static_colliders(pois, scenic_props)
 	nodes = TerrainMath.generate_initial_nodes(pois)
 
-	# Starter Deck: Pre-built Moisture Condenser at (0, 0)
+	# Starter 4-Acre Deck (Concept Art Layout!):
+	# (0,0) Front-Left: Armored Bulwark Wall Node · (1,0) Front-Right: Colossal Blue Siege Cannon (90 deg arc)
+	# (0,1) Rear-Left: Moisture Condenser · (1,1) Rear-Right: Open Buildable Node!
 	modules.clear()
-	_add_module_internal("condenser", 0, 0, 0, true)
+	_add_module_internal("wall", 0, 0, 0, true)
+	_add_module_internal("cannon", 1, 0, 0, true)
+	_add_module_internal("condenser", 0, 1, 0, true)
 	recompute_crawler_caps()
+	init_ladders()
+	init_engine_room()
 	init_articulated_suspension()
 
 	# Starter Tarkov Inventory
@@ -192,7 +221,7 @@ func reset_world() -> void:
 	projectiles.clear()
 	_seed_initial_enemies()
 
-	push_notification("Boarded Mk I Sand Mule. Helm forward, rear ramp astern.", "info")
+	push_notification("Boarded 4-Acre Mk I Sand Mule. Yellow Helm forward, Belly Engine Room below, 4 Ladders fore & aft.", "info")
 
 func _add_module_internal(mtype: String, col: int, row: int, rot: int, completed: bool) -> Dictionary:
 	var def: Dictionary = GameData.MODULE_DEFS[mtype]
@@ -324,12 +353,161 @@ func world_to_local(wx: float, wy: float, wz: float) -> Vector3:
 	return Vector3(lx, ly, lz)
 
 func get_helm_local_pos() -> Vector3:
+	# Origin of the pushed-forward Yellow Panoramic Split-Level Bow Helm right at the front bow edge
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
-	return Vector3(0.0, GameData.DECK_HEIGHT, -half_l - GameData.BOW_APRON * 0.56)
+	return Vector3(0.0, GameData.DECK_HEIGHT, -half_l)
+
+func get_helm_seat_local_pos() -> Vector3:
+	# Exact fitted ergonomic Captain's Driver Seat inside the panoramic glass nose
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	return Vector3(0.0, GameData.DECK_HEIGHT - 0.90, -half_l - 7.8)
+
+func get_helm_lower_view_local_pos() -> Vector3:
+	# Under-floor Chin Glass Cupola camera position looking forward & underneath the Crawler bow!
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	return Vector3(0.0, GameData.DECK_HEIGHT - 2.75, -half_l - 9.4)
+
+func get_helm_radar_local_pos() -> Vector3:
+	# Live Marine-Brass Radar Console mounted right beside the Driver's Seat!
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	return Vector3(1.72, GameData.DECK_HEIGHT - 0.90 + 1.48, -half_l - 8.82)
 
 func get_cargo_locker_local_pos() -> Vector3:
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
-	return Vector3(GameData.RAMP_HALF_WIDTH + 3.0, GameData.DECK_HEIGHT, half_l - 2.4)
+	return Vector3(0.0, GameData.DECK_HEIGHT, half_l - 3.6)
+
+func init_ladders() -> void:
+	# 4 Boarding Ladders: 2 Front (with deck winch levers to retract/release for defense) + 2 Rear!
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var lx_off: float = GameData.LADDER_X_OFFSET
+	ladders = [
+		{
+			"id": "front_left", "name": "Front-Port Ladder", "side": "front",
+			"lx": -lx_off, "lz": -half_l - 0.45, "out_dir": Vector2(0.0, -1.0),
+			"retractable": true, "retracted": false, "deploy_anim": 1.0,
+			"lever_lx": -lx_off + 3.2, "lever_lz": -half_l + 2.0,
+		},
+		{
+			"id": "front_right", "name": "Front-Starboard Ladder", "side": "front",
+			"lx": lx_off, "lz": -half_l - 0.45, "out_dir": Vector2(0.0, -1.0),
+			"retractable": true, "retracted": false, "deploy_anim": 1.0,
+			"lever_lx": lx_off - 3.2, "lever_lz": -half_l + 2.0,
+		},
+		{
+			"id": "rear_left", "name": "Rear-Port Ladder", "side": "rear",
+			"lx": -lx_off, "lz": half_l + 0.45, "out_dir": Vector2(0.0, 1.0),
+			"retractable": false, "retracted": false, "deploy_anim": 1.0,
+			"lever_lx": 0.0, "lever_lz": 0.0,
+		},
+		{
+			"id": "rear_right", "name": "Rear-Starboard Ladder", "side": "rear",
+			"lx": lx_off, "lz": half_l + 0.45, "out_dir": Vector2(0.0, 1.0),
+			"retractable": false, "retracted": false, "deploy_anim": 1.0,
+			"lever_lx": 0.0, "lever_lz": 0.0,
+		},
+	]
+
+func get_ladder_by_id(lid: String) -> Dictionary:
+	for ld in ladders:
+		if String(ld["id"]) == lid:
+			return ld
+	return {}
+
+func toggle_ladder(lid: String) -> bool:
+	for ld in ladders:
+		if String(ld["id"]) == lid:
+			if not bool(ld["retractable"]):
+				return false
+			ld["retracted"] = not bool(ld["retracted"])
+			var st_txt: String = "RETRACTED UP (Board-Locked)" if bool(ld["retracted"]) else "LOWERED TO GROUND"
+			push_notification("%s %s." % [String(ld["name"]), st_txt], "info")
+			emit_event("ui_sound", {"kind": "build"})
+			return true
+	return false
+
+func init_engine_room() -> void:
+	# 6 Sea-of-Thieves-style interactive repair & maintenance stations inside the Belly Engine Room!
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var z0: float = -half_l
+	engine_stations = [
+		{
+			"id": "engine_port", "name": "Port V16 Diesel Engine", "kind": "engine",
+			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 24.0,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.6,
+		},
+		{
+			"id": "engine_stbd", "name": "Starboard V16 Diesel Engine", "kind": "engine",
+			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 24.0,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.6,
+		},
+		{
+			"id": "fuel_manifold", "name": "High-Pressure Fuel Manifold", "kind": "manifold",
+			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 36.0,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.2,
+		},
+		{
+			"id": "track_gearbox", "name": "Hydraulic Track Drive Gearbox", "kind": "gearbox",
+			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 36.0,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.5,
+		},
+		{
+			"id": "keel_breach_port", "name": "Port Underbelly Keel Bulkhead", "kind": "keel",
+			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 47.0,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.4,
+		},
+		{
+			"id": "keel_breach_stbd", "name": "Starboard Underbelly Keel Bulkhead", "kind": "keel",
+			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 47.0,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.4,
+		},
+	]
+
+func get_engine_station_by_id(sid: String) -> Dictionary:
+	for st in engine_stations:
+		if String(st["id"]) == sid:
+			return st
+	return {}
+
+func count_damaged_engine_stations() -> int:
+	var n: int = 0
+	for st in engine_stations:
+		if bool(st["damaged"]):
+			n += 1
+	return n
+
+func damage_random_engine_station(dmg: float, prefer_keel: bool = false, reason: String = "Heavy Combat") -> Dictionary:
+	var candidates: Array[Dictionary] = []
+	for st in engine_stations:
+		if prefer_keel and (st["kind"] == "keel" or st["kind"] == "gearbox"):
+			candidates.append(st)
+	if candidates.is_empty():
+		candidates = engine_stations.duplicate()
+	if candidates.is_empty():
+		return {}
+	# Prefer a currently healthy station so damage spreads across the Engine Room realistically!
+	var healthy: Array[Dictionary] = []
+	for st in candidates:
+		if not bool(st["damaged"]):
+			healthy.append(st)
+	var pool: Array[Dictionary] = healthy if not healthy.is_empty() else candidates
+	var pick: Dictionary = pool[randi() % pool.size()]
+	pick["hp"] = maxf(0.0, float(pick["hp"]) - dmg)
+	if float(pick["hp"]) < 65.0 and not bool(pick["damaged"]):
+		pick["damaged"] = true
+		pick["repair_progress"] = 0.0
+		if pick["kind"] == "keel":
+			pick["breach"] = true
+		elif pick["kind"] == "engine" or pick["kind"] == "manifold":
+			pick["fire"] = true
+		push_notification("BELLY ENGINE ROOM ALERT (%s): %s damaged! Enter rear Helm door to repair!" % [reason, String(pick["name"])], "danger")
+		emit_event("ui_sound", {"kind": "warn"})
+	return pick
 
 func init_articulated_suspension() -> void:
 	var cols: int = int(crawler["cols"])
@@ -360,21 +538,26 @@ func init_articulated_suspension() -> void:
 	flex_lattice_contact = PackedByteArray()
 	flex_lattice_contact.resize(n_nodes)
 
+	# Quad / Multi-Pod Articulated Tank Track Assemblies (2 pods/side on Mk I = 4 giant track pods!)
 	track_bogies_left.clear()
 	track_bogies_right.clear()
-	var bogie_count: int = rows * 4 + 2
-	for k in range(bogie_count):
-		var frac: float = float(k) / maxf(1.0, float(bogie_count - 1))
-		var lz: float = lerpf(-half_l - 3.2, half_l + 3.2, frac)
-		var b_template := {
-			"lz": lz, "ground_y": 0.0, "wheel_y": 0.0, "wheel_vy": 0.0,
-			"mount_y": 0.0, "pitch": 0.0, "pitch_vel": 0.0,
-			"compression": 0.5, "in_contact": true, "contact_force": 1.0,
-			"wheel_spin": 0.0, "impact_dust": 0.0,
-		}
-		track_bogies_left.append(b_template.duplicate())
-		track_bogies_right.append(b_template.duplicate())
-	crawler["total_bogies"] = bogie_count * 2
+	var bogies_per_pod: int = 5
+	var pod_count: int = rows
+	for pod_i in range(pod_count):
+		var pod_z0: float = flex_lattice_z[pod_i + 1] + 5.0
+		var pod_z1: float = flex_lattice_z[pod_i + 2] - 5.0
+		for k in range(bogies_per_pod):
+			var frac: float = float(k) / maxf(1.0, float(bogies_per_pod - 1))
+			var lz: float = lerpf(pod_z0, pod_z1, frac)
+			var b_template := {
+				"pod": pod_i, "lz": lz, "ground_y": 0.0, "wheel_y": 0.0, "wheel_vy": 0.0,
+				"mount_y": 0.0, "pitch": 0.0, "pitch_vel": 0.0,
+				"compression": 0.5, "in_contact": true, "contact_force": 1.0,
+				"wheel_spin": 0.0, "impact_dust": 0.0,
+			}
+			track_bogies_left.append(b_template.duplicate())
+			track_bogies_right.append(b_template.duplicate())
+	crawler["total_bogies"] = pod_count * bogies_per_pod * 2
 
 	update_articulated_suspension(1.0, true)
 
@@ -719,25 +902,39 @@ func get_deck_world_pos(lx: float, extra_y: float, lz: float) -> Vector3:
 	var wy: float = sample_flex_ground_y(lx, lz) + GameData.DECK_HEIGHT + extra_y
 	return Vector3(wx, wy, wz)
 
-func get_crawler_support_y(wx: float, wz: float) -> Dictionary:
+func get_crawler_support_y(wx: float, wz: float, cur_y: float = 1e9) -> Dictionary:
 	var loc: Vector3 = world_to_local(wx, float(crawler["y"]), wz)
 	var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var flex_g: float = sample_flex_ground_y(loc.x, loc.z)
+	var deck_y: float = flex_g + GameData.DECK_HEIGHT
+	var belly_y: float = flex_g + GameData.BELLY_FLOOR_Y
+	var helm_z0: float = -half_l
 
-	# Main articulated flexing deck & bow apron (continuous bilinear surface across all bays & flex seams!)
-	if abs(loc.x) <= half_w + 0.45 and loc.z >= -half_l - GameData.BOW_APRON - 0.35 and loc.z <= half_l + 0.35:
-		var sy: float = sample_flex_ground_y(loc.x, loc.z) + GameData.DECK_HEIGHT
-		return {"on_surface": true, "surface_y": sy, "is_ramp": false}
+	# 1. Rear Helm Interior Companionway Staircase (smooth ramp down from rear helm door into Belly Engine Room!)
+	if abs(loc.x) <= 2.45 and loc.z >= helm_z0 + 5.2 and loc.z <= helm_z0 + 16.0:
+		var t_st: float = clampf((loc.z - (helm_z0 + 5.6)) / 10.0, 0.0, 1.0)
+		var stair_y: float = lerpf(deck_y, belly_y, t_st)
+		# Engage stairs whenever player is at or below top deck + 0.8 (or already inside stairwell/belly)
+		if cur_y <= deck_y + 0.9:
+			return {"on_surface": true, "surface_y": stair_y, "is_ramp": true, "in_belly": t_st > 0.35}
 
-	# Rear dune-adapting boarding ramp hinging cleanly off the articulated rear deck edge
-	if abs(loc.x) <= GameData.RAMP_HALF_WIDTH + 0.25 and loc.z > half_l and loc.z <= half_l + GameData.RAMP_LENGTH + 1.2:
-		var t: float = clampf((loc.z - half_l) / GameData.RAMP_LENGTH, 0.0, 1.0)
-		var top_y: float = sample_flex_ground_y(loc.x, half_l) + GameData.DECK_HEIGHT
-		var ground_y: float = TerrainMath.get_height(wx, wz)
-		var ramp_y: float = lerpf(top_y, ground_y, t)
-		return {"on_surface": true, "surface_y": ramp_y, "is_ramp": true}
+	# 2. Under-Deck Belly Engine Room Floor (when player has walked down the companionway stairs!)
+	if cur_y < deck_y - 2.2:
+		if abs(loc.x) <= 18.0 and loc.z >= helm_z0 + 14.5 and loc.z <= helm_z0 + 53.8:
+			return {"on_surface": true, "surface_y": belly_y, "is_ramp": false, "in_belly": true}
 
-	return {"on_surface": false, "surface_y": TerrainMath.get_height(wx, wz), "is_ramp": false}
+	# 3. Pushed-Forward Yellow Panoramic Bow Helm Cockpit (recessed 0.9m via 3 smooth steps!)
+	if abs(loc.x) <= 7.6 and loc.z >= helm_z0 - 12.2 and loc.z <= helm_z0 - 4.0:
+		var step_t: float = clampf((-loc.z + helm_z0 - 4.2) / 1.6, 0.0, 1.0)
+		var helm_y: float = deck_y - 0.90 * step_t
+		return {"on_surface": true, "surface_y": helm_y, "is_ramp": step_t > 0.05 and step_t < 0.95, "in_belly": false}
+
+	# 4. Main Colossal 4-Acre Articulated Top Deck (continuous bilinear height across all bays & flex seams!)
+	if abs(loc.x) <= half_w + 0.45 and loc.z >= -half_l - 0.55 and loc.z <= half_l + 0.45:
+		return {"on_surface": true, "surface_y": deck_y, "is_ramp": false, "in_belly": false}
+
+	return {"on_surface": false, "surface_y": TerrainMath.get_height(wx, wz), "is_ramp": false, "in_belly": false}
 
 func get_tile_at_local(lx: float, lz: float) -> Vector2i:
 	var cols: int = int(crawler["cols"])
@@ -945,6 +1142,7 @@ func step(dt: float, wants_sprint: bool = false, is_moving: bool = false) -> Dic
 	player["hit_flash"] = maxf(0.0, float(player["hit_flash"]) - safe_dt)
 	player["fire_cd"] = maxf(0.0, float(player["fire_cd"]) - safe_dt)
 	crawler["horn_timer"] = maxf(0.0, float(crawler["horn_timer"]) - safe_dt)
+	crawler["shake_trauma"] = maxf(0.0, float(crawler.get("shake_trauma", 0.0)) - safe_dt * 1.65)
 
 	# Weapon reload timer
 	if float(player["reload_timer"]) > 0.0:
@@ -967,11 +1165,12 @@ func step(dt: float, wants_sprint: bool = false, is_moving: bool = false) -> Dic
 	player["sheltered"] = bool(sh["sheltered"])
 	player["shelter_source"] = String(sh["source"])
 
-	# 2. Update Crawler movement, fuel & passive modules
+	# 2. Update Crawler movement, fuel, underbelly boulder impacts & passive modules
 	delta = _update_crawler(safe_dt)
 
-	# 3. Update active timed scaffolding construction
+	# 3. Update active timed scaffolding construction & Sea-of-Thieves Belly Engine Room repairs
 	_update_construction(safe_dt)
+	_update_engine_room(safe_dt)
 
 	# 4. Update deployed backpacks riding the moving flexing Crawler deck
 	for dp in deployed_backpacks:
@@ -1122,12 +1321,23 @@ func _update_crawler(dt: float) -> Dictionary:
 	var storm_mult: float = 0.82 if weather["phase"] == "storm" else 1.0
 	var active_th: int = int(crawler["throttle"])
 	var active_th_spec: Dictionary = GameData.THROTTLE_SPECS[active_th]
-	var target_speed: float = float(active_th_spec["speed"]) * float(ch["speed_bonus"]) * storm_mult
+
+	# Sea-of-Thieves Engine Room health penalties (damaged V16 engines slow/stall, damaged gearbox slows steering!)
+	var engine_spd_mult: float = 1.0
+	var gearbox_mult: float = 1.0
+	for st in engine_stations:
+		if bool(st["damaged"]):
+			if st["kind"] == "engine":
+				engine_spd_mult -= 0.35
+			elif st["kind"] == "gearbox":
+				gearbox_mult *= 0.52
+	engine_spd_mult = maxf(0.18, engine_spd_mult)
+	var target_speed: float = float(active_th_spec["speed"]) * float(ch["speed_bonus"]) * storm_mult * engine_spd_mult
 
 	# Ground-contact traction & gravitational slope resistance (climbing slows heavy iron, descents add momentum)
 	var total_b: float = maxf(1.0, float(crawler.get("total_bogies", 20)))
 	var grounded_b: float = float(crawler.get("grounded_bogies", int(total_b)))
-	var traction: float = clampf(grounded_b / total_b, 0.20, 1.0)
+	var traction: float = clampf(grounded_b / total_b, 0.20, 1.0) * gearbox_mult
 	var slope_sin: float = sin(float(crawler["pitch"])) # >0 when bow higher than stern (climbing uphill)
 
 	var new_spd: float = prev_spd
@@ -1138,7 +1348,7 @@ func _update_crawler(dt: float) -> Dictionary:
 		new_spd = clampf(prev_spd + (drive_accel + slope_grav) * dt, -8.5, 22.0)
 	else:
 		# Heavy mechanical track brakes clamp the parked Crawler cleanly to rest on slopes
-		var brake_rate: float = 2.6 * traction
+		var brake_rate: float = 2.6 * maxf(0.35, traction)
 		new_spd = lerpf(prev_spd, 0.0, minf(1.0, dt * brake_rate))
 		if abs(new_spd) < 0.06:
 			new_spd = 0.0
@@ -1146,7 +1356,7 @@ func _update_crawler(dt: float) -> Dictionary:
 	crawler["speed"] = new_spd
 	crawler["accel"] = (new_spd - prev_spd) / maxf(0.001, dt)
 
-	# Differential Track Steering (scaled by grounded track traction)
+	# Differential Track Steering (scaled by grounded track traction & gearbox health)
 	var turn_in: float = float(crawler["turn_input"])
 	var yaw_rate: float = 0.0
 	if abs(turn_in) > 0.01 and has_active_fuel_power():
@@ -1158,6 +1368,13 @@ func _update_crawler(dt: float) -> Dictionary:
 			elif crawler["fuel_mode"] == "biofuel":
 				crawler["biofuel"] = maxf(0.0, float(crawler["biofuel"]) - 0.14 * dt)
 	crawler["yaw_rate"] = yaw_rate
+
+	# Animate retractable Front Boarding Ladders smoothly up/down
+	for ld in ladders:
+		var target_anim: float = 0.0 if bool(ld["retracted"]) else 1.0
+		var cur_anim: float = float(ld["deploy_anim"])
+		if abs(cur_anim - target_anim) > 0.001:
+			ld["deploy_anim"] = move_toward(cur_anim, target_anim, dt * 1.6)
 
 	# Forward motion (-Z in local space -> (-sin(yaw), -cos(yaw)) in world XZ)
 	var spd: float = float(crawler["speed"])
@@ -1184,7 +1401,7 @@ func _update_crawler(dt: float) -> Dictionary:
 	crawler["z"] = nz
 
 	# Differential left/right caterpillar tread belt travel (counter-rotates cleanly when turning!)
-	var track_gauge: float = half_w + 2.5
+	var track_gauge: float = half_w + 2.8
 	var left_spd: float = spd - yaw_rate * track_gauge
 	var right_spd: float = spd + yaw_rate * track_gauge
 	crawler["tread_scroll_left"] = float(crawler.get("tread_scroll_left", 0.0)) + left_spd * dt * 0.18
@@ -1194,6 +1411,9 @@ func _update_crawler(dt: float) -> Dictionary:
 
 	# Articulated terrain-conforming bay lattice & multi-bogie gravity/collision track suspension
 	update_articulated_suspension(dt, false)
+
+	# Large Desert Rock Underbelly Collision Check (6.0m balanced clearance!)
+	_check_underbelly_rock_collisions(dt, half_w, half_l)
 
 	# Storm hull abrasion (mitigated by Bulwark Walls)
 	if weather["phase"] == "storm":
@@ -1207,6 +1427,109 @@ func _update_crawler(dt: float) -> Dictionary:
 		"crawler_dz": float(crawler["z"]) - prev_z,
 		"crawler_dyaw": float(crawler["yaw"]) - prev_yaw,
 	}
+
+func _check_underbelly_rock_collisions(dt: float, half_w: float, half_l: float) -> void:
+	for k in _rock_hit_cooldowns.keys().duplicate():
+		_rock_hit_cooldowns[k] = float(_rock_hit_cooldowns[k]) - dt
+		if float(_rock_hit_cooldowns[k]) <= 0.0:
+			_rock_hit_cooldowns.erase(k)
+
+	var spd: float = abs(float(crawler["speed"]))
+	if spd < 0.25:
+		return
+	var cx: float = float(crawler["x"])
+	var cz: float = float(crawler["z"])
+	var broad_r: float = sqrt(half_w * half_w + half_l * half_l) + 14.0
+
+	for prop in scenic_props:
+		if String(prop["kind"]) != "rock":
+			continue
+		var pid: int = int(prop["id"])
+		if _rock_hit_cooldowns.has(pid):
+			continue
+		var rx: float = float(prop["x"])
+		var rz: float = float(prop["z"])
+		var dx: float = rx - cx
+		var dz: float = rz - cz
+		if dx * dx + dz * dz > broad_r * broad_r:
+			continue
+		var loc: Vector3 = world_to_local(rx, float(prop["y"]), rz)
+		var r_rad: float = float(prop["radius"])
+		# Check if boulder sits beneath the Crawler's belly footprint
+		if abs(loc.x) <= half_w + r_rad * 0.45 and loc.z >= -half_l - 8.0 and loc.z <= half_l + r_rad * 0.45:
+			var rock_top_y: float = float(prop["y"]) + r_rad * 1.15
+			var belly_keel_y: float = sample_flex_ground_y(loc.x, loc.z) + GameData.BELLY_KEEL_Y
+			var penetration: float = rock_top_y - belly_keel_y
+			if penetration > 0.15:
+				# LARGE BOULDER SCRAPED / CRUNCHED THE UNDERBELLY KEEL!
+				_rock_hit_cooldowns[pid] = 3.2
+				crawler["underbelly_scrapes"] = int(crawler.get("underbelly_scrapes", 0)) + 1
+				var dmg: float = clampf((14.0 + penetration * 9.5) * clampf(spd / 2.2, 0.65, 2.2), 14.0, 62.0)
+				crawler["hull"] = maxf(0.0, float(crawler["hull"]) - dmg)
+				crawler["speed"] = float(crawler["speed"]) * 0.48
+				crawler["shake_trauma"] = minf(1.0, float(crawler.get("shake_trauma", 0.0)) + 0.72)
+				# Upward physical shock jolt through the flexing chassis lattice!
+				for i in range(flex_lattice_vy.size()):
+					flex_lattice_vy[i] += randf_range(2.2, 4.6)
+				var hit_pos := Vector3(rx, belly_keel_y, rz)
+				emit_event("explosion", {"pos": hit_pos, "scale": 0.85})
+				emit_event("debris_burst", {"pos": hit_pos, "count": 8, "force": 11.0, "kind": "rock"})
+				emit_event("ui_sound", {"kind": "warn"})
+				damage_random_engine_station(dmg * 1.35, true, "Underbelly Boulder Impact")
+				push_notification("UNDERBELLY IMPACT! Struck desert boulder (-%.0f Hull)! Steer clear using Lower Helm View [C]!" % dmg, "danger")
+
+func _update_engine_room(dt: float) -> void:
+	# Ongoing Sea-of-Thieves damage penalties from unrepaired Belly Engine Room faults!
+	for st in engine_stations:
+		if not bool(st["damaged"]):
+			continue
+		if bool(st["breach"]):
+			crawler["hull"] = maxf(0.0, float(crawler["hull"]) - 1.15 * dt)
+		if st["kind"] == "manifold" and bool(st["fire"]):
+			if String(crawler["fuel_mode"]) == "gasoline":
+				crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - 0.55 * dt)
+			elif String(crawler["fuel_mode"]) == "biofuel":
+				crawler["biofuel"] = maxf(0.0, float(crawler["biofuel"]) - 0.55 * dt)
+
+	# Active hands-on player wrench/weld repair inside the Belly Engine Room
+	if active_repair_station_id == "":
+		return
+	var st: Dictionary = get_engine_station_by_id(active_repair_station_id)
+	if st.is_empty() or not bool(st["damaged"]) or mode != "foot" or not bool(player["on_crawler"]):
+		active_repair_station_id = ""
+		return
+	var p_loc: Vector3 = world_to_local(float(player["x"]), float(player["y"]), float(player["z"]))
+	if Vector2(p_loc.x - float(st["lx"]), p_loc.z - float(st["lz"])).length() > 7.5:
+		active_repair_station_id = ""
+		push_notification("Stepped away from %s — repair paused." % String(st["name"]), "info")
+		return
+
+	var has_scrap: bool = float(crawler["scrap"]) >= 4.0
+	var rate: float = 1.0 if has_scrap else 0.55
+	st["repair_progress"] = minf(float(st["repair_time"]), float(st["repair_progress"]) + dt * rate)
+	_repair_tick_timer -= dt
+	if _repair_tick_timer <= 0.0:
+		_repair_tick_timer = 0.42
+		var wp: Vector3 = local_to_world(float(st["lx"]), float(st["ly"]) + 1.8, float(st["lz"]))
+		emit_event("weld_spark", {"pos": wp})
+		emit_event("construct_tick", {})
+
+	if float(st["repair_progress"]) >= float(st["repair_time"]):
+		if float(crawler["scrap"]) >= 4.0:
+			crawler["scrap"] = float(crawler["scrap"]) - 4.0
+		st["damaged"] = false
+		st["fire"] = false
+		st["breach"] = false
+		st["hp"] = float(st["max_hp"])
+		st["repair_progress"] = 0.0
+		active_repair_station_id = ""
+		stats["engine_repairs"] = int(stats.get("engine_repairs", 0)) + 1
+		if st["kind"] == "keel":
+			crawler["hull"] = minf(float(crawler["max_hull"]), float(crawler["hull"]) + 42.0)
+			push_notification("SEALED %s (+42 Hull Integrity)!" % String(st["name"]), "good")
+		else:
+			push_notification("REPAIRED %s — back to 100%% output!" % String(st["name"]), "good")
+		emit_event("ui_sound", {"kind": "build"})
 
 func _update_construction(dt: float) -> void:
 	if active_build_module_id == "":
@@ -1383,12 +1706,22 @@ func start_reload() -> void:
 	player["reload_timer"] = 1.15
 	emit_event("weapon_reload", {"weapon": player["weapon"]})
 
+static func clamp_cannon_yaw(raw_yaw: float) -> float:
+	return clampf(wrapf(raw_yaw, -PI, PI), -GameData.CANNON_MAX_YAW_RAD, GameData.CANNON_MAX_YAW_RAD)
+
+static func clamp_cannon_pitch(raw_pitch: float) -> float:
+	return clampf(raw_pitch, GameData.CANNON_MIN_PITCH_RAD, GameData.CANNON_MAX_PITCH_RAD)
+
 func fire_manual_cannon(origin: Vector3, forward: Vector3) -> bool:
 	if float(player["fire_cd"]) > 0.0:
 		return false
 	player["fire_cd"] = 0.92
-	var vel: Vector3 = forward * 95.0 + Vector3(0.0, 3.5, 0.0)
-	_spawn_projectile("player", origin, vel, 85.0, 0.36, 9.5, Color(1.0, 0.55, 0.17))
+	var vel: Vector3 = forward * 112.0 + Vector3(0.0, 4.2, 0.0)
+	_spawn_projectile("player", origin, vel, 105.0, 0.44, 11.0, Color(1.0, 0.55, 0.17))
+	# Real physical recoil impulse pushing down on the Crawler suspension + camera trauma!
+	crawler["shake_trauma"] = minf(1.0, float(crawler.get("shake_trauma", 0.0)) + 0.42)
+	for i in range(flex_lattice_vy.size()):
+		flex_lattice_vy[i] -= 1.35
 	emit_event("cannon_shot", {"origin": origin, "dir": forward})
 	return true
 
@@ -1402,7 +1735,7 @@ func _spawn_projectile(owner: String, pos: Vector3, vel: Vector3, dmg: float, ra
 		"radius": rad,
 		"splash": splash,
 		"color": col,
-		"life": 3.5,
+		"life": 4.2,
 	})
 	_next_proj_id += 1
 
@@ -1416,33 +1749,46 @@ func _update_auto_cannons(dt: float) -> void:
 			continue
 		mod["auto_fire_cd"] = maxf(0.0, float(mod["auto_fire_cd"]) - dt)
 		var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
-		var muzzle_w: Vector3 = get_deck_world_pos(tc.x, 5.8, tc.y)
+		var muzzle_w: Vector3 = get_deck_world_pos(tc.x, 8.8, tc.y)
+		var node_base_yaw: float = float(crawler["yaw"]) + float(int(mod["rotation"])) * PI * 0.5
 
+		# Only engage hostiles INSIDE this node's strict 90-degree (+-45 deg) horizontal & elevation arc!
 		var best_e: Dictionary = {}
-		var best_d: float = 115.0
+		var best_d: float = 145.0
+		var best_rel_yaw: float = 0.0
+		var best_pitch: float = 0.0
 		for e in enemies:
 			if e["state"] == "dead":
 				continue
 			var ep := Vector3(float(e["x"]), float(e["y"]) + 1.5, float(e["z"]))
 			var d: float = muzzle_w.distance_to(ep)
-			if d < best_d:
-				best_d = d
-				best_e = e
+			if d >= best_d:
+				continue
+			var to_e: Vector3 = ep - muzzle_w
+			var w_yaw: float = atan2(-to_e.x, -to_e.z)
+			var rel_yaw: float = wrapf(w_yaw - node_base_yaw, -PI, PI)
+			if abs(rel_yaw) > GameData.CANNON_MAX_YAW_RAD:
+				continue
+			var el: float = atan2(to_e.y, maxf(1.0, Vector2(to_e.x, to_e.z).length()))
+			if el < GameData.CANNON_MIN_PITCH_RAD or el > GameData.CANNON_MAX_PITCH_RAD:
+				continue
+			best_d = d
+			best_e = e
+			best_rel_yaw = rel_yaw
+			best_pitch = el
 		if best_e.is_empty():
 			continue
 
-		var target := Vector3(float(best_e["x"]), float(best_e["y"]) + 1.5, float(best_e["z"]))
-		var to_t: Vector3 = target - muzzle_w
-		var world_yaw: float = atan2(-to_t.x, -to_t.z)
-		mod["turret_yaw"] = world_yaw - float(crawler["yaw"]) - float(int(mod["rotation"])) * PI * 0.5
-		mod["turret_pitch"] = clampf(atan2(to_t.y, maxf(1.0, Vector2(to_t.x, to_t.z).length())), -0.22, 0.42)
+		mod["turret_yaw"] = clamp_cannon_yaw(best_rel_yaw)
+		mod["turret_pitch"] = clamp_cannon_pitch(best_pitch)
 
 		if float(mod["auto_fire_cd"]) <= 0.0:
 			mod["auto_fire_cd"] = 3.1
-			var dir: Vector3 = to_t.normalized()
-			var vel: Vector3 = dir * 86.0 + Vector3(0.0, 2.2, 0.0)
-			_spawn_projectile("player", muzzle_w + dir * 2.5, vel, 58.0, 0.30, 7.0, Color(1.0, 0.66, 0.22))
-			emit_event("cannon_shot", {"origin": muzzle_w + dir * 2.5, "dir": dir})
+			var target := Vector3(float(best_e["x"]), float(best_e["y"]) + 1.5, float(best_e["z"]))
+			var dir: Vector3 = (target - muzzle_w).normalized()
+			var vel: Vector3 = dir * 98.0 + Vector3(0.0, 2.8, 0.0)
+			_spawn_projectile("player", muzzle_w + dir * 4.5, vel, 68.0, 0.36, 8.5, Color(1.0, 0.66, 0.22))
+			emit_event("cannon_shot", {"origin": muzzle_w + dir * 4.5, "dir": dir})
 
 func _update_enemies(dt: float) -> void:
 	# Periodic roaming ambush spawner
@@ -1571,9 +1917,13 @@ func _update_enemies(dt: float) -> void:
 						if target_player:
 							damage_player(float(spec["dmg_player"]))
 						else:
-							crawler["hull"] = maxf(0.0, float(crawler["hull"]) - float(spec["dmg_crawler"]))
+							var c_dmg: float = float(spec["dmg_crawler"])
+							crawler["hull"] = maxf(0.0, float(crawler["hull"]) - c_dmg)
+							crawler["shake_trauma"] = minf(1.0, float(crawler.get("shake_trauma", 0.0)) + 0.45)
+							damage_random_engine_station(c_dmg * 1.4, e["kind"] == "wurm", String(spec["name"]) + " Ram")
 							emit_event("ui_sound", {"kind": "warn"})
-							emit_event("explosion", {"pos": Vector3(ex, float(e["y"]) + 1.5, ez), "scale": 0.6})
+							emit_event("explosion", {"pos": Vector3(ex, float(e["y"]) + 1.5, ez), "scale": 0.7})
+							emit_event("debris_burst", {"pos": Vector3(ex, float(e["y"]) + 2.0, ez), "count": 5, "force": 9.0, "kind": "metal"})
 
 		ex += move_x * dt
 		ez += move_z * dt
@@ -1700,8 +2050,13 @@ func _update_projectiles(dt: float) -> void:
 			# 3. Crawler hull AABB
 			if not hit:
 				if abs(loc.x) < half_w and abs(loc.z) < half_l and loc.y > 0.0 and loc.y < GameData.DECK_HEIGHT:
-					crawler["hull"] = maxf(0.0, float(crawler["hull"]) - float(p["damage"]))
+					var h_dmg: float = float(p["damage"])
+					crawler["hull"] = maxf(0.0, float(crawler["hull"]) - h_dmg)
+					crawler["shake_trauma"] = minf(1.0, float(crawler.get("shake_trauma", 0.0)) + 0.28)
+					if h_dmg >= 14.0 or randf() < 0.35:
+						damage_random_engine_station(h_dmg * 1.5, false, "Enemy Fire")
 					emit_event("spark_hit", {"pos": pos})
+					emit_event("debris_burst", {"pos": pos, "count": 4, "force": 8.0, "kind": "metal"})
 					hit = true
 
 		if hit:
@@ -1716,6 +2071,7 @@ func _update_projectiles(dt: float) -> void:
 						var falloff: float = 1.0 - (d / sp) * 0.45
 						apply_damage_to_enemy(e, float(p["damage"]) * falloff)
 				emit_event("explosion", {"pos": pos, "scale": clampf(sp * 0.16, 0.4, 1.8)})
+				emit_event("debris_burst", {"pos": pos, "count": 7, "force": 12.0, "kind": "rock"})
 			else:
 				emit_event("spark_hit", {"pos": pos})
 			projectiles.remove_at(i)
@@ -1741,25 +2097,51 @@ func apply_damage_to_enemy(e: Dictionary, dmg: float) -> void:
 		stats["enemies_defeated"] = int(stats["enemies_defeated"]) + 1
 		var spec: Dictionary = GameData.ENEMY_SPECS[e["kind"]]
 		var loot: Dictionary = spec["loot"]
-		var mult: float = 2.2 if bool(e["is_boss"]) else 1.0
-		crawler["credits"] = int(crawler["credits"]) + int(round(float(loot["credits"]) * mult))
-		crawler["scrap"] = minf(float(crawler["max_scrap"]), float(crawler["scrap"]) + round(float(loot["scrap"]) * mult))
-		crawler["alloy"] = float(crawler["alloy"]) + round(float(loot["alloy"]) * mult)
-		crawler["cloth"] = float(crawler["cloth"]) + round(float(loot["cloth"]) * mult)
-		crawler["food_reserve"] = minf(float(crawler["max_food_reserve"]), float(crawler["food_reserve"]) + round(float(loot["food"]) * mult))
-		player["ammo"] = int(player["ammo"]) + int(round(float(loot["ammo"]) * mult))
-		crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + round(float(loot["fuel"]) * mult))
-		crawler["relics"] = int(crawler["relics"]) + int(loot["relic"])
+		var is_boss: bool = bool(e["is_boss"])
+		var mult: float = 2.2 if is_boss else 1.0
+		var display_name: String = String(e["boss_title"]) if is_boss else String(spec["name"])
 
-		if bool(e["is_boss"]):
-			crawler["alloy"] = float(crawler["alloy"]) + 8.0
-			player["ammo"] = int(player["ammo"]) + 12
-			crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + 12.0)
-			if int(player["medkits"]) < 5:
-				player["medkits"] = int(player["medkits"]) + 1
-			push_notification("CHAMPION SLAIN: %s! Massive salvage haul secured!" % String(e["boss_title"]), "good")
+		# NO MAGIC AUTO-LOOT! Spawn a physical lootable Corpse / Salvage Wreck on the desert floor!
+		var cid: String = "corpse_%d" % _next_corpse_id
+		_next_corpse_id += 1
+		var cont: Dictionary = GridInventory.create_container(cid, "Fallen %s" % display_name, 6, 5, 999.0)
+		var add_if := func(kind: String, amt: int):
+			if amt > 0:
+				GridInventory.add_item_to_container(cont, kind, amt)
 
-		emit_event("explosion", {"pos": Vector3(float(e["x"]), float(e["y"]) + 1.4, float(e["z"])), "scale": 1.4 if bool(e["is_boss"]) else 0.9})
+		add_if.call("credits", int(round(float(loot["credits"]) * mult)))
+		add_if.call("scrap", int(round(float(loot["scrap"]) * mult)))
+		add_if.call("alloy", int(round(float(loot["alloy"]) * mult)) + (8 if is_boss else 0))
+		add_if.call("cloth", int(round(float(loot["cloth"]) * mult)))
+		add_if.call("food", int(round(float(loot["food"]) * mult)))
+		add_if.call("ammo", int(round(float(loot["ammo"]) * mult)) + (12 if is_boss else 0))
+		add_if.call("fuel", int(round(float(loot["fuel"]) * mult)) + (12 if is_boss else 0))
+		add_if.call("relic", int(loot["relic"]))
+		if is_boss:
+			add_if.call("medkit", 1)
+
+		var ex: float = float(e["x"])
+		var ez: float = float(e["z"])
+		corpse_loots.append({
+			"id": cid,
+			"kind": String(e["kind"]),
+			"name": display_name,
+			"is_boss": is_boss,
+			"x": ex,
+			"y": TerrainMath.get_height(ex, ez),
+			"z": ez,
+			"yaw": float(e["yaw"]),
+			"looted": false,
+			"container": cont,
+		})
+
+		if is_boss:
+			push_notification("CHAMPION SLAIN: %s! Walk to the body/wreck to loot its salvage!" % display_name, "good")
+		else:
+			push_notification("Defeated %s — walk over to loot the remains!" % display_name, "info")
+
+		emit_event("explosion", {"pos": Vector3(ex, float(e["y"]) + 1.4, ez), "scale": 1.4 if is_boss else 0.9})
+		emit_event("debris_burst", {"pos": Vector3(ex, float(e["y"]) + 1.6, ez), "count": 9 if is_boss else 6, "force": 11.5, "kind": "metal" if e["kind"] == "skiff" else "rock"})
 		_check_poi_conquest(String(e["poi_id"]))
 
 func _check_poi_conquest(poi_id: String) -> void:
@@ -2015,6 +2397,8 @@ func upgrade_chassis() -> bool:
 	spend_cost(cost)
 	crawler["tier"] = cur_tier + 1
 	recompute_crawler_caps()
+	init_ladders()
+	init_engine_room()
 	init_articulated_suspension()
 	crawler["hull"] = float(crawler["max_hull"])
 	banner_alert = {
@@ -2253,6 +2637,10 @@ func use_grid_item(container: Dictionary, item_id: String) -> bool:
 			player["ammo"] = int(player["ammo"]) + int(target["qty"])
 			push_notification("Loaded +%d rounds into reserve." % int(target["qty"]), "good")
 			target["qty"] = 0
+		"credits":
+			crawler["credits"] = int(crawler["credits"]) + int(target["qty"])
+			push_notification("Collected +%d Wasteland Credits." % int(target["qty"]), "good")
+			target["qty"] = 0
 		_:
 			return false
 	if int(target["qty"]) <= 0:
@@ -2335,9 +2723,71 @@ func open_cache_node(node: Dictionary) -> void:
 	if node["cache_container"].is_empty():
 		node["cache_container"] = GridInventory.populate_cache_container(node, count_completed_modules("cargo"))
 	active_cache_node_id = node["id"]
+	active_corpse_id = ""
 	cargo_locker_open = false
 	mode = "inventory"
 	emit_event("ui_sound", {"kind": "loot"})
+
+func get_corpse_by_id(cid: String) -> Dictionary:
+	for c in corpse_loots:
+		if String(c["id"]) == cid:
+			return c
+	return {}
+
+func open_corpse_loot(corpse: Dictionary) -> void:
+	if bool(corpse.get("looted", false)):
+		return
+	active_corpse_id = String(corpse["id"])
+	active_cache_node_id = ""
+	cargo_locker_open = false
+	mode = "inventory"
+	emit_event("ui_sound", {"kind": "loot"})
+
+func check_corpse_emptied(cid: String) -> void:
+	for c in corpse_loots:
+		if String(c["id"]) == cid and not bool(c["looted"]):
+			if c["container"].has("items") and c["container"]["items"].is_empty():
+				c["looted"] = true
+				stats["corpses_looted"] = int(stats.get("corpses_looted", 0)) + 1
+				if active_corpse_id == cid:
+					active_corpse_id = ""
+				push_notification("Fully looted %s!" % String(c["name"]), "good")
+			break
+
+func loot_all_from_container(src_cont: Dictionary) -> int:
+	# Transfers every item possible from a corpse/cache into worn backpack or belt pockets (credits/ammo direct-claimed!)
+	if src_cont.is_empty() or not src_cont.has("items"):
+		return 0
+	var moved: int = 0
+	var items: Array = src_cont["items"]
+	for i in range(items.size() - 1, -1, -1):
+		var it: Dictionary = items[i]
+		var kind: String = String(it["kind"])
+		var iid: String = String(it["id"])
+		if kind == "credits":
+			crawler["credits"] = int(crawler["credits"]) + int(it["qty"])
+			items.remove_at(i)
+			moved += 1
+			continue
+		if kind == "ammo":
+			player["ammo"] = int(player["ammo"]) + int(it["qty"])
+			items.remove_at(i)
+			moved += 1
+			continue
+		var transferred: bool = false
+		if not worn_backpack.is_empty() and GridInventory.quick_transfer_item(src_cont, iid, worn_backpack):
+			transferred = true
+		elif GridInventory.quick_transfer_item(src_cont, iid, pockets):
+			transferred = true
+		if transferred:
+			moved += 1
+	if moved > 0:
+		emit_event("ui_sound", {"kind": "loot"})
+		if active_corpse_id != "":
+			check_corpse_emptied(active_corpse_id)
+		if active_cache_node_id != "":
+			check_cache_emptied(active_cache_node_id)
+	return moved
 
 func check_cache_emptied(node_id: String) -> void:
 	for n in nodes:
@@ -2393,6 +2843,7 @@ func offload_container_to_crawler(container: Dictionary) -> int:
 			"timber": crawler["timber"] = float(crawler["timber"]) + float(taken)
 			"alloy": crawler["alloy"] = float(crawler["alloy"]) + float(taken)
 			"cloth": crawler["cloth"] = float(crawler["cloth"]) + float(taken)
+			"credits": crawler["credits"] = int(crawler["credits"]) + taken
 			"fuel":
 				var sp: float = maxf(0.0, float(crawler["max_fuel"]) - float(crawler["fuel"]))
 				taken = mini(qty, int(floor(sp)))
@@ -2451,7 +2902,7 @@ func claim_quest(qid: String) -> bool:
 
 func save_to_disk() -> bool:
 	var payload := {
-		"version": "1.0.0",
+		"version": "2.0.0",
 		"time_of_day": time_of_day,
 		"days_elapsed": days_elapsed,
 		"crawler": crawler,
@@ -2462,6 +2913,9 @@ func save_to_disk() -> bool:
 		"pockets": pockets,
 		"worn_backpack": worn_backpack,
 		"deployed_backpacks": deployed_backpacks,
+		"corpse_loots": corpse_loots,
+		"engine_stations": engine_stations,
+		"ladders": ladders,
 		"quests": quests,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -2500,7 +2954,28 @@ func load_from_disk() -> bool:
 		deployed_backpacks.clear()
 		for dp in parsed["deployed_backpacks"]:
 			deployed_backpacks.append(dp)
+	if parsed.has("corpse_loots"):
+		corpse_loots.clear()
+		for cl in parsed["corpse_loots"]:
+			corpse_loots.append(cl)
 	recompute_crawler_caps()
+	init_ladders()
+	if parsed.has("ladders"):
+		for saved_ld in parsed["ladders"]:
+			for ld in ladders:
+				if String(ld["id"]) == String(saved_ld.get("id", "")):
+					ld["retracted"] = bool(saved_ld.get("retracted", false))
+					ld["deploy_anim"] = 0.0 if bool(ld["retracted"]) else 1.0
+	init_engine_room()
+	if parsed.has("engine_stations"):
+		for saved_st in parsed["engine_stations"]:
+			for st in engine_stations:
+				if String(st["id"]) == String(saved_st.get("id", "")):
+					st["hp"] = float(saved_st.get("hp", st["max_hp"]))
+					st["damaged"] = bool(saved_st.get("damaged", false))
+					st["fire"] = bool(saved_st.get("fire", false))
+					st["breach"] = bool(saved_st.get("breach", false))
+					st["repair_progress"] = float(saved_st.get("repair_progress", 0.0))
 	init_articulated_suspension()
 	emit_event("chassis_upgraded", {})
 	emit_event("modules_changed", {})
