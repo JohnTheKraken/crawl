@@ -15,7 +15,7 @@ func _check(cond: bool, msg: String) -> void:
 		printerr("  [FAIL] " + msg)
 
 func _initialize() -> void:
-	print("=== CRAWL v1.2.0 (Godot 4.8) Automated Verification ===")
+	print("=== CRAWL v1.2.1 (Godot 4.8) Automated Verification ===")
 
 	# 1. Asset Library check (61 Blender .glb + 20x3 1024px AI PBR + 6 VFX + HDRI + AI Key Art)
 	var assets := AssetLibrary.new()
@@ -148,6 +148,7 @@ func _initialize() -> void:
 		var belt_mesh: Mesh = inst.crawler_rig._track_sides[0]["belt_mi"].mesh
 		_check(belt_mesh != null and belt_mesh.get_surface_count() > 0, "Curved dynamic caterpillar track belt mesh generated cleanly")
 		_check(inst.crawler_rig._flex_seams.size() >= 5, "Mechanical accordion flex seams mounted between all bays (%d seams)" % inst.crawler_rig._flex_seams.size())
+		_check(inst.sound_mgr != null and inst.sound_mgr.loaded_file_count == 37, "All 37 CC0 OGG baseline sound effects loaded in SoundManager (%d/37)" % (inst.sound_mgr.loaded_file_count if inst.sound_mgr != null else 0))
 		_check(inst.sim != null and inst.crawler_rig != null and inst.desert_world != null and inst.sim.mode == "foot", "CrawlMain initialized all subsystems & entered gameplay cleanly")
 		inst.queue_free()
 

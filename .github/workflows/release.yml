@@ -86,9 +86,9 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "AI-generated Dune (book) x S.T.A.L.K.E.R. art overhaul: all 20 x 1024px seamless PBR Albedo + OpenGL Normal + Packed ORM material sets rebuilt from finalized generative art",
-              "Dark, brooding Arrakis atmosphere: re-rendered overcast ash-bronze 2048px 32-bit Cycles HDRI, deeper SSAO, heavier volumetric dust haze, ACES desaturated color grading & glowing sodium deck work-lamps",
-              "Full-bleed AI Title Key Art & darker S.T.A.L.K.E.R.-inspired tactical HUD, plus articulated flex-seam Crawler deck bays & bowing hydraulic suspension tank tracks"
+              "Replaced all synthetic electronic sound effects with a full 37-clip CC0 recorded audio pack (44.1kHz mastered OGG Vorbis): real firearms (.308 Carbine, booming Scattergun, .338 Rail Lance, Plasma, reload & dry-fire), heavy artillery cannon & shrapnel explosions",
+              "Seamless looping diesel Crawler engine rumble & eerie howling Arrakis desert wind with real-time low-pass shelter muffling behind rocks, bunkers & Crawler hull, plus a colossal Dune-style landship foghorn",
+              "Multi-variant steel-deck & desert-sand footsteps, heavy steel hammer welding strikes, tactile backpack/leather/coin/bulkhead foley, plus full v1.2.0 Dune x S.T.A.L.K.E.R. AI PBR overhaul"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -111,8 +111,8 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- AI-generated Dune (book) x S.T.A.L.K.E.R. visual overhaul: all 20 x 1024px seamless PBR + OpenGL Normal + Packed ORM sets & full-bleed AI Title Key Art
-          - Dark brooding Arrakis atmosphere: re-rendered overcast ash-bronze 2048px 32-bit Cycles HDRI, deeper Forward+ SSAO, denser volumetric dust haze, desaturated ACES grading, moody sodium deck work-lamps & darker tactical HUD
-          - Articulated flex-seam terrain-bending Crawler & bowing hydraulic multi-bogie tank tracks in Godot 4.8 Forward+" \
+              --notes "- Replaced all procedural electronic bleeps with a 37-clip CC0 recorded sound pack (Kenney, Red Eclipse, OpenGameArt, SoundKit, Longshot Ballistics, qubodup/Za-Games/GameAudio)
+          - Distinct weapon audio (.308 Carbine, Scattergun, .338 Rail Lance, Plasma, mechanical reload & dry-fire), heavy artillery cannon, multi-variant explosions, steel/sand footsteps, steel hammer welding & tactile UI foley
+          - Seamless diesel engine & howling Arrakis desert wind loops with live low-pass wind shelter muffling + colossal Dune warhorn" \
               "${ASSETS[@]}"
           fi

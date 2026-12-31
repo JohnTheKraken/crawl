@@ -140,7 +140,7 @@ func _build_ui_tree() -> void:
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("ARRAKIS MOBILE-BASE SURVIVAL · v1.2.0 · AI PBR + BLENDER + GODOT 4 FORWARD+", 12, Color(0.86, 0.64, 0.28))
+	var badge := _make_lbl("ARRAKIS MOBILE-BASE SURVIVAL · v1.2.1 · AI PBR + CC0 AUDIO + GODOT 4 FORWARD+", 12, Color(0.86, 0.64, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 

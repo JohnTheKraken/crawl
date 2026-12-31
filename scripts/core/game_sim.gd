@@ -1093,7 +1093,7 @@ func fire_player_weapon(origin: Vector3, forward: Vector3) -> bool:
 			start_reload()
 		else:
 			push_notification("Out of ammunition! Craft more at an Armory or buy at an Outpost.", "warn")
-			emit_event("ui_sound", {"kind": "warn"})
+			emit_event("weapon_dryfire", {})
 		return false
 
 	var wspec: Dictionary = GameData.WEAPON_SPECS[player["weapon"]]
@@ -1127,7 +1127,7 @@ func start_reload() -> void:
 	if int(player["mag_ammo"]) >= int(wspec["mag_size"]) or int(player["ammo"]) <= 0:
 		return
 	player["reload_timer"] = 1.15
-	emit_event("ui_sound", {"kind": "hit"})
+	emit_event("weapon_reload", {"weapon": player["weapon"]})
 
 func fire_manual_cannon(origin: Vector3, forward: Vector3) -> bool:
 	if float(player["fire_cd"]) > 0.0:

@@ -48,6 +48,7 @@ func _ready() -> void:
 	sound_mgr = SoundManager.new()
 	sound_mgr.name = "SoundManager"
 	add_child(sound_mgr)
+	sound_mgr.setup()
 
 	hud_ui = HudUI.new()
 	hud_ui.name = "HudUI"
@@ -336,8 +337,10 @@ func _process(dt: float) -> void:
 			"chassis_upgraded":
 				crawler_rig.rebuild_chassis()
 				crawler_rig.rebuild_modules()
-			"rifle_shot": sound_mgr.play_sfx("rifle", -4.0)
-			"enemy_shot": sound_mgr.play_sfx("rifle", -11.0, 0.12)
+			"rifle_shot": sound_mgr.play_weapon_shot(String(evt.get("weapon", "carbine")), -3.0)
+			"weapon_reload": sound_mgr.play_sfx("weapon_reload", -4.0, 0.03)
+			"weapon_dryfire": sound_mgr.play_sfx("weapon_dryfire", -5.0, 0.04)
+			"enemy_shot": sound_mgr.play_sfx("rifle", -11.0, 0.14)
 			"cannon_shot":
 				sound_mgr.play_sfx("cannon", -2.0)
 				vfx_mgr.spawn_flash_light(evt["origin"], Color(1.0, 0.65, 0.2), 8.0, 22.0, 0.16)
@@ -351,7 +354,7 @@ func _process(dt: float) -> void:
 			"construct_tick":
 				sound_mgr.play_sfx("construct_tick", -7.0, 0.12)
 			"footstep":
-				sound_mgr.play_sfx("step_metal" if bool(evt["on_metal"]) else "step_sand", -10.0, 0.1)
+				sound_mgr.play_sfx("step_metal" if bool(evt["on_metal"]) else "step_sand", -9.0, 0.10)
 			"victory_fanfare":
 				sound_mgr.play_sfx("victory", -3.0, 0.0)
 			"ui_sound":
