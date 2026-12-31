@@ -49,6 +49,7 @@ func _ready() -> void:
 	sound_mgr.name = "SoundManager"
 	add_child(sound_mgr)
 	sound_mgr.setup()
+	sim.audio_event.connect(sound_mgr.handle_sim_event)
 
 	hud_ui = HudUI.new()
 	hud_ui.name = "HudUI"
@@ -122,6 +123,8 @@ func _input(event: InputEvent) -> void:
 				player_fps.set_pointer_lock(true)
 				return
 			player_fps.firing_held = mb.pressed
+			if mb.pressed and player_fps.pointer_locked and (sim.mode == "foot" or sim.mode == "cannon"):
+				player_fps.try_fire_immediate()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and sim.mode == "inventory":
 			hud_ui.held_item_id = ""
 			hud_ui.held_src_id = ""
@@ -292,6 +295,7 @@ func _handle_interact() -> void:
 				sim.push_notification("Paused construction (progress saved).", "info")
 			else:
 				sim.active_build_module_id = mid
+				sim._construct_tick_timer = 0.0
 				sim.push_notification("Welding deck structure...", "info")
 		"module":
 			var mod: Dictionary = sim.get_module_by_id(String(target["id"]))
@@ -330,35 +334,21 @@ func _process(dt: float) -> void:
 	var delta_crawler: Dictionary = sim.step(dt, player_fps.is_wants_sprint(), player_fps.is_move_input_active())
 	player_fps.update_controller(dt, delta_crawler)
 
-	# Consume simulation events for VFX, audio & structural rebuilds
+	# Consume simulation events for VFX & structural rebuilds (audio fires synchronously via sim.audio_event!)
 	for evt in sim.frame_events:
 		match String(evt["type"]):
 			"modules_changed": crawler_rig.rebuild_modules()
 			"chassis_upgraded":
 				crawler_rig.rebuild_chassis()
 				crawler_rig.rebuild_modules()
-			"rifle_shot": sound_mgr.play_weapon_shot(String(evt.get("weapon", "carbine")), -3.0)
-			"weapon_reload": sound_mgr.play_sfx("weapon_reload", -4.0, 0.03)
-			"weapon_dryfire": sound_mgr.play_sfx("weapon_dryfire", -5.0, 0.04)
-			"enemy_shot": sound_mgr.play_sfx("rifle", -11.0, 0.14)
 			"cannon_shot":
-				sound_mgr.play_sfx("cannon", -2.0)
 				vfx_mgr.spawn_flash_light(evt["origin"], Color(1.0, 0.65, 0.2), 8.0, 22.0, 0.16)
 			"explosion":
-				sound_mgr.play_sfx("explosion", -3.0)
 				vfx_mgr.spawn_explosion(evt["pos"], float(evt.get("scale", 1.0)))
 			"spark_hit":
 				vfx_mgr.spawn_sparks(evt["pos"], 5, 0.8)
 			"weld_spark":
 				vfx_mgr.spawn_sparks(evt["pos"], 6, 0.7)
-			"construct_tick":
-				sound_mgr.play_sfx("construct_tick", -7.0, 0.12)
-			"footstep":
-				sound_mgr.play_sfx("step_metal" if bool(evt["on_metal"]) else "step_sand", -9.0, 0.10)
-			"victory_fanfare":
-				sound_mgr.play_sfx("victory", -3.0, 0.0)
-			"ui_sound":
-				sound_mgr.play_sfx("ui_" + String(evt["kind"]), -6.0, 0.04)
 	sim.frame_events.clear()
 
 	# Sync 3D world, Crawler, entities, VFX, audio & HUD

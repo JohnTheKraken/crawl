@@ -15,7 +15,7 @@ func _check(cond: bool, msg: String) -> void:
 		printerr("  [FAIL] " + msg)
 
 func _initialize() -> void:
-	print("=== CRAWL v1.2.1 (Godot 4.8) Automated Verification ===")
+	print("=== CRAWL v1.2.2 (Godot 4.8) Automated Verification ===")
 
 	# 1. Asset Library check (61 Blender .glb + 20x3 1024px AI PBR + 6 VFX + HDRI + AI Key Art)
 	var assets := AssetLibrary.new()

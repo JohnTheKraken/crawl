@@ -86,9 +86,9 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Replaced all synthetic electronic sound effects with a full 37-clip CC0 recorded audio pack (44.1kHz mastered OGG Vorbis): real firearms (.308 Carbine, booming Scattergun, .338 Rail Lance, Plasma, reload & dry-fire), heavy artillery cannon & shrapnel explosions",
-              "Seamless looping diesel Crawler engine rumble & eerie howling Arrakis desert wind with real-time low-pass shelter muffling behind rocks, bunkers & Crawler hull, plus a colossal Dune-style landship foghorn",
-              "Multi-variant steel-deck & desert-sand footsteps, heavy steel hammer welding strikes, tactile backpack/leather/coin/bulkhead foley, plus full v1.2.0 Dune x S.T.A.L.K.E.R. AI PBR overhaul"
+              "Eliminated sound effect delay: converted all 35 one-shot SFX to uncompressed 16-bit 44.1 kHz PCM WAV with deterministic 2 ms transient-onset alignment, wired synchronous 0-frame audio event dispatch & instant LMB fire triggers, snappy walk-start footsteps, and 10 ms low-latency WASAPI audio buffer",
+              "Boosted bass & low-mid warmth across the entire audio pack (firearms, heavy cannons, explosions, steel/sand footsteps, welding hammers, Arrakis wind & diesel engine) plus a Master Bus 6-band Bass/Warmth EQ & Limiter to eliminate hollow thinness",
+              "Built on the full Dune (book) x S.T.A.L.K.E.R. generative AI PBR overhaul, articulated flex-seam Crawler & bowing hydraulic tank tracks in Godot 4.8 Forward+"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -111,8 +111,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Replaced all procedural electronic bleeps with a 37-clip CC0 recorded sound pack (Kenney, Red Eclipse, OpenGameArt, SoundKit, Longshot Ballistics, qubodup/Za-Games/GameAudio)
-          - Distinct weapon audio (.308 Carbine, Scattergun, .338 Rail Lance, Plasma, mechanical reload & dry-fire), heavy artillery cannon, multi-variant explosions, steel/sand footsteps, steel hammer welding & tactile UI foley
-          - Seamless diesel engine & howling Arrakis desert wind loops with live low-pass wind shelter muffling + colossal Dune warhorn" \
+              --notes "- Zero-latency audio overhaul: converted all 35 CC0 one-shots to instant-onset (2 ms) uncompressed 16-bit PCM WAV, synchronous 0-frame audio dispatch, instant LMB fire & walk-start footsteps, and 10 ms output buffer
+          - Richer bass & low-mid warmth: re-mastered firearms, cannons, explosions, steel/sand footsteps, welding hammers, and Arrakis wind/diesel loops with tailored bass EQ & physical low-end thump plus a Master Bus Bass EQ + Limiter" \
               "${ASSETS[@]}"
           fi

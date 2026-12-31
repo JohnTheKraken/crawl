@@ -1,72 +1,70 @@
 class_name SoundManager
 extends Node
 
-## Real Recorded CC0 Audio Pack Sound Engine for CRAWL v1.2.1 (Godot 4.8).
-## Replaces synthetic electronic oscillators with 37 mastered 44.1kHz OGG Vorbis
-## recordings from CC0/open-license sound packs (Kenney, Red Eclipse, OpenGameArt,
-## SoundKit, Longshot Ballistics, qubodup/Za-Games/GameAudio, PlinkFX).
-## Features multi-variant non-repeating SFX banks, distinct weapon audio, seamless
-## stereo diesel engine & Arrakis wind loops, and live low-pass wind shelter muffling.
+## Real Recorded CC0 Audio Pack Sound Engine for CRAWL v1.2.2 (Godot 4.8).
+## Uses 35 zero-latency uncompressed 16-bit 44.1 kHz PCM WAV one-shots (2 ms onset alignment,
+## rich bass & warm low-mid mastering) + 2 seamless stereo OGG ambient loops (diesel engine
+## & howling Arrakis wind), a Master Bus bass-warmth EQ, and real-time wind shelter muffling.
 
 const CLIP_BANKS: Dictionary = {
 	"engine_loop": ["res://assets/audio/engine_loop.ogg"],
 	"wind_loop": ["res://assets/audio/wind_loop.ogg"],
-	"horn": ["res://assets/audio/horn.ogg"],
+	"horn": ["res://assets/audio/horn.wav"],
 
-	"weapon_carbine": ["res://assets/audio/weapon_carbine.ogg"],
-	"weapon_scattergun": ["res://assets/audio/weapon_scattergun.ogg"],
-	"weapon_rail_lance": ["res://assets/audio/weapon_rail_lance.ogg"],
-	"weapon_plasma_repeater": ["res://assets/audio/weapon_plasma.ogg"],
-	"rifle": ["res://assets/audio/weapon_carbine.ogg"],
-	"weapon_reload": ["res://assets/audio/weapon_reload.ogg"],
-	"weapon_dryfire": ["res://assets/audio/weapon_dryfire.ogg"],
+	"weapon_carbine": ["res://assets/audio/weapon_carbine.wav"],
+	"weapon_scattergun": ["res://assets/audio/weapon_scattergun.wav"],
+	"weapon_rail_lance": ["res://assets/audio/weapon_rail_lance.wav"],
+	"weapon_plasma_repeater": ["res://assets/audio/weapon_plasma.wav"],
+	"rifle": ["res://assets/audio/weapon_carbine.wav"],
+	"weapon_reload": ["res://assets/audio/weapon_reload.wav"],
+	"weapon_dryfire": ["res://assets/audio/weapon_dryfire.wav"],
 
 	"cannon": [
-		"res://assets/audio/cannon_01.ogg",
-		"res://assets/audio/cannon_02.ogg",
+		"res://assets/audio/cannon_01.wav",
+		"res://assets/audio/cannon_02.wav",
 	],
 	"explosion": [
-		"res://assets/audio/explosion_01.ogg",
-		"res://assets/audio/explosion_02.ogg",
-		"res://assets/audio/explosion_03.ogg",
+		"res://assets/audio/explosion_01.wav",
+		"res://assets/audio/explosion_02.wav",
+		"res://assets/audio/explosion_03.wav",
 	],
 	"step_metal": [
-		"res://assets/audio/step_metal_01.ogg",
-		"res://assets/audio/step_metal_02.ogg",
-		"res://assets/audio/step_metal_03.ogg",
-		"res://assets/audio/step_metal_04.ogg",
+		"res://assets/audio/step_metal_01.wav",
+		"res://assets/audio/step_metal_02.wav",
+		"res://assets/audio/step_metal_03.wav",
+		"res://assets/audio/step_metal_04.wav",
 	],
 	"step_sand": [
-		"res://assets/audio/step_sand_01.ogg",
-		"res://assets/audio/step_sand_02.ogg",
-		"res://assets/audio/step_sand_03.ogg",
-		"res://assets/audio/step_sand_04.ogg",
+		"res://assets/audio/step_sand_01.wav",
+		"res://assets/audio/step_sand_02.wav",
+		"res://assets/audio/step_sand_03.wav",
+		"res://assets/audio/step_sand_04.wav",
 	],
 	"construct_tick": [
-		"res://assets/audio/construct_01.ogg",
-		"res://assets/audio/construct_02.ogg",
-		"res://assets/audio/construct_03.ogg",
-		"res://assets/audio/construct_04.ogg",
+		"res://assets/audio/construct_01.wav",
+		"res://assets/audio/construct_02.wav",
+		"res://assets/audio/construct_03.wav",
+		"res://assets/audio/construct_04.wav",
 	],
 	"ui_build": [
-		"res://assets/audio/ui_build_01.ogg",
-		"res://assets/audio/ui_build_02.ogg",
+		"res://assets/audio/ui_build_01.wav",
+		"res://assets/audio/ui_build_02.wav",
 	],
 	"ui_loot": [
-		"res://assets/audio/ui_loot_01.ogg",
-		"res://assets/audio/ui_loot_02.ogg",
-		"res://assets/audio/ui_loot_03.ogg",
+		"res://assets/audio/ui_loot_01.wav",
+		"res://assets/audio/ui_loot_02.wav",
+		"res://assets/audio/ui_loot_03.wav",
 	],
 	"ui_coin": [
-		"res://assets/audio/ui_coin_01.ogg",
-		"res://assets/audio/ui_coin_02.ogg",
+		"res://assets/audio/ui_coin_01.wav",
+		"res://assets/audio/ui_coin_02.wav",
 	],
 	"ui_hit": [
-		"res://assets/audio/ui_hit_01.ogg",
-		"res://assets/audio/ui_hit_02.ogg",
+		"res://assets/audio/ui_hit_01.wav",
+		"res://assets/audio/ui_hit_02.wav",
 	],
-	"ui_warn": ["res://assets/audio/ui_warn.ogg"],
-	"victory": ["res://assets/audio/victory.ogg"],
+	"ui_warn": ["res://assets/audio/ui_warn.wav"],
+	"victory": ["res://assets/audio/victory.wav"],
 }
 
 var muted: bool = false
@@ -88,7 +86,7 @@ func setup() -> void:
 	if _initialized:
 		return
 	_initialized = true
-	_setup_wind_bus()
+	_setup_audio_buses()
 	_load_audio_pack()
 
 	_engine_player = AudioStreamPlayer.new()
@@ -115,12 +113,28 @@ func setup() -> void:
 	if _wind_player.stream != null and is_inside_tree():
 		_wind_player.play()
 
-	for _i in range(16):
+	for _i in range(18):
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_sfx_pool.append(p)
 
-func _setup_wind_bus() -> void:
+func _setup_audio_buses() -> void:
+	# 1. Warm Bass & Low-Mid Presence EQ on Master Bus (eliminates hollowness across the whole mix)
+	var master_idx: int = AudioServer.get_bus_index("Master")
+	if master_idx >= 0 and AudioServer.get_bus_effect_count(master_idx) == 0:
+		var eq := AudioEffectEQ6.new()
+		eq.set_band_gain_db(0, 3.0)  # 32 Hz deep sub rumble
+		eq.set_band_gain_db(1, 3.5)  # 100 Hz chest punch & weight
+		eq.set_band_gain_db(2, 1.5)  # 320 Hz warm body
+		eq.set_band_gain_db(3, -1.2) # 1000 Hz tame hollow boxy mids
+		eq.set_band_gain_db(4, 0.0)  # 3200 Hz presence
+		eq.set_band_gain_db(5, -0.5) # 10000 Hz smooth harsh hiss
+		AudioServer.add_bus_effect(master_idx, eq)
+		var lim := AudioEffectLimiter.new()
+		lim.ceiling_db = -0.5
+		AudioServer.add_bus_effect(master_idx, lim)
+
+	# 2. Dedicated Wind Bus with live Low-Pass Filter for physical cover shelter muffling
 	var idx: int = AudioServer.get_bus_index("Wind")
 	if idx < 0:
 		idx = AudioServer.bus_count
@@ -161,7 +175,31 @@ func toggle_mute() -> void:
 	muted = not muted
 	AudioServer.set_bus_mute(0, muted)
 
-func play_weapon_shot(weapon_id: String, vol_db: float = -3.0, pitch_var: float = 0.05) -> void:
+func handle_sim_event(evt: Dictionary) -> void:
+	# Synchronous 0-frame dispatch directly from GameSim.emit_event() so every action sounds instantaneous!
+	match String(evt.get("type", "")):
+		"rifle_shot":
+			play_weapon_shot(String(evt.get("weapon", "carbine")), -2.5)
+		"weapon_reload":
+			play_sfx("weapon_reload", -3.5, 0.03)
+		"weapon_dryfire":
+			play_sfx("weapon_dryfire", -4.5, 0.04)
+		"enemy_shot":
+			play_sfx("rifle", -11.0, 0.14)
+		"cannon_shot":
+			play_sfx("cannon", -1.5)
+		"explosion":
+			play_sfx("explosion", -2.5)
+		"construct_tick":
+			play_sfx("construct_tick", -6.0, 0.10)
+		"footstep":
+			play_sfx("step_metal" if bool(evt.get("on_metal", false)) else "step_sand", -7.5, 0.09)
+		"victory_fanfare":
+			play_sfx("victory", -2.5, 0.0)
+		"ui_sound":
+			play_sfx("ui_" + String(evt.get("kind", "hit")), -5.5, 0.04)
+
+func play_weapon_shot(weapon_id: String, vol_db: float = -2.5, pitch_var: float = 0.05) -> void:
 	var bank_key: String = "weapon_" + weapon_id
 	if not _banks.has(bank_key) or (_banks[bank_key] as Array).is_empty():
 		bank_key = "weapon_carbine"
@@ -183,6 +221,7 @@ func play_sfx(clip_name: String, vol_db: float = -4.0, pitch_var: float = 0.06) 
 
 	var p: AudioStreamPlayer = _sfx_pool[_sfx_idx]
 	_sfx_idx = (_sfx_idx + 1) % _sfx_pool.size()
+	p.stop()
 	p.stream = arr[pick_idx]
 	p.volume_db = vol_db
 	p.pitch_scale = randf_range(1.0 - pitch_var, 1.0 + pitch_var)
@@ -205,9 +244,9 @@ func update_ambience(sim: GameSim) -> void:
 	var falloff: float = clampf(1.0 - dist_rig / 150.0, 0.04, 1.0)
 	var th: float = abs(float(sim.crawler["throttle"]))
 	if sim.has_active_fuel_power():
-		var gain_e: float = (0.14 + th * 0.14) * falloff
+		var gain_e: float = (0.16 + th * 0.15) * falloff
 		_engine_player.volume_db = linear_to_db(maxf(0.001, gain_e))
-		_engine_player.pitch_scale = lerpf(0.84, 1.32, th / 3.0)
+		_engine_player.pitch_scale = lerpf(0.84, 1.30, th / 3.0)
 	else:
 		_engine_player.volume_db = -54.0
 		_engine_player.pitch_scale = 0.65
@@ -215,9 +254,9 @@ func update_ambience(sim: GameSim) -> void:
 	var storm_i: float = float(sim.weather["intensity"])
 	var sheltered: bool = bool(sim.player["sheltered"])
 	var shelter_muffle: float = 0.36 if sheltered else 1.0
-	var gain_w: float = (0.12 + storm_i * 0.52) * shelter_muffle
+	var gain_w: float = (0.14 + storm_i * 0.54) * shelter_muffle
 	_wind_player.volume_db = linear_to_db(maxf(0.001, gain_w))
 	_wind_player.pitch_scale = lerpf(0.92, 1.18, storm_i) * (0.88 if sheltered else 1.0)
 	if _wind_lpf != null:
-		var target_cut: float = 520.0 if sheltered else lerpf(2400.0, 5600.0, storm_i)
+		var target_cut: float = 480.0 if sheltered else lerpf(2400.0, 5200.0, storm_i)
 		_wind_lpf.cutoff_hz = lerpf(_wind_lpf.cutoff_hz, target_cut, 0.12)

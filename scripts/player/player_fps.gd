@@ -130,6 +130,22 @@ func is_move_input_active() -> bool:
 		or bool(keys_held.get(KEY_UP, false)) or bool(keys_held.get(KEY_DOWN, false)) \
 		or bool(keys_held.get(KEY_LEFT, false)) or bool(keys_held.get(KEY_RIGHT, false))
 
+func try_fire_immediate() -> void:
+	if not pointer_locked or camera == null:
+		return
+	if sim.mode == "foot":
+		var orig: Vector3 = camera.global_position + (-camera.global_transform.basis.z) * 0.65
+		var fwd: Vector3 = -camera.global_transform.basis.z
+		if sim.fire_player_weapon(orig, fwd):
+			trigger_muzzle_vfx()
+	elif sim.mode == "cannon":
+		var mod: Dictionary = sim.get_module_by_id(sim.active_cannon_module_id)
+		if not mod.is_empty():
+			var fwd_c: Vector3 = -camera.global_transform.basis.z
+			var orig_c: Vector3 = camera.global_position + fwd_c * 2.8
+			if sim.fire_manual_cannon(orig_c, fwd_c):
+				recoil = 0.9
+
 func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 	var safe_dt: float = minf(0.05, maxf(0.0, dt))
 	sync_weapon_model()
@@ -166,10 +182,7 @@ func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 		_update_foot_movement(safe_dt)
 		current_interact = find_interact_target()
 		if firing_held and pointer_locked:
-			var orig: Vector3 = camera.global_position + (-camera.global_transform.basis.z) * 0.65
-			var fwd: Vector3 = -camera.global_transform.basis.z
-			if sim.fire_player_weapon(orig, fwd):
-				trigger_muzzle_vfx()
+			try_fire_immediate()
 	elif sim.mode == "helm":
 		sim.player["vx"] = 0.0; sim.player["vz"] = 0.0
 		var turn_l: float = 1.0 if (bool(keys_held.get(KEY_A, false)) or bool(keys_held.get(KEY_LEFT, false))) else 0.0
@@ -188,10 +201,7 @@ func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 			mod["turret_yaw"] = cannon_yaw
 			mod["turret_pitch"] = cannon_pitch
 			if firing_held and pointer_locked:
-				var orig: Vector3 = camera.global_position + (-camera.global_transform.basis.z) * 2.8
-				var fwd: Vector3 = -camera.global_transform.basis.z
-				if sim.fire_manual_cannon(orig, fwd):
-					recoil = 0.9
+				try_fire_immediate()
 		current_interact = {}
 	else:
 		sim.player["vx"] = 0.0; sim.player["vz"] = 0.0
@@ -319,10 +329,11 @@ func _update_foot_movement(dt: float) -> void:
 		bob_clock += dt * (8.5 + sprint_blend * 4.5)
 		step_timer -= dt * (1.0 + sprint_blend * 0.55)
 		if step_timer <= 0.0:
-			step_timer = 0.48
+			step_timer = 0.46
 			sim.emit_event("footstep", {"on_metal": on_rig})
 	else:
 		bob_amp = lerpf(bob_amp, 0.0, minf(1.0, dt * 12.0))
+		step_timer = minf(step_timer, 0.08)
 
 func _update_camera_and_viewmodel(dt: float) -> void:
 	match sim.mode:

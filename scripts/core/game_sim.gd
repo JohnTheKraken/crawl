@@ -1,6 +1,8 @@
 class_name GameSim
 extends RefCounted
 
+signal audio_event(evt: Dictionary)
+
 ## Complete CRAWL simulation state machine — 100% feature parity with v0.8.0 plus JSON save/load.
 ## Pure logic (no SceneTree dependency) so it runs identically in gameplay and headless automated tests.
 
@@ -670,6 +672,7 @@ func emit_event(evt_type: String, data: Dictionary = {}) -> void:
 	var e := data.duplicate()
 	e["type"] = evt_type
 	frame_events.append(e)
+	audio_event.emit(e)
 
 func can_afford(cost: Dictionary) -> bool:
 	for k in cost.keys():
