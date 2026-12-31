@@ -147,11 +147,8 @@ func update_vfx(dt: float, sim: GameSim, crawler_rig: CrawlerRig) -> void:
 			for ep in crawler_rig.get_exhaust_world_positions():
 				spawn_smoke(ep, Vector3(0.0, 3.6 + spd * 0.6, 0.0) + wind * 0.45, 2.2 + spd * 0.35, 2.6, Color(0.20, 0.18, 0.16, 0.52))
 		if spd > 0.5:
-			var half_w: float = GameData.get_deck_half_w(int(sim.crawler["cols"]))
-			var half_l: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
-			for side in [-1.0, 1.0]:
-				var dp: Vector3 = sim.local_to_world(side * (half_w + 1.8), 0.8, half_l + 2.0)
-				spawn_smoke(dp, Vector3(randf_range(-1.5, 1.5), 1.8, randf_range(-1.5, 1.5)), 4.0, 1.9, Color(0.76, 0.56, 0.34, 0.38))
+			for dp in crawler_rig.get_bogie_dust_world_positions():
+				spawn_smoke(dp, Vector3(randf_range(-1.6, 1.6), 1.9, randf_range(-1.6, 1.6)), 3.8, 1.8, Color(0.76, 0.56, 0.34, 0.38))
 
 	# Update billboards
 	for i in range(_active_billboards.size() - 1, -1, -1):

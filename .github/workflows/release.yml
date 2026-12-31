@@ -86,9 +86,9 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Full native Windows rebuild of CRAWL in Blender 4.0.2 + Godot 4.8 Forward+ (Vulkan/D3D12)",
-              "SDFGI global illumination, Volumetric Fog haboobs, SSAO/SSIL/SSR, 4-cascade soft PCF shadows, and 2048px Cycles Nishita desert HDRI",
-              "59 beveled Blender 3D models, 20 seamless 1024x1024 PBR + OpenGL Normal + ORM material sets, Cycles volumetric VFX, and JSON save/load"
+              "Articulated terrain-bending Crawler: every modular deck bay pitches & rolls over dunes across mechanical accordion flex seams & hydraulic hinges",
+              "Multi-bogie hydraulic suspension tank tracks (10-18 sprung bogies per side) with telescoping chrome pistons, spinning toothed sprockets & live bowing caterpillar track belts",
+              "Built natively in Blender 4.0.2 & Godot 4.8 Forward+ with SDFGI, Volumetric Fog haboobs, 20x 1024px PBR+ORM+Normal sets, 61 beveled models & 2048px Nishita HDRI"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"

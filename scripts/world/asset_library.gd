@@ -47,6 +47,8 @@ const MODEL_PATHS: Dictionary = {
 	"crawler_exhaust_stack": "res://assets/models/crawler/exhaust_stack.glb",
 	"crawler_beacon_mast": "res://assets/models/crawler/beacon_mast.glb",
 	"crawler_track_bogie": "res://assets/models/crawler/track_bogie.glb",
+	"crawler_flex_hinge": "res://assets/models/crawler/flex_hinge.glb",
+	"crawler_drive_sprocket": "res://assets/models/crawler/drive_sprocket.glb",
 
 	"world_rock_boulder": "res://assets/models/world/rock_boulder.glb",
 	"world_mesa": "res://assets/models/world/mesa.glb",

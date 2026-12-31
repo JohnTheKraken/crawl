@@ -175,7 +175,7 @@ func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 		var turn_l: float = 1.0 if (bool(keys_held.get(KEY_A, false)) or bool(keys_held.get(KEY_LEFT, false))) else 0.0
 		var turn_r: float = 1.0 if (bool(keys_held.get(KEY_D, false)) or bool(keys_held.get(KEY_RIGHT, false))) else 0.0
 		sim.crawler["turn_input"] = turn_l - turn_r
-		var hp: Vector3 = sim.local_to_world(0.0, GameData.DECK_HEIGHT, -GameData.get_deck_half_l(int(sim.crawler["rows"])) - GameData.BOW_APRON * 0.56 + 1.8)
+		var hp: Vector3 = sim.get_deck_world_pos(0.0, 0.0, -GameData.get_deck_half_l(int(sim.crawler["rows"])) - GameData.BOW_APRON * 0.56 + 1.8)
 		sim.player["x"] = hp.x; sim.player["y"] = hp.y; sim.player["z"] = hp.z
 		sim.player["on_crawler"] = true
 		current_interact = {}
@@ -269,21 +269,23 @@ func _update_foot_movement(dt: float) -> void:
 	# Resolve collisions (Deck modules & railings vs Ground underbelly, world obstacles & enemies)
 	if on_rig:
 		var loc: Vector3 = sim.world_to_local(px, py, pz)
+		var flex_ly: float = py - sim.sample_flex_ground_y(loc.x, loc.z)
 		var res_d: Vector2 = CollisionMath.resolve_deck_collisions(
-			loc.x, loc.y, loc.z, GameData.PLAYER_RADIUS,
+			loc.x, flex_ly, loc.z, GameData.PLAYER_RADIUS,
 			int(sim.crawler["cols"]), int(sim.crawler["rows"]), sim.modules
 		)
 		var wp: Vector3 = sim.local_to_world(res_d.x, loc.y, res_d.y)
 		px = wp.x; pz = wp.z
 	else:
 		# Crawler ground underbelly AABB
-		if py < float(sim.crawler["y"]) + GameData.DECK_HEIGHT - 2.0:
-			var loc: Vector3 = sim.world_to_local(px, py, pz)
+		var loc_u: Vector3 = sim.world_to_local(px, py, pz)
+		var flex_deck_y: float = sim.sample_flex_ground_y(loc_u.x, loc_u.z) + GameData.DECK_HEIGHT
+		if py < flex_deck_y - 2.0:
 			var hw: float = GameData.get_deck_half_w(int(sim.crawler["cols"]))
 			var hl: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
-			var p_u: Vector2 = CollisionMath.push_circle_out_of_aabb(loc.x, loc.z, GameData.PLAYER_RADIUS, -hw - 3.8, hw + 3.8, -hl - GameData.BOW_APRON - 1.2, hl)
-			if p_u.x != loc.x or p_u.y != loc.z:
-				var wp: Vector3 = sim.local_to_world(p_u.x, loc.y, p_u.y)
+			var p_u: Vector2 = CollisionMath.push_circle_out_of_aabb(loc_u.x, loc_u.z, GameData.PLAYER_RADIUS, -hw - 3.8, hw + 3.8, -hl - GameData.BOW_APRON - 1.2, hl)
+			if p_u.x != loc_u.x or p_u.y != loc_u.z:
+				var wp: Vector3 = sim.local_to_world(p_u.x, loc_u.y, p_u.y)
 				px = wp.x; pz = wp.z
 		# Static world colliders
 		var p_w: Vector2 = CollisionMath.resolve_world_colliders(px, py, pz, GameData.PLAYER_RADIUS, GameData.PLAYER_EYE_HEIGHT, sim.world_colliders)
@@ -344,7 +346,7 @@ func _update_camera_and_viewmodel(dt: float) -> void:
 			var mod: Dictionary = sim.get_module_by_id(sim.active_cannon_module_id)
 			if not mod.is_empty():
 				var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), int(sim.crawler["cols"]), int(sim.crawler["rows"]))
-				var seat: Vector3 = sim.local_to_world(tc.x, GameData.DECK_HEIGHT + 6.4, tc.y)
+				var seat: Vector3 = sim.get_deck_world_pos(tc.x, 6.4, tc.y)
 				camera.global_position = seat
 				var world_yaw: float = float(sim.crawler["yaw"]) + float(int(mod["rotation"])) * PI * 0.5 + cannon_yaw
 				camera.rotation = Vector3(cannon_pitch, world_yaw, 0.0)
@@ -382,11 +384,12 @@ func find_interact_target() -> Dictionary:
 
 	if on_rig:
 		var loc: Vector3 = sim.world_to_local(px, py, pz)
+		var flex_loc := Vector3(loc.x, py - sim.sample_flex_ground_y(loc.x, loc.z), loc.z)
 		# Priority 1: Helm Console
-		if loc.distance_to(sim.get_helm_local_pos() + Vector3(0.0, 1.2, 0.0)) < 4.6:
+		if flex_loc.distance_to(sim.get_helm_local_pos() + Vector3(0.0, 1.2, 0.0)) < 4.6:
 			return {"kind": "helm", "prompt": "[E] Take Crawler Helm (Throttle & Steer)"}
 		# Priority 1b: Deck Cargo Intake Locker
-		if loc.distance_to(sim.get_cargo_locker_local_pos() + Vector3(0.0, 0.8, 0.0)) < 4.4:
+		if flex_loc.distance_to(sim.get_cargo_locker_local_pos() + Vector3(0.0, 0.8, 0.0)) < 4.4:
 			return {"kind": "cargo_locker", "prompt": "[E] Open Deck Cargo Intake Locker"}
 
 		var cols: int = int(sim.crawler["cols"])

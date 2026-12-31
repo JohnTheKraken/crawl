@@ -33,7 +33,7 @@ func _initialize() -> void:
 		if assets.vfx_textures[k] == null:
 			missing_vfx += 1
 	_check(missing_vfx == 0 and assets.vfx_textures.size() == 6, "All 6 Cycles volumetric VFX textures loaded")
-	_check(assets._model_scenes.size() == 59, "All 59 Blender 4.0.2 .glb models loaded (%d/59)" % assets._model_scenes.size())
+	_check(assets._model_scenes.size() == 61, "All 61 Blender 4.0.2 .glb models loaded (%d/61)" % assets._model_scenes.size())
 
 	# 2. Simulation initialization & 9 named POIs
 	var sim := GameSim.new()
@@ -41,6 +41,32 @@ func _initialize() -> void:
 	_check(sim.pois.size() == 9, "All 9 named desert POIs initialized")
 	_check(sim.modules.size() == 1 and sim.modules[0]["type"] == "condenser", "Starter deck has completed Moisture Condenser")
 	_check(sim.enemies.size() >= 18, "Initial POI garrisons & Apex Wurms seeded (%d enemies)" % sim.enemies.size())
+
+	# 2b. Articulated Flex-Seam Deck Bending & Multi-Bogie Hydraulic Track Suspension
+	sim.crawler["x"] = 540.0
+	sim.crawler["z"] = -380.0
+	sim.update_articulated_suspension(1.0, true)
+	var bay_f: Dictionary = sim.get_bay_pose(0, 0)
+	var bay_b: Dictionary = sim.get_bay_pose(0, 1)
+	var bay_r: Dictionary = sim.get_bay_pose(1, 0)
+	var deck_diff: float = abs(float(bay_f["deck_y"]) - float(bay_b["deck_y"])) + abs(float(bay_f["deck_y"]) - float(bay_r["deck_y"]))
+	_check(deck_diff > 0.4, "Articulated platform bays bend independently over rolling dunes (delta=%.2fm)" % deck_diff)
+	var wp_a: Vector3 = sim.local_to_world(-0.1, 0.0, 0.0)
+	var wp_b: Vector3 = sim.local_to_world(0.1, 0.0, 0.0)
+	var sup_a: Dictionary = sim.get_crawler_support_y(wp_a.x, wp_a.z)
+	var sup_b: Dictionary = sim.get_crawler_support_y(wp_b.x, wp_b.z)
+	_check(abs(float(sup_a["surface_y"]) - float(sup_b["surface_y"])) < 0.25, "Continuous bilinear deck height across flex seams")
+	_check(sim.track_bogies_left.size() == 10 and sim.track_bogies_right.size() == 10, "Mk I Crawler has 10 independent hydraulic bogies per track")
+	var min_wy: float = 1e9
+	var max_wy: float = -1e9
+	for b in sim.track_bogies_left:
+		min_wy = minf(min_wy, float(b["wheel_y"]))
+		max_wy = maxf(max_wy, float(b["wheel_y"]))
+	_check(max_wy - min_wy > 0.5, "Tank track bogie suspension bows smoothly over dune contours (travel=%.2fm)" % (max_wy - min_wy))
+	# Return Crawler to origin for remaining starter tests
+	sim.crawler["x"] = 0.0
+	sim.crawler["z"] = 0.0
+	sim.update_articulated_suspension(1.0, true)
 
 	# 3. Sprint Stamina Exhaustion Hysteresis
 	sim.player["stamina"] = 2.0
@@ -117,6 +143,9 @@ func _initialize() -> void:
 		inst._process(0.016)
 		inst._on_start_game(false)
 		inst._process(0.016)
+		var belt_mesh: Mesh = inst.crawler_rig._track_sides[0]["belt_mi"].mesh
+		_check(belt_mesh != null and belt_mesh.get_surface_count() > 0, "Curved dynamic caterpillar track belt mesh generated cleanly")
+		_check(inst.crawler_rig._flex_seams.size() >= 5, "Mechanical accordion flex seams mounted between all bays (%d seams)" % inst.crawler_rig._flex_seams.size())
 		_check(inst.sim != null and inst.crawler_rig != null and inst.desert_world != null and inst.sim.mode == "foot", "CrawlMain initialized all subsystems & entered gameplay cleanly")
 		inst.queue_free()
 

@@ -51,6 +51,13 @@ var _next_pack_id: int = 1
 var _roam_spawn_timer: float = 58.0
 var _construct_tick_timer: float = 0.0
 
+# Articulated terrain-conforming deck lattice & multi-bogie track suspension
+var flex_lattice_x: PackedFloat32Array = PackedFloat32Array()
+var flex_lattice_z: PackedFloat32Array = PackedFloat32Array()
+var flex_lattice_y: PackedFloat32Array = PackedFloat32Array()
+var track_bogies_left: Array[Dictionary] = []
+var track_bogies_right: Array[Dictionary] = []
+
 # Frame event queues consumed by visuals & audio
 var frame_events: Array[Dictionary] = []
 
@@ -148,6 +155,7 @@ func reset_world() -> void:
 	modules.clear()
 	_add_module_internal("condenser", 0, 0, 0, true)
 	recompute_crawler_caps()
+	init_articulated_suspension()
 
 	# Starter Tarkov Inventory
 	pockets = GridInventory.create_container("pockets", "Belt Pockets", 4, 1, 12.0)
@@ -314,22 +322,229 @@ func get_cargo_locker_local_pos() -> Vector3:
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
 	return Vector3(GameData.RAMP_HALF_WIDTH + 3.0, GameData.DECK_HEIGHT, half_l - 2.4)
 
+func init_articulated_suspension() -> void:
+	var cols: int = int(crawler["cols"])
+	var rows: int = int(crawler["rows"])
+	var half_w: float = GameData.get_deck_half_w(cols)
+	var half_l: float = GameData.get_deck_half_l(rows)
+
+	flex_lattice_x = PackedFloat32Array()
+	flex_lattice_x.resize(cols + 1)
+	flex_lattice_x[0] = -half_w
+	for i in range(1, cols):
+		flex_lattice_x[i] = -float(cols) * (GameData.TILE_SIZE * 0.5) + float(i) * GameData.TILE_SIZE
+	flex_lattice_x[cols] = half_w
+
+	flex_lattice_z = PackedFloat32Array()
+	flex_lattice_z.resize(rows + 2)
+	flex_lattice_z[0] = -half_l - GameData.BOW_APRON
+	flex_lattice_z[1] = -half_l
+	for j in range(2, rows + 1):
+		flex_lattice_z[j] = -float(rows) * (GameData.TILE_SIZE * 0.5) + float(j - 1) * GameData.TILE_SIZE
+	flex_lattice_z[rows + 1] = half_l
+
+	flex_lattice_y = PackedFloat32Array()
+	flex_lattice_y.resize((cols + 1) * (rows + 2))
+
+	track_bogies_left.clear()
+	track_bogies_right.clear()
+	var bogie_count: int = rows * 4 + 2
+	for k in range(bogie_count):
+		var frac: float = float(k) / maxf(1.0, float(bogie_count - 1))
+		var lz: float = lerpf(-half_l - 3.2, half_l + 3.2, frac)
+		track_bogies_left.append({"lz": lz, "ground_y": 0.0, "wheel_y": 0.0, "mount_y": 0.0, "pitch": 0.0, "compression": 0.5})
+		track_bogies_right.append({"lz": lz, "ground_y": 0.0, "wheel_y": 0.0, "mount_y": 0.0, "pitch": 0.0, "compression": 0.5})
+
+	update_articulated_suspension(1.0, true)
+
+func update_articulated_suspension(dt: float, snap: bool = false) -> void:
+	var cols: int = int(crawler["cols"])
+	var rows: int = int(crawler["rows"])
+	var nx_n: int = cols + 1
+	var nz_n: int = rows + 2
+	if flex_lattice_x.size() != nx_n or flex_lattice_z.size() != nz_n:
+		init_articulated_suspension()
+		return
+
+	var cx: float = float(crawler["x"])
+	var cz: float = float(crawler["z"])
+	var yaw: float = float(crawler["yaw"])
+	var cy: float = cos(yaw)
+	var sy: float = sin(yaw)
+
+	var raw_h := PackedFloat32Array()
+	raw_h.resize(nx_n * nz_n)
+	for iz in range(nz_n):
+		var lz: float = flex_lattice_z[iz]
+		for ix in range(nx_n):
+			var lx: float = flex_lattice_x[ix]
+			var wx: float = cx + lx * cy + lz * sy
+			var wz: float = cz - lx * sy + lz * cy
+			raw_h[iz * nx_n + ix] = TerrainMath.get_height(wx, wz)
+
+	# Structural steel stiffness relaxation (18% neighbor blend keeps flex organic without sharp kinks)
+	var target_h := PackedFloat32Array()
+	target_h.resize(nx_n * nz_n)
+	for iz in range(nz_n):
+		for ix in range(nx_n):
+			var idx: int = iz * nx_n + ix
+			var sum: float = raw_h[idx]
+			var cnt: float = 1.0
+			if ix > 0: sum += raw_h[idx - 1]; cnt += 1.0
+			if ix < nx_n - 1: sum += raw_h[idx + 1]; cnt += 1.0
+			if iz > 0: sum += raw_h[idx - nx_n]; cnt += 1.0
+			if iz < nz_n - 1: sum += raw_h[idx + nx_n]; cnt += 1.0
+			var avg: float = sum / cnt
+			target_h[idx] = lerpf(raw_h[idx], avg, 0.18)
+
+	var alpha: float = 1.0 if snap else minf(1.0, dt * 6.5)
+	var total_y: float = 0.0
+	for i in range(nx_n * nz_n):
+		flex_lattice_y[i] = target_h[i] if snap else lerpf(flex_lattice_y[i], target_h[i], alpha)
+		total_y += flex_lattice_y[i]
+
+	crawler["y"] = total_y / float(nx_n * nz_n)
+
+	# Overall macro pitch/roll summary (useful for HUD/telemetry)
+	var half_w: float = GameData.get_deck_half_w(cols)
+	var half_l: float = GameData.get_deck_half_l(rows)
+	var h_front: float = (flex_lattice_y[nx_n] + flex_lattice_y[nx_n + cols]) * 0.5
+	var h_back: float = (flex_lattice_y[(nz_n - 1) * nx_n] + flex_lattice_y[nz_n * nx_n - 1]) * 0.5
+	var h_left: float = (flex_lattice_y[nx_n] + flex_lattice_y[(nz_n - 1) * nx_n]) * 0.5
+	var h_right: float = (flex_lattice_y[nx_n + cols] + flex_lattice_y[nz_n * nx_n - 1]) * 0.5
+	crawler["pitch"] = clampf(atan2(h_front - h_back, maxf(1.0, 2.0 * half_l)), -0.35, 0.35)
+	crawler["roll"] = clampf(atan2(h_right - h_left, maxf(1.0, 2.0 * half_w)), -0.30, 0.30)
+
+	# Multi-Bogie Hydraulic Track Suspension (Port & Starboard)
+	var bogie_alpha: float = 1.0 if snap else minf(1.0, dt * 14.0)
+	var fwd_x: float = -sy
+	var fwd_z: float = -cy
+	for side_idx in [0, 1]:
+		var side_sign: float = -1.0 if side_idx == 0 else 1.0
+		var track_lx: float = side_sign * (half_w + 2.5)
+		var edge_lx: float = side_sign * half_w
+		var list: Array[Dictionary] = track_bogies_left if side_idx == 0 else track_bogies_right
+		for b in list:
+			var lz: float = float(b["lz"])
+			var wx: float = cx + track_lx * cy + lz * sy
+			var wz: float = cz - track_lx * sy + lz * cy
+			var gy: float = TerrainMath.get_height(wx, wz)
+			var gy_ahead: float = TerrainMath.get_height(wx + fwd_x * 2.4, wz + fwd_z * 2.4)
+			var gy_behind: float = TerrainMath.get_height(wx - fwd_x * 2.4, wz - fwd_z * 2.4)
+			var slope_pitch: float = clampf(atan2(gy_ahead - gy_behind, 4.8), -0.45, 0.45)
+
+			var mount_y: float = sample_flex_ground_y(edge_lx, lz) + GameData.DECK_HEIGHT - 5.2
+			# Hydraulic strut travel: road wheel bottom hugs terrain within [mount_y - 16.5 .. mount_y - 4.8]
+			var clamped_gy: float = clampf(gy, mount_y - 16.5, mount_y - 4.8)
+			b["ground_y"] = gy
+			b["mount_y"] = mount_y
+			b["wheel_y"] = clamped_gy if snap else lerpf(float(b["wheel_y"]), clamped_gy, bogie_alpha)
+			b["pitch"] = slope_pitch if snap else lerpf(float(b["pitch"]), slope_pitch, bogie_alpha)
+			var strut_len: float = mount_y - float(b["wheel_y"])
+			b["compression"] = clampf(1.0 - (strut_len - 4.8) / (16.5 - 4.8), 0.0, 1.0)
+
+func sample_flex_ground_y(lx: float, lz: float) -> float:
+	var nx_n: int = flex_lattice_x.size()
+	var nz_n: int = flex_lattice_z.size()
+	if nx_n < 2 or nz_n < 2:
+		return float(crawler["y"])
+
+	var cx: float = clampf(lx, flex_lattice_x[0], flex_lattice_x[nx_n - 1])
+	var cz: float = clampf(lz, flex_lattice_z[0], flex_lattice_z[nz_n - 1])
+
+	var ix: int = 0
+	while ix < nx_n - 2 and cx > flex_lattice_x[ix + 1]:
+		ix += 1
+	var iz: int = 0
+	while iz < nz_n - 2 and cz > flex_lattice_z[iz + 1]:
+		iz += 1
+
+	var tx: float = (cx - flex_lattice_x[ix]) / maxf(0.001, flex_lattice_x[ix + 1] - flex_lattice_x[ix])
+	var tz: float = (cz - flex_lattice_z[iz]) / maxf(0.001, flex_lattice_z[iz + 1] - flex_lattice_z[iz])
+
+	var h00: float = flex_lattice_y[iz * nx_n + ix]
+	var h10: float = flex_lattice_y[iz * nx_n + ix + 1]
+	var h01: float = flex_lattice_y[(iz + 1) * nx_n + ix]
+	var h11: float = flex_lattice_y[(iz + 1) * nx_n + ix + 1]
+
+	var top: float = lerpf(h00, h10, tx)
+	var bot: float = lerpf(h01, h11, tx)
+	return lerpf(top, bot, tz)
+
+func get_bay_pose(col: int, row: int) -> Dictionary:
+	var nx_n: int = flex_lattice_x.size()
+	var iz: int = row + 1
+	var x0: float = flex_lattice_x[col]
+	var x1: float = flex_lattice_x[col + 1]
+	var z0: float = flex_lattice_z[iz]
+	var z1: float = flex_lattice_z[iz + 1]
+	var h_fl: float = flex_lattice_y[iz * nx_n + col]
+	var h_fr: float = flex_lattice_y[iz * nx_n + col + 1]
+	var h_bl: float = flex_lattice_y[(iz + 1) * nx_n + col]
+	var h_br: float = flex_lattice_y[(iz + 1) * nx_n + col + 1]
+
+	var w: float = maxf(1.0, x1 - x0)
+	var l: float = maxf(1.0, z1 - z0)
+	var center_gnd_y: float = (h_fl + h_fr + h_bl + h_br) * 0.25
+	var pitch: float = clampf(atan2(((h_fl + h_fr) - (h_bl + h_br)) * 0.5, l), -0.40, 0.40)
+	var roll: float = clampf(atan2(((h_fr + h_br) - (h_fl + h_bl)) * 0.5, w), -0.35, 0.35)
+	return {
+		"cx": (x0 + x1) * 0.5,
+		"cz": (z0 + z1) * 0.5,
+		"w": w,
+		"l": l,
+		"ground_y": center_gnd_y,
+		"deck_y": center_gnd_y + GameData.DECK_HEIGHT,
+		"pitch": pitch,
+		"roll": roll,
+	}
+
+func get_bow_pose() -> Dictionary:
+	var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var apron_hw: float = minf(half_w * 2.0, 44.0) * 0.5
+	var z_front: float = -half_l - GameData.BOW_APRON
+	var z_back: float = -half_l
+	var h_fl: float = sample_flex_ground_y(-apron_hw, z_front)
+	var h_fr: float = sample_flex_ground_y(apron_hw, z_front)
+	var h_bl: float = sample_flex_ground_y(-apron_hw, z_back)
+	var h_br: float = sample_flex_ground_y(apron_hw, z_back)
+	var center_gnd_y: float = (h_fl + h_fr + h_bl + h_br) * 0.25
+	var pitch: float = clampf(atan2(((h_fl + h_fr) - (h_bl + h_br)) * 0.5, GameData.BOW_APRON), -0.42, 0.42)
+	var roll: float = clampf(atan2(((h_fr + h_br) - (h_fl + h_bl)) * 0.5, apron_hw * 2.0), -0.35, 0.35)
+	return {
+		"cx": 0.0,
+		"cz": (z_front + z_back) * 0.5,
+		"w": apron_hw * 2.0,
+		"l": GameData.BOW_APRON,
+		"ground_y": center_gnd_y,
+		"deck_y": center_gnd_y + GameData.DECK_HEIGHT,
+		"pitch": pitch,
+		"roll": roll,
+	}
+
+func get_deck_world_pos(lx: float, extra_y: float, lz: float) -> Vector3:
+	var cy: float = cos(float(crawler["yaw"]))
+	var sy: float = sin(float(crawler["yaw"]))
+	var wx: float = float(crawler["x"]) + lx * cy + lz * sy
+	var wz: float = float(crawler["z"]) - lx * sy + lz * cy
+	var wy: float = sample_flex_ground_y(lx, lz) + GameData.DECK_HEIGHT + extra_y
+	return Vector3(wx, wy, wz)
+
 func get_crawler_support_y(wx: float, wz: float) -> Dictionary:
 	var loc: Vector3 = world_to_local(wx, float(crawler["y"]), wz)
 	var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
-	var pitch: float = float(crawler["pitch"])
-	var roll: float = float(crawler["roll"])
 
-	# Main deck & bow apron
+	# Main articulated flexing deck & bow apron (continuous bilinear surface across all bays & flex seams!)
 	if abs(loc.x) <= half_w + 0.45 and loc.z >= -half_l - GameData.BOW_APRON - 0.35 and loc.z <= half_l + 0.35:
-		var sy: float = float(crawler["y"]) + GameData.DECK_HEIGHT + (-loc.z * sin(pitch) + loc.x * sin(roll))
+		var sy: float = sample_flex_ground_y(loc.x, loc.z) + GameData.DECK_HEIGHT
 		return {"on_surface": true, "surface_y": sy, "is_ramp": false}
 
-	# Rear dune-adapting boarding ramp
+	# Rear dune-adapting boarding ramp hinging cleanly off the articulated rear deck edge
 	if abs(loc.x) <= GameData.RAMP_HALF_WIDTH + 0.25 and loc.z > half_l and loc.z <= half_l + GameData.RAMP_LENGTH + 1.2:
 		var t: float = clampf((loc.z - half_l) / GameData.RAMP_LENGTH, 0.0, 1.0)
-		var top_y: float = float(crawler["y"]) + GameData.DECK_HEIGHT - half_l * sin(pitch)
+		var top_y: float = sample_flex_ground_y(loc.x, half_l) + GameData.DECK_HEIGHT
 		var ground_y: float = TerrainMath.get_height(wx, wz)
 		var ramp_y: float = lerpf(top_y, ground_y, t)
 		return {"on_surface": true, "surface_y": ramp_y, "is_ramp": true}
@@ -540,10 +755,10 @@ func step(dt: float, wants_sprint: bool = false, is_moving: bool = false) -> Dic
 	# 3. Update active timed scaffolding construction
 	_update_construction(safe_dt)
 
-	# 4. Update deployed backpacks riding the moving Crawler deck
+	# 4. Update deployed backpacks riding the moving flexing Crawler deck
 	for dp in deployed_backpacks:
 		if bool(dp["on_crawler"]):
-			var wp: Vector3 = local_to_world(float(dp["local_x"]), float(dp["local_y"]), float(dp["local_z"]))
+			var wp: Vector3 = get_deck_world_pos(float(dp["local_x"]), 0.0, float(dp["local_z"]))
 			dp["x"] = wp.x
 			dp["y"] = wp.y
 			dp["z"] = wp.z
@@ -723,11 +938,8 @@ func _update_crawler(dt: float) -> Dictionary:
 	crawler["tread_scroll"] = float(crawler["tread_scroll"]) + spd * dt * 0.18
 	crawler["distance_traveled"] = float(crawler["distance_traveled"]) + abs(spd) * dt
 
-	# Dune slope adaptation
-	var slope: Dictionary = TerrainMath.get_crawler_slope(nx, nz, yaw, half_w, half_l)
-	crawler["y"] = lerpf(prev_y, float(slope["y"]), minf(1.0, dt * 6.0))
-	crawler["pitch"] = lerpf(float(crawler["pitch"]), float(slope["pitch"]), minf(1.0, dt * 3.5))
-	crawler["roll"] = lerpf(float(crawler["roll"]), float(slope["roll"]), minf(1.0, dt * 3.5))
+	# Articulated terrain-conforming bay lattice & multi-bogie hydraulic track suspension
+	update_articulated_suspension(dt, false)
 
 	# Storm hull abrasion (mitigated by Bulwark Walls)
 	if weather["phase"] == "storm":
@@ -950,7 +1162,7 @@ func _update_auto_cannons(dt: float) -> void:
 			continue
 		mod["auto_fire_cd"] = maxf(0.0, float(mod["auto_fire_cd"]) - dt)
 		var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
-		var muzzle_w: Vector3 = local_to_world(tc.x, GameData.DECK_HEIGHT + 5.8, tc.y)
+		var muzzle_w: Vector3 = get_deck_world_pos(tc.x, 5.8, tc.y)
 
 		var best_e: Dictionary = {}
 		var best_d: float = 115.0
@@ -1549,6 +1761,7 @@ func upgrade_chassis() -> bool:
 	spend_cost(cost)
 	crawler["tier"] = cur_tier + 1
 	recompute_crawler_caps()
+	init_articulated_suspension()
 	crawler["hull"] = float(crawler["max_hull"])
 	banner_alert = {
 		"title": "CHASSIS EXPANDED: %s" % String(nxt["name"]).to_upper(),
@@ -2034,6 +2247,7 @@ func load_from_disk() -> bool:
 		for dp in parsed["deployed_backpacks"]:
 			deployed_backpacks.append(dp)
 	recompute_crawler_caps()
+	init_articulated_suspension()
 	emit_event("chassis_upgraded", {})
 	emit_event("modules_changed", {})
 	push_notification("Expedition save loaded (Day %d)." % days_elapsed, "good")

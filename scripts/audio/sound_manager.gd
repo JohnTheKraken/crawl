@@ -209,6 +209,8 @@ func play_sfx(clip_name: String, vol_db: float = -4.0, pitch_var: float = 0.06) 
 	p.play()
 
 func update_ambience(sim: GameSim) -> void:
+	if _engine_player == null or _wind_player == null:
+		return
 	if muted or sim.mode == "title" or sim.mode == "paused":
 		_engine_player.volume_db = -80.0
 		_wind_player.volume_db = -80.0
