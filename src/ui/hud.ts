@@ -683,6 +683,13 @@ export class GameHUD {
             <div class="vital-track"><div class="vital-fill" style="width:${hpPct}%;background:#e85342"></div></div>
           </div>
           <div class="vital-row">
+            <div class="vital-head">
+              <span>${p.sprintExhausted ? 'STAMINA (WINDED)' : 'STAMINA'}</span>
+              <span style="${p.sprintExhausted ? 'color:#ff9b6a' : ''}">${Math.round(p.stamina)}%</span>
+            </div>
+            <div class="vital-track"><div class="vital-fill" style="width:${Math.round(p.stamina)}%;background:${p.sprintExhausted ? '#f07452' : '#54e8a4'}"></div></div>
+          </div>
+          <div class="vital-row">
             <div class="vital-head"><span>HYDRATION (WATER)</span><span>${hydPct}%</span></div>
             <div class="vital-track"><div class="vital-fill" style="width:${hydPct}%;background:#3db6ff"></div></div>
           </div>

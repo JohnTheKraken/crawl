@@ -894,6 +894,8 @@ export interface PlayerSurvivalState {
   nutrition: number; // Food / Hunger 0..100
   maxNutrition: number;
   stamina: number; // 0..100
+  isSprinting: boolean;
+  sprintExhausted: boolean;
   ammo: number;
   magAmmo: number;
   magSize: number;

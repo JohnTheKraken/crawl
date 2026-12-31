@@ -58,6 +58,8 @@ export class PlayerController {
   private recoil = 0;
   private flashTimer = 0;
   private bobClock = 0;
+  private bobAmp = 0;
+  private sprintBlend = 0;
   private stepTimer = 0;
   private reloadTimer = 0;
 
@@ -168,7 +170,12 @@ export class PlayerController {
     this.pitch = -0.04;
     this.grounded = true;
     this.mountedCannonId = null;
+    this.bobClock = 0;
+    this.bobAmp = 0;
+    this.sprintBlend = 0;
     sim.player.onCrawler = true;
+    sim.player.isSprinting = false;
+    sim.player.sprintExhausted = false;
     this.rebuildWeaponViewmodel(sim.player.equippedWeapon);
   }
 
@@ -401,7 +408,7 @@ export class PlayerController {
       if (wantsMove) move.normalize();
 
       const wantsSprint = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && wantsMove;
-      isSprinting = wantsSprint && sim.player.stamina > 3;
+      isSprinting = wantsSprint && sim.player.isSprinting;
 
       const moveSpeed = (isSprinting ? 9.6 : 5.6) * sim.getCarrySpeedMultiplier();
       const targetVx = move.x * moveSpeed;
@@ -411,9 +418,12 @@ export class PlayerController {
       this.vel.x += (targetVx - this.vel.x) * Math.min(1, safeDt * control);
       this.vel.z += (targetVz - this.vel.z) * Math.min(1, safeDt * control);
 
+      const wasGrounded = this.grounded;
+      let jumpedThisFrame = false;
       if (this.keys.has('Space') && this.grounded) {
         this.vel.y = 7.4;
         this.grounded = false;
+        jumpedThisFrame = true;
       }
 
       this.vel.y -= 20.5 * safeDt;
@@ -430,6 +440,7 @@ export class PlayerController {
 
       const terrainY = getTerrainHeight(this.pos.x, this.pos.z);
       const support = this.getCrawlerSupportY(sim, this.pos.x, this.pos.z);
+      const slopeStick = wasGrounded && !jumpedThisFrame ? 0.45 : 0.15;
 
       const canStandOnCrawler =
         support.onSurface &&
@@ -437,20 +448,25 @@ export class PlayerController {
         this.vel.y <= 0.6;
 
       if (canStandOnCrawler && support.surfaceY >= terrainY - 0.5) {
-        if (this.pos.y <= support.surfaceY + 0.15) {
+        if (this.pos.y <= support.surfaceY + slopeStick) {
           this.pos.y = support.surfaceY;
           this.vel.y = 0;
           this.grounded = true;
           sim.player.onCrawler = true;
+        } else {
+          this.grounded = false;
         }
       } else {
-        if (this.pos.y <= terrainY) {
+        if (this.pos.y <= terrainY + (wasGrounded && !jumpedThisFrame ? 0.45 : 0)) {
           this.pos.y = terrainY;
           this.vel.y = 0;
           this.grounded = true;
           sim.player.onCrawler = false;
-        } else if (!support.onSurface) {
-          sim.player.onCrawler = false;
+        } else {
+          this.grounded = false;
+          if (!support.onSurface) {
+            sim.player.onCrawler = false;
+          }
         }
       }
 
@@ -481,20 +497,23 @@ export class PlayerController {
         this.resolveWorldAndEnemyCollisions(sim, enemies);
       }
 
+      this.sprintBlend += ((isSprinting ? 1 : 0) - this.sprintBlend) * Math.min(1, safeDt * 10);
+
       const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
-      let bobY = 0;
-      if (this.grounded && horizSpeed > 0.6) {
-        const rate = isSprinting ? 13 : 8.5;
+      const isWalking = this.grounded && horizSpeed > 0.6;
+      const targetBobAmp = isWalking ? 0.045 + this.sprintBlend * 0.035 : 0;
+      this.bobAmp += (targetBobAmp - this.bobAmp) * Math.min(1, safeDt * 12);
+
+      if (isWalking) {
+        const rate = 8.5 + this.sprintBlend * 4.5;
         this.bobClock += safeDt * rate;
-        bobY = Math.sin(this.bobClock) * (isSprinting ? 0.08 : 0.045);
-        this.stepTimer -= safeDt * (isSprinting ? 1.55 : 1.0);
+        this.stepTimer -= safeDt * (1.0 + this.sprintBlend * 0.55);
         if (this.stepTimer <= 0) {
           this.stepTimer = 0.48;
           this.onFootstep?.(sim.player.onCrawler);
         }
-      } else {
-        this.bobClock = 0;
       }
+      const bobY = Math.sin(this.bobClock) * this.bobAmp;
 
       this.camera.position.set(this.pos.x, this.pos.y + this.eyeHeight + bobY, this.pos.z);
       this.camera.rotation.order = 'YXZ';
@@ -512,13 +531,14 @@ export class PlayerController {
       }
 
       const reloadDip = this.reloadTimer > 0 ? Math.sin((this.reloadTimer / 1.15) * Math.PI) * -0.18 : 0;
+      const bobScale = this.bobAmp / 0.08;
       this.weaponGroup.position.set(
-        0.28 + Math.cos(this.bobClock * 0.5) * 0.012,
-        -0.25 + Math.abs(Math.sin(this.bobClock * 0.5)) * -0.014 + reloadDip,
+        0.28 + Math.cos(this.bobClock * 0.5) * 0.012 * bobScale,
+        -0.25 + Math.abs(Math.sin(this.bobClock * 0.5)) * -0.014 * bobScale + reloadDip,
         -0.38 + this.recoil * 0.09,
       );
       this.weaponGroup.rotation.x = this.recoil * 0.16 + reloadDip * 1.4;
-      this.weaponGroup.rotation.y = isSprinting ? 0.22 : 0;
+      this.weaponGroup.rotation.y = this.sprintBlend * 0.22;
     } else if (mode === 'build') {
       this.weaponGroup.visible = false;
       const maxSpan = Math.max(getDeckHalfWidth(sim.crawler.cols), getDeckHalfLength(sim.crawler.rows)) * 2;

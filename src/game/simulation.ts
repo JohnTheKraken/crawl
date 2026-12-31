@@ -332,6 +332,8 @@ export class GameSimulation {
       nutrition: 90,
       maxNutrition: 100,
       stamina: 100,
+      isSprinting: false,
+      sprintExhausted: false,
       ammo: 48,
       magAmmo: WEAPON_SPECS.carbine.magSize,
       magSize: WEAPON_SPECS.carbine.magSize,
@@ -1020,6 +1022,7 @@ export class GameSimulation {
       this.player.health = Math.min(this.player.maxHealth, this.player.health + 50);
       this.player.hydration = Math.min(this.player.maxHydration, this.player.hydration + 35);
       this.player.stamina = 100;
+      this.player.sprintExhausted = false;
       this.player.restedBonusTimer = 180;
       this.pushNotification('Crew House: Rested! +50 HP, +35% Water & 3-min Well-Rested Recovery Bonus!', 'good', 5.5);
       return { ok: true, message: 'Well-Rested recovery bonus active!' };
@@ -1988,16 +1991,23 @@ export class GameSimulation {
       this.player.health = Math.min(this.player.maxHealth, this.player.health + 0.55 * houseCount * safeDt);
     }
 
+    // Authoritative sprint & stamina resolution with exhaustion hysteresis (prevents 60Hz sprint/walk oscillation at low stamina!)
+    if (this.player.sprintExhausted && this.player.stamina >= 25) {
+      this.player.sprintExhausted = false;
+    }
+    const activeSprint = isSprinting && !this.player.sprintExhausted && this.player.stamina > 0;
+    this.player.isSprinting = activeSprint;
+
     // Hydration drain
     let hydrationDrain = this.player.onCrawler ? 0.22 : 0.4;
-    if (isSprinting) hydrationDrain += 0.42;
+    if (activeSprint) hydrationDrain += 0.42;
     if (this.weather.phase === 'storm' && !this.player.sheltered) hydrationDrain += 0.32;
     if (isRested) hydrationDrain *= 0.65;
     this.player.hydration = Math.max(0, this.player.hydration - hydrationDrain * safeDt);
 
     // Food / Hunger drain
     let foodDrain = this.player.onCrawler ? 0.14 : 0.25;
-    if (isSprinting) foodDrain += 0.26;
+    if (activeSprint) foodDrain += 0.26;
     if (isRested) foodDrain *= 0.65;
     this.player.nutrition = Math.max(0, this.player.nutrition - foodDrain * safeDt);
 
@@ -2023,8 +2033,13 @@ export class GameSimulation {
       this.crawler.hull = Math.max(0, this.crawler.hull - 1.35 * stormFactor * wallMitigation * safeDt);
     }
 
-    if (isSprinting) {
-      this.player.stamina = Math.max(0, this.player.stamina - 22 * safeDt);
+    if (activeSprint) {
+      this.player.stamina = Math.max(0, this.player.stamina - 20 * safeDt);
+      if (this.player.stamina <= 0.01) {
+        this.player.stamina = 0;
+        this.player.sprintExhausted = true;
+        this.player.isSprinting = false;
+      }
     } else {
       let recoverRate = this.player.hydration > 20 && this.player.nutrition > 15 ? 18 : 8;
       if (isRested) recoverRate *= 1.45;

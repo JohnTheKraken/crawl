@@ -612,4 +612,34 @@ describe('Crawl v0.7 — Timed Construction, 9-POI Sparse Basin & Conquest', () 
     expect(sim.player.shelterSource).toBe('crawler');
     expect(sim.player.health).toBe(75);
   });
+
+  it('prevents 60Hz sprint/walk jitter via stamina exhaustion hysteresis when holding Shift+W continuously', () => {
+    const sim = new GameSimulation();
+    const dt = 1 / 60;
+    let transitions = 0;
+    let prevSprinting = false;
+    let sawExhausted = false;
+    let recoveredFromExhausted = false;
+
+    // Hold Shift+W continuously for 10 full seconds (600 frames at 60Hz)
+    for (let i = 0; i < 600; i++) {
+      sim.step(dt, sim.crawler.x, sim.crawler.z, true);
+      if (i > 0 && sim.player.isSprinting !== prevSprinting) {
+        transitions++;
+      }
+      prevSprinting = sim.player.isSprinting;
+      if (sim.player.sprintExhausted) {
+        sawExhausted = true;
+        // While exhausted/winded, must NEVER flip back to sprinting until stamina >= 25
+        expect(sim.player.isSprinting).toBe(false);
+      } else if (sawExhausted && sim.player.isSprinting) {
+        recoveredFromExhausted = true;
+      }
+    }
+
+    expect(sawExhausted).toBe(true);
+    expect(recoveredFromExhausted).toBe(true);
+    // Clean hysteresis produces only a handful of smooth cycles across 10s (never 100+ 60Hz jitters!)
+    expect(transitions).toBeLessThanOrEqual(6);
+  });
 });

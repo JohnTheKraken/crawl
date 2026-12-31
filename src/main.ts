@@ -595,6 +595,11 @@ window.addEventListener('keyup', (e) => {
   player.keys.delete(e.code);
 });
 
+window.addEventListener('blur', () => {
+  player.keys.clear();
+  player.firing = false;
+});
+
 function handleInteract(): void {
   const target = currentInteractTarget;
   if (!target) return;
@@ -719,13 +724,19 @@ function tick(now: number): void {
   let delta = { crawlerDx: 0, crawlerDy: 0, crawlerDz: 0, crawlerDyaw: 0, gameOverReason: null as string | null };
 
   if (isSimRunning) {
-    const sprintHeld =
+    const wantsSprint =
       mode === 'foot' &&
       (player.keys.has('ShiftLeft') || player.keys.has('ShiftRight')) &&
-      (player.keys.has('KeyW') || player.keys.has('KeyA') || player.keys.has('KeyS') || player.keys.has('KeyD')) &&
-      sim.player.stamina > 3;
+      (player.keys.has('KeyW') ||
+        player.keys.has('KeyA') ||
+        player.keys.has('KeyS') ||
+        player.keys.has('KeyD') ||
+        player.keys.has('ArrowUp') ||
+        player.keys.has('ArrowDown') ||
+        player.keys.has('ArrowLeft') ||
+        player.keys.has('ArrowRight'));
 
-    delta = sim.step(dt, player.pos.x, player.pos.z, sprintHeld, player.pos.y);
+    delta = sim.step(dt, player.pos.x, player.pos.z, wantsSprint, player.pos.y);
     if (delta.gameOverReason) {
       gameOverReason = delta.gameOverReason;
       mode = 'gameover';
