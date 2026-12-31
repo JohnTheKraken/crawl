@@ -169,7 +169,7 @@ func _build_ui_tree() -> void:
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("ROAD WARRIOR × WATERWORLD EDITION · v1.3.0 · 2K HD PBR + GODOT 4 FORWARD+", 12, Color(0.90, 0.66, 0.28))
+	var badge := _make_lbl("ROAD WARRIOR × WATERWORLD EDITION · v1.3.1 · 2K HD PBR + GODOT 4 FORWARD+", 12, Color(0.90, 0.66, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 

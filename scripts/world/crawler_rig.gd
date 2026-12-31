@@ -19,10 +19,12 @@ var chassis_root: Node3D
 var _bay_nodes: Dictionary = {} # Vector2i(col, row) -> {"node", "module_holder", "cx", "cz", "w", "l"}
 var _bow_node: Node3D
 var _flex_seams: Array[Dictionary] = [] # {"node", "axis", "lx", "lz", "c0", "r0", "c1", "r1", "is_bow"}
+var _flex_hubs: Array[Dictionary] = [] # Center & bow T-junction steel universal-joint deck patches
 var _track_sides: Array[Dictionary] = [] # 0=Port(-1), 1=Starboard(+1)
 var ramp_pivot: Node3D
 var beacon_spinner: Node3D
-var _tread_shader_mat: ShaderMaterial
+var _tread_shader_mat_left: ShaderMaterial
+var _tread_shader_mat_right: ShaderMaterial
 var _module_nodes: Dictionary = {}
 var _exhaust_refs: Array[Node3D] = []
 
@@ -34,22 +36,28 @@ func setup(p_assets: AssetLibrary, p_sim: GameSim) -> void:
 	add_child(chassis_root)
 
 	var sh := load("res://shaders/scrolling_tread.gdshader") as Shader
-	_tread_shader_mat = ShaderMaterial.new()
-	_tread_shader_mat.shader = sh
-	_tread_shader_mat.set_shader_parameter("uv_scale", Vector2(1.0, 1.0))
-	if assets.pbr_textures.has("metal_tread"):
-		_tread_shader_mat.set_shader_parameter("tread_albedo", assets.pbr_textures["metal_tread"]["albedo"])
-		_tread_shader_mat.set_shader_parameter("tread_normal", assets.pbr_textures["metal_tread"]["normal"])
-		_tread_shader_mat.set_shader_parameter("tread_orm", assets.pbr_textures["metal_tread"]["orm"])
+	_tread_shader_mat_left = _make_tread_material(sh)
+	_tread_shader_mat_right = _make_tread_material(sh)
 
 	rebuild_chassis()
 	rebuild_modules()
+
+func _make_tread_material(sh: Shader) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("uv_scale", Vector2(1.0, 1.0))
+	if assets.pbr_textures.has("metal_tread"):
+		mat.set_shader_parameter("tread_albedo", assets.pbr_textures["metal_tread"]["albedo"])
+		mat.set_shader_parameter("tread_normal", assets.pbr_textures["metal_tread"]["normal"])
+		mat.set_shader_parameter("tread_orm", assets.pbr_textures["metal_tread"]["orm"])
+	return mat
 
 func rebuild_chassis() -> void:
 	for c in chassis_root.get_children():
 		c.queue_free()
 	_bay_nodes.clear()
 	_flex_seams.clear()
+	_flex_hubs.clear()
 	_track_sides.clear()
 	_exhaust_refs.clear()
 	_bow_node = null
@@ -100,6 +108,7 @@ func rebuild_chassis() -> void:
 
 			# Upper diamond-plate steel bay slab & armored lower pontoon belly
 			_add_box(bay, Vector3(slab_w, 3.0, slab_l), Vector3(off_x, -1.5, off_z), deck_mat)
+			_add_body_collider(bay, Vector3(slab_w, 3.0, slab_l), Vector3(off_x, -1.5, off_z))
 			_add_box(bay, Vector3(slab_w - 2.6, 7.6, slab_l - 2.6), Vector3(off_x, -6.8, off_z), hull_mat)
 			_add_box(bay, Vector3(slab_w - 1.2, 1.1, slab_l - 1.2), Vector3(off_x, -3.5, off_z), rust_mat)
 
@@ -189,6 +198,7 @@ func rebuild_chassis() -> void:
 	chassis_root.add_child(_bow_node)
 	var bow_l: float = GameData.BOW_APRON - SEAM_GAP * 0.5
 	_add_box(_bow_node, Vector3(apron_w, 2.8, bow_l), Vector3(0.0, -1.4, -SEAM_GAP * 0.25), deck_mat)
+	_add_body_collider(_bow_node, Vector3(apron_w, 2.8, bow_l), Vector3(0.0, -1.4, -SEAM_GAP * 0.25))
 	_add_box(_bow_node, Vector3(apron_w - 3.0, 6.8, bow_l - 1.6), Vector3(0.0, -6.2, -SEAM_GAP * 0.25), rust_mat)
 	_add_box(_bow_node, Vector3(apron_w, 1.15, 0.32), Vector3(0.0, 0.58, -GameData.BOW_APRON * 0.5 + 0.2), rail_mat)
 	_add_box(_bow_node, Vector3(apron_w + 0.6, 1.0, 0.9), Vector3(0.0, -0.5, -GameData.BOW_APRON * 0.5), hazard_mat)
@@ -208,7 +218,7 @@ func rebuild_chassis() -> void:
 
 	# 3. Mechanical Accordion Flex Seams & Hydraulic Hinge Joints between EVERY adjacent bay!
 	# 3a. Bow-to-Front-Deck Flex Seam
-	_create_flex_seam(0.0, -half_l, apron_w - 1.5, SEAM_GAP + 0.9, false, true, 0, 0, 0, 0)
+	_create_flex_seam(0.0, -half_l, apron_w - 1.2, SEAM_GAP + 1.1, false, true, 0, 0, 0, 0, deck_mat)
 
 	# 3b. Transverse Flex Seams between row r and r+1 (across every column c)
 	for r in range(rows - 1):
@@ -216,7 +226,7 @@ func rebuild_chassis() -> void:
 		for c in range(cols):
 			var x0: float = sim.flex_lattice_x[c]
 			var x1: float = sim.flex_lattice_x[c + 1]
-			_create_flex_seam((x0 + x1) * 0.5, z_seam, (x1 - x0) - 2.6, SEAM_GAP + 0.9, false, false, c, r, c, r + 1)
+			_create_flex_seam((x0 + x1) * 0.5, z_seam, (x1 - x0) - 1.2, SEAM_GAP + 1.1, false, false, c, r, c, r + 1, deck_mat)
 
 	# 3c. Longitudinal Flex Seams between col c and c+1 (across every row r)
 	for c in range(cols - 1):
@@ -224,7 +234,17 @@ func rebuild_chassis() -> void:
 		for r in range(rows):
 			var z0: float = sim.flex_lattice_z[r + 1]
 			var z1: float = sim.flex_lattice_z[r + 2]
-			_create_flex_seam(x_seam, (z0 + z1) * 0.5, (z1 - z0) - 2.6, SEAM_GAP + 0.9, true, false, c, r, c + 1, r)
+			_create_flex_seam(x_seam, (z0 + z1) * 0.5, (z1 - z0) - 1.2, SEAM_GAP + 1.1, true, false, c, r, c + 1, r, deck_mat)
+
+	# 3d. Articulated Center & Bow-Junction Flex-Hub Mesh Patches (seals every flex-crease crossing!)
+	for c in range(cols - 1):
+		var hx: float = sim.flex_lattice_x[c + 1]
+		# Interior 4-way center seam crossings (e.g. (0, 0) center of 2x2 Mk I Crawler)
+		for r in range(rows - 1):
+			var hz: float = sim.flex_lattice_z[r + 2]
+			_create_flex_hub(hx, hz, "FlexHub_Center_%d_%d" % [c, r], deck_mat, hull_mat, rail_mat, hazard_mat)
+		# Forward Bow T-junction crossing where longitudinal seam meets bow apron seam
+		_create_flex_hub(hx, -half_l, "FlexHub_Bow_%d" % c, deck_mat, hull_mat, rail_mat, hazard_mat)
 
 	# 4. Dune-Adapting Rear Hydraulic Boarding Ramp (hinged to rear flexing edge)
 	ramp_pivot = Node3D.new()
@@ -233,6 +253,7 @@ func rebuild_chassis() -> void:
 	var dh: float = GameData.DECK_HEIGHT
 	var ramp_len: float = sqrt(GameData.RAMP_LENGTH * GameData.RAMP_LENGTH + dh * dh)
 	_add_box(ramp_pivot, Vector3(GameData.RAMP_HALF_WIDTH * 1.92, 0.85, ramp_len), Vector3(0.0, -0.42, ramp_len * 0.5), deck_mat)
+	_add_body_collider(ramp_pivot, Vector3(GameData.RAMP_HALF_WIDTH * 1.92, 0.85, ramp_len), Vector3(0.0, -0.42, ramp_len * 0.5))
 	_add_box(ramp_pivot, Vector3(0.45, 1.1, ramp_len), Vector3(-GameData.RAMP_HALF_WIDTH * 0.94, 0.5, ramp_len * 0.5), hazard_mat)
 	_add_box(ramp_pivot, Vector3(0.45, 1.1, ramp_len), Vector3(GameData.RAMP_HALF_WIDTH * 0.94, 0.5, ramp_len * 0.5), hazard_mat)
 	_add_sodium_worklamp(ramp_pivot, Vector3(0.0, 2.8, 2.5), 2.8, 18.0)
@@ -247,10 +268,10 @@ func rebuild_chassis() -> void:
 		side_root.name = "TrackSide_%s" % ("Port" if side_idx == 0 else "Starboard")
 		chassis_root.add_child(side_root)
 
-		# Live-deforming curved caterpillar belt MeshInstance3D
+		# Live-deforming curved caterpillar belt MeshInstance3D (independent Port/Starboard scroll)
 		var belt_mi := MeshInstance3D.new()
 		belt_mi.name = "CurvedTrackBelt"
-		belt_mi.material_override = _tread_shader_mat
+		belt_mi.material_override = _tread_shader_mat_left if side_idx == 0 else _tread_shader_mat_right
 		belt_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		side_root.add_child(belt_mi)
 
@@ -269,6 +290,8 @@ func rebuild_chassis() -> void:
 			var rocker: Node3D = assets.instantiate_model("crawler_track_bogie", Vector3(1.9, 1.85, 1.75))
 			rocker.rotation.y = 0.0 if side_sign > 0 else PI
 			b_root.add_child(rocker)
+			# Solid track bogie physics collider moving with ground contact
+			_add_body_collider(b_root, Vector3(TRACK_WIDTH, 2.4, 4.6), Vector3(0.0, -0.25, 0.0))
 
 			# Upper hydraulic suspension saddle + telescoping cylinder jacket + gleaming chrome piston rod
 			var saddle := _add_box(side_root, Vector3(2.8, 1.4, 2.4), Vector3.ZERO, rust_mat)
@@ -298,11 +321,17 @@ func rebuild_chassis() -> void:
 func _create_flex_seam(
 	lx: float, lz: float, span_len: float, gap_w: float,
 	longitudinal: bool, is_bow: bool,
-	c0: int, r0: int, c1: int, r1: int
+	c0: int, r0: int, c1: int, r1: int,
+	deck_mat: Material
 ) -> void:
 	var seam := Node3D.new()
 	seam.name = "FlexSeam_%s_%d_%d" % ["X" if longitudinal else "Z", c0, r0]
 	chassis_root.add_child(seam)
+
+	# Flush armored steel expansion bridge plate over the flex crease (prevents visual gaps!)
+	var plate_sz: Vector3 = Vector3(gap_w + 0.35, 0.44, span_len) if longitudinal else Vector3(span_len, 0.44, gap_w + 0.35)
+	_add_box(seam, plate_sz, Vector3(0.0, -0.24, 0.0), deck_mat)
+	_add_body_collider(seam, plate_sz, Vector3(0.0, -0.24, 0.0))
 
 	# Tile 3-5 Blender flex_hinge.glb accordion bellows + hydraulic ram assemblies across the seam!
 	var seg_count: int = maxi(3, int(round(span_len / 7.5)))
@@ -312,14 +341,47 @@ func _create_flex_seam(
 		var hinge: Node3D = assets.instantiate_model("crawler_flex_hinge", Vector3(seg_w * 0.96, 1.85, gap_w))
 		if longitudinal:
 			hinge.rotation.y = PI * 0.5
-			hinge.position = Vector3(0.0, -0.35, offset)
+			hinge.position = Vector3(0.0, -0.42, offset)
 		else:
-			hinge.position = Vector3(offset, -0.35, 0.0)
+			hinge.position = Vector3(offset, -0.42, 0.0)
 		seam.add_child(hinge)
 
 	_flex_seams.append({
 		"node": seam, "longitudinal": longitudinal, "is_bow": is_bow,
 		"lx": lx, "lz": lz, "c0": c0, "r0": r0, "c1": c1, "r1": r1,
+	})
+
+func _create_flex_hub(
+	lx: float, lz: float, hub_name: String,
+	deck_mat: Material, hull_mat: Material, rail_mat: Material, hazard_mat: Material
+) -> void:
+	# Rugged overlapping steel universal-joint deck patch sealing the center flex-seam hole!
+	var hub := Node3D.new()
+	hub.name = hub_name
+	chassis_root.add_child(hub)
+
+	var hub_sz: float = SEAM_GAP + 2.4 # 5.6m x 5.6m overlaps all 4 meeting bay corners cleanly!
+	# Flush top diamond-plate steel deck patch (top at y = 0.0, seamless with surrounding bays)
+	_add_box(hub, Vector3(hub_sz, 0.80, hub_sz), Vector3(0.0, -0.40, 0.0), deck_mat)
+	_add_body_collider(hub, Vector3(hub_sz, 1.20, hub_sz), Vector3(0.0, -0.60, 0.0))
+
+	# Low-profile bolted octagonal turntable ring & center universal-joint kingpin cap
+	var ring := _add_cyl(hub, 1.85, 2.05, 0.14, rail_mat)
+	ring.position = Vector3(0.0, 0.04, 0.0)
+	var cap := _add_cyl(hub, 0.82, 0.96, 0.16, hull_mat)
+	cap.position = Vector3(0.0, 0.09, 0.0)
+
+	# 4 corner hazard-stripe expansion gusset plates
+	var corner_off: float = hub_sz * 0.5 - 0.55
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_add_box(hub, Vector3(0.85, 0.08, 0.85), Vector3(sx * corner_off, 0.02, sz * corner_off), hazard_mat)
+
+	# Deep armored underbelly gimbal housing so no daylight ever shows underneath
+	_add_box(hub, Vector3(hub_sz - 0.7, 6.2, hub_sz - 0.7), Vector3(0.0, -3.9, 0.0), hull_mat)
+
+	_flex_hubs.append({
+		"node": hub, "lx": lx, "lz": lz,
 	})
 
 func rebuild_modules() -> void:
@@ -429,8 +491,10 @@ func sync_from_sim(dt: float) -> void:
 	# Root stays horizontal yaw-only; every bay, seam, and track articulates freely in local space!
 	rotation = Vector3(0.0, float(sim.crawler["yaw"]), 0.0)
 
-	if _tread_shader_mat != null:
-		_tread_shader_mat.set_shader_parameter("scroll_offset", float(sim.crawler["tread_scroll"]) * 2.2)
+	if _tread_shader_mat_left != null:
+		_tread_shader_mat_left.set_shader_parameter("scroll_offset", float(sim.crawler.get("tread_scroll_left", sim.crawler["tread_scroll"])) * 2.2)
+	if _tread_shader_mat_right != null:
+		_tread_shader_mat_right.set_shader_parameter("scroll_offset", float(sim.crawler.get("tread_scroll_right", sim.crawler["tread_scroll"])) * 2.2)
 
 	if beacon_spinner != null:
 		beacon_spinner.rotation.y += dt * 1.4
@@ -466,6 +530,21 @@ func sync_from_sim(dt: float) -> void:
 		var avg_roll: float = (float(p0["roll"]) + float(p1["roll"])) * 0.5
 		snode.position = Vector3(lx, sy, lz)
 		snode.rotation = Vector3(avg_pitch, 0.0, avg_roll)
+
+	# 3b. Pose every Center & Bow-Junction Flex-Hub Patch cleanly across the meeting flex creases!
+	for hub in _flex_hubs:
+		var hnode: Node3D = hub["node"]
+		var lx: float = float(hub["lx"])
+		var lz: float = float(hub["lz"])
+		var hy: float = sim.sample_flex_ground_y(lx, lz) + GameData.DECK_HEIGHT - base_y
+		var h_f: float = sim.sample_flex_ground_y(lx, lz - 3.2)
+		var h_b: float = sim.sample_flex_ground_y(lx, lz + 3.2)
+		var h_l: float = sim.sample_flex_ground_y(lx - 3.2, lz)
+		var h_r: float = sim.sample_flex_ground_y(lx + 3.2, lz)
+		var hpitch: float = clampf(atan2(h_f - h_b, 6.4), -0.40, 0.40)
+		var hroll: float = clampf(atan2(h_r - h_l, 6.4), -0.35, 0.35)
+		hnode.position = Vector3(lx, hy, lz)
+		hnode.rotation = Vector3(hpitch, 0.0, hroll)
 
 	# 4. Hinge Rear Boarding Ramp cleanly to the flexing rear deck edge!
 	if ramp_pivot != null:
@@ -504,11 +583,13 @@ func sync_from_sim(dt: float) -> void:
 
 func _update_articulated_tracks(base_y: float) -> void:
 	var half_l: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
-	var sprocket_spin: float = -float(sim.crawler["tread_scroll"]) * 2.4
+	var scroll_l: float = float(sim.crawler.get("tread_scroll_left", sim.crawler["tread_scroll"]))
+	var scroll_r: float = float(sim.crawler.get("tread_scroll_right", sim.crawler["tread_scroll"]))
 
 	for side_idx in range(_track_sides.size()):
 		var side_data: Dictionary = _track_sides[side_idx]
 		var bogie_states: Array[Dictionary] = sim.track_bogies_left if side_idx == 0 else sim.track_bogies_right
+		var sprocket_spin: float = -(scroll_l if side_idx == 0 else scroll_r) * 2.4
 		var bogie_vis: Array = side_data["bogies"]
 		var track_x: float = float(side_data["track_x"])
 		var side_sign: float = float(side_data["side_sign"])
@@ -573,7 +654,8 @@ func _update_articulated_tracks(base_y: float) -> void:
 			arm.position = Vector3(track_x - side_sign * 1.45, arm_mid_y, lz - 1.2)
 			arm.rotation = Vector3(atan2((mount_y_local - 1.4) - axle_y, 3.2), 0.0, 0.0)
 
-			bottom_pts.append(Vector2(lz, wheel_y_local + 0.12))
+			# Bottom grouser cleats press cleanly right onto the physics-collided desert floor!
+			bottom_pts.append(Vector2(lz, wheel_y_local + 0.06))
 			top_pts.append(Vector2(lz, maxf(wheel_y_local + 4.9, mount_y_local - 3.6)))
 
 		# Build continuous closed curved caterpillar track belt loop (bows & curves with terrain!)
@@ -700,13 +782,45 @@ func get_bogie_dust_world_positions() -> Array[Vector3]:
 		var list: Array[Dictionary] = sim.track_bogies_left if side_idx == 0 else sim.track_bogies_right
 		if list.is_empty():
 			continue
-		# Emit sand dust wakes from rear-most & mid ground-hugging bogies
-		for idx in [list.size() - 1, list.size() / 2]:
+		# Emit sand dust wakes only from bogies currently colliding with the desert floor!
+		for idx in [list.size() - 1, list.size() / 2, 1]:
+			if idx < 0 or idx >= list.size():
+				continue
 			var b: Dictionary = list[idx]
+			if not bool(b.get("in_contact", true)):
+				continue
 			var wp: Vector3 = sim.local_to_world(side_sign * (half_w + 2.5), 0.0, float(b["lz"]))
-			wp.y = float(b["wheel_y"]) + 0.5
+			wp.y = float(b["wheel_y"]) + 0.45
 			out.append(wp)
 	return out
+
+func consume_bogie_impact_dust() -> Array[Dictionary]:
+	# Returns heavy dune-impact sand bursts whenever a falling bogie slams back onto the desert floor
+	var out: Array[Dictionary] = []
+	var half_w: float = GameData.get_deck_half_w(int(sim.crawler["cols"]))
+	for side_idx in [0, 1]:
+		var side_sign: float = -1.0 if side_idx == 0 else 1.0
+		var list: Array[Dictionary] = sim.track_bogies_left if side_idx == 0 else sim.track_bogies_right
+		for b in list:
+			var imp: float = float(b.get("impact_dust", 0.0))
+			if imp > 0.05:
+				b["impact_dust"] = 0.0
+				var wp: Vector3 = sim.local_to_world(side_sign * (half_w + 2.5), 0.0, float(b["lz"]))
+				wp.y = float(b["wheel_y"]) + 0.4
+				out.append({"pos": wp, "strength": imp})
+	return out
+
+func _add_body_collider(parent: Node3D, size: Vector3, pos: Vector3) -> AnimatableBody3D:
+	var body := AnimatableBody3D.new()
+	body.sync_to_physics = false
+	body.position = pos
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	body.add_child(col)
+	parent.add_child(body)
+	return body
 
 func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

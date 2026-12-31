@@ -94,9 +94,9 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Road Warrior x Waterworld 2K HD Texture Overhaul: upgraded all 20 seamless PBR material sets (60 maps) to 2048x2048 HD Albedo + 2048x2048 HD OpenGL Normal + 1024x1024 Packed ORM — welded oil-tanker patchwork steel, Mariner stitched canvas sailcloth, Atoll driftwood planks, studded biker leather, bolted tire rubber armor, bulldozer tank treads, chipped caution steel, corroded marine brass, and Outback red sand/salt flats",
-              "All-New 2D HD Art Suite: 2560x1440 QHD Road Warrior x Waterworld War-Rig Hero Key Art, riveted weathered steel 9-patch HUD & modal frames, salvaged marine-brass radar dial with animated sonar sweep, and 14 illustrated 2D HD Tarkov inventory item icons",
-              "Includes v1.2.2 zero-latency uncompressed WAV CC0 audio pack with boosted bass & Master EQ, articulated flex-seam Crawler deck bays & bowing hydraulic tank tracks"
+              "Crawler Downward Gravity & Ground-Colliding Tank Track Physics: upgraded the articulated Crawler chassis and all 20+ independent bogies to a 4-substep Newtonian gravity + spring-damper suspension & ground-collision solver with differential counter-rotating Port/Starboard track steering, slope gravity drag, dune-impact sand bursts, and real Godot AnimatableBody3D/HeightMapShape3D physics colliders",
+              "Sealed Center Flex-Seam Hole: mounted heavy bolted steel universal-joint deck patches across the center and bow flex-crease junctions (plus flush seam bridge plates) so the deck stays completely solid and walkable at any dune angle",
+              "Fuel- & Engine-Reactive Rear Smoke Stacks: rear exhaust stacks now billow heavy soot plumes when burning Gasoline or Bio-Fuel under engine power and shut off completely on Solar Electric, Relic Fusion, or when the engine is off"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -119,8 +119,8 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Road Warrior x Waterworld 2K HD PBR Overhaul: all 20 seamless PBR sets upgraded to 2048x2048 HD Albedo + 2048x2048 HD Normal maps (welded oil-tanker hull armor, Mariner sailcloth, Atoll driftwood, studded biker leather, bolted tire armor, bulldozer treads, corroded marine brass & Outback salt flats)
-          - Complete 2D HD UI Art Overhaul: 2560x1440 QHD War-Rig Hero Key Art, riveted wasteland steel 9-patch HUD frames, salvaged marine-brass radar bezel with live sonar sweep & 14 illustrated 2D Tarkov inventory item icons
-          - Built on Godot 4.8 Forward+ with articulated flex-seam Crawler, bowing hydraulic suspension tracks & zero-latency bass-mastered CC0 audio" \
+              --notes "- Crawler Downward Gravity & Ground-Colliding Tank Track Physics: 4-substep Newtonian gravity + hydraulic spring-damper suspension, ground-colliding bogies with dune-impact sand bursts, differential counter-rotating tracks when steering, slope gravity resistance, and solid Godot chassis/track/terrain colliders
+          - Center Flex-Seam Deck Patch: bolted steel universal-joint hub patches seal the center and bow flex-crease crossings with flush expansion bridge plates
+          - Fuel- & Engine-Reactive Exhaust Stacks: rear stacks plume heavy smoke only when burning Gasoline or Bio-Fuel with the engine running, and turn off completely on Solar Electric, Relic Fusion, or when the engine is off" \
               "${ASSETS[@]}"
           fi

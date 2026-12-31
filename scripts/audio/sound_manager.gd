@@ -243,12 +243,18 @@ func update_ambience(sim: GameSim) -> void:
 	var dist_rig: float = Vector2(float(sim.player["x"]) - float(sim.crawler["x"]), float(sim.player["z"]) - float(sim.crawler["z"])).length()
 	var falloff: float = clampf(1.0 - dist_rig / 150.0, 0.04, 1.0)
 	var th: float = abs(float(sim.crawler["throttle"]))
-	if sim.has_active_fuel_power():
-		var gain_e: float = (0.16 + th * 0.15) * falloff
-		_engine_player.volume_db = linear_to_db(maxf(0.001, gain_e))
-		_engine_player.pitch_scale = lerpf(0.84, 1.30, th / 3.0)
+	if sim.is_engine_running():
+		if sim.is_burnable_fuel_mode():
+			var gain_e: float = (0.18 + th * 0.16) * falloff
+			_engine_player.volume_db = linear_to_db(maxf(0.001, gain_e))
+			_engine_player.pitch_scale = lerpf(0.84, 1.32, th / 3.0)
+		else:
+			# Quiet high-pitched electric / fusion drive hum when running clean energy
+			var gain_e: float = (0.06 + th * 0.06) * falloff
+			_engine_player.volume_db = linear_to_db(maxf(0.001, gain_e))
+			_engine_player.pitch_scale = lerpf(1.22, 1.56, th / 3.0)
 	else:
-		_engine_player.volume_db = -54.0
+		_engine_player.volume_db = -80.0
 		_engine_player.pitch_scale = 0.65
 
 	var storm_i: float = float(sim.weather["intensity"])

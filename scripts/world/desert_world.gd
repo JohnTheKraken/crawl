@@ -192,6 +192,23 @@ func _build_terrain_mesh() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
+	# Physics HeightMapShape3D ground collider matching the 7.2km desert heightfield
+	var hdata := PackedFloat32Array()
+	hdata.resize((grid_n + 1) * (grid_n + 1))
+	for i in range(verts.size()):
+		hdata[i] = verts[i].y
+	var hshape := HeightMapShape3D.new()
+	hshape.map_width = grid_n + 1
+	hshape.map_depth = grid_n + 1
+	hshape.map_data = hdata
+	var terrain_body := StaticBody3D.new()
+	terrain_body.name = "DesertTerrainCollider"
+	terrain_body.scale = Vector3(step, 1.0, step)
+	var tcol := CollisionShape3D.new()
+	tcol.shape = hshape
+	terrain_body.add_child(tcol)
+	add_child(terrain_body)
+
 func _build_mesas_and_props() -> void:
 	var props_root := Node3D.new()
 	props_root.name = "DesertLandmarks"

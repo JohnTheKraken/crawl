@@ -15,7 +15,7 @@ func _check(cond: bool, msg: String) -> void:
 		printerr("  [FAIL] " + msg)
 
 func _initialize() -> void:
-	print("=== CRAWL v1.3.0 (Godot 4.8) Automated Verification ===")
+	print("=== CRAWL v1.3.1 (Godot 4.8) Automated Verification ===")
 
 	# 1. Asset Library check (61 Blender .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
 	var assets := AssetLibrary.new()
@@ -54,7 +54,7 @@ func _initialize() -> void:
 	_check(sim.modules.size() == 1 and sim.modules[0]["type"] == "condenser", "Starter deck has completed Moisture Condenser")
 	_check(sim.enemies.size() >= 18, "Initial POI garrisons & Apex Wurms seeded (%d enemies)" % sim.enemies.size())
 
-	# 2b. Articulated Flex-Seam Deck Bending & Multi-Bogie Hydraulic Track Suspension
+	# 2b. Articulated Flex-Seam Deck Bending, Downward Gravity & Ground-Colliding Tank Track Physics
 	sim.crawler["x"] = 540.0
 	sim.crawler["z"] = -380.0
 	sim.update_articulated_suspension(1.0, true)
@@ -75,10 +75,71 @@ func _initialize() -> void:
 		min_wy = minf(min_wy, float(b["wheel_y"]))
 		max_wy = maxf(max_wy, float(b["wheel_y"]))
 	_check(max_wy - min_wy > 0.5, "Tank track bogie suspension bows smoothly over dune contours (travel=%.2fm)" % (max_wy - min_wy))
-	# Return Crawler to origin for remaining starter tests
+
+	# Test downward gravity pulling elevated Crawler & colliding tank tracks back onto desert ground
+	var rest_y: float = float(sim.crawler["y"])
+	for i in range(sim.flex_lattice_y.size()):
+		sim.flex_lattice_y[i] += 4.5
+		sim.flex_lattice_vy[i] = 0.0
+	for b in sim.track_bogies_left:
+		b["wheel_y"] = float(b["wheel_y"]) + 4.5
+		b["wheel_vy"] = 0.0
+	for b in sim.track_bogies_right:
+		b["wheel_y"] = float(b["wheel_y"]) + 4.5
+		b["wheel_vy"] = 0.0
+	sim.update_articulated_suspension(0.05, false)
+	var fall_vy: float = float(sim.crawler["vertical_vel"])
+	for _i in range(45):
+		sim.update_articulated_suspension(0.04, false)
+	var landed_y: float = float(sim.crawler["y"])
+	var bogie_floor_ok: bool = true
+	for b in sim.track_bogies_left:
+		if float(b["wheel_y"]) < float(b["ground_y"]) - 0.05:
+			bogie_floor_ok = false
+	_check(fall_vy < -0.5 and abs(landed_y - rest_y) < 1.2, "Downward gravity pulls elevated Crawler back onto desert (fall_vy=%.2f, delta=%.2fm)" % [fall_vy, abs(landed_y - rest_y)])
+	_check(bogie_floor_ok and int(sim.crawler["grounded_bogies"]) >= 16, "Tank track bogies collide solidly with terrain surface (%d/%d grounded)" % [int(sim.crawler["grounded_bogies"]), int(sim.crawler["total_bogies"])])
+
+	# Test differential left/right tank track counter-rotation when steering
 	sim.crawler["x"] = 0.0
 	sim.crawler["z"] = 0.0
 	sim.update_articulated_suspension(1.0, true)
+	sim.crawler["throttle"] = 0
+	sim.crawler["speed"] = 0.0
+	sim.crawler["tread_scroll_left"] = 0.0
+	sim.crawler["tread_scroll_right"] = 0.0
+	sim.crawler["turn_input"] = 1.0
+	for _i in range(5):
+		sim.step(0.05, false, false)
+	_check(float(sim.crawler["tread_scroll_left"]) < -0.01 and float(sim.crawler["tread_scroll_right"]) > 0.01, "Differential tank steering counter-rotates Port & Starboard tracks")
+	sim.crawler["turn_input"] = 0.0
+	sim.crawler["speed"] = 0.0
+
+	# 2c. Fuel- & Engine-Reactive Rear Exhaust Smoke Stack Rules
+	sim.crawler["fuel_mode"] = "gasoline"
+	sim.crawler["fuel"] = 60.0
+	sim.crawler["throttle"] = 0
+	sim.crawler["speed"] = 0.0
+	sim.crawler["turn_input"] = 0.0
+	_check(not sim.is_exhaust_smoke_active(), "Exhaust stacks OFF when engine is stopped/parked")
+	sim.crawler["throttle"] = 2
+	_check(sim.is_exhaust_smoke_active() and sim.get_exhaust_plume_strength() > 0.8, "Exhaust stacks plume smoke when burning gasoline under throttle")
+	sim.crawler["biofuel_unlocked"] = true
+	sim.crawler["biofuel"] = 40.0
+	sim.crawler["fuel_mode"] = "biofuel"
+	sim.crawler["throttle"] = 1
+	_check(sim.is_exhaust_smoke_active(), "Exhaust stacks plume smoke when burning bio-fuel under throttle")
+	sim.crawler["fusion_unlocked"] = true
+	sim.crawler["fusion_charge"] = 50.0
+	sim.crawler["fuel_mode"] = "fusion"
+	sim.crawler["throttle"] = 2
+	_check(not sim.is_exhaust_smoke_active(), "Exhaust stacks OFF when driving on clean Relic Fusion energy")
+	# Restore clean starter state
+	sim.crawler["fuel_mode"] = "gasoline"
+	sim.crawler["throttle"] = 0
+	sim.crawler["biofuel_unlocked"] = false
+	sim.crawler["biofuel"] = 0.0
+	sim.crawler["fusion_unlocked"] = false
+	sim.crawler["fusion_charge"] = 0.0
 
 	# 3. Sprint Stamina Exhaustion Hysteresis
 	sim.player["stamina"] = 2.0
@@ -115,6 +176,9 @@ func _initialize() -> void:
 			break
 	_check(bool(sol["completed"]) and bool(sim.crawler["solar_unlocked"]), "Welding completes Solar Panel Array & unlocks Solar Electric Drive")
 	_check(sim.set_fuel_mode("solar"), "Switched Crawler drive to Solar Electric")
+	sim.crawler["throttle"] = 1
+	_check(not sim.is_exhaust_smoke_active(), "Exhaust stacks OFF when driving on Solar Electric Drive")
+	sim.crawler["throttle"] = 0
 
 	# 5. Physical Wind-Shelter Raycast Rules
 	var cave_poi: Dictionary = {}
@@ -158,6 +222,8 @@ func _initialize() -> void:
 		var belt_mesh: Mesh = inst.crawler_rig._track_sides[0]["belt_mi"].mesh
 		_check(belt_mesh != null and belt_mesh.get_surface_count() > 0, "Curved dynamic caterpillar track belt mesh generated cleanly")
 		_check(inst.crawler_rig._flex_seams.size() >= 5, "Mechanical accordion flex seams mounted between all bays (%d seams)" % inst.crawler_rig._flex_seams.size())
+		_check(inst.crawler_rig._flex_hubs.size() >= 2, "Center & bow flex-hub steel patches seal all flex-crease crossings (%d hubs)" % inst.crawler_rig._flex_hubs.size())
+		_check(inst.desert_world.get_node_or_null("DesertTerrainCollider") != null, "Desert terrain HeightMapShape3D physics collider mounted")
 		_check(inst.sound_mgr != null and inst.sound_mgr.loaded_file_count == 37, "All 37 CC0 OGG baseline sound effects loaded in SoundManager (%d/37)" % (inst.sound_mgr.loaded_file_count if inst.sound_mgr != null else 0))
 		_check(inst.sim != null and inst.crawler_rig != null and inst.desert_world != null and inst.sim.mode == "foot", "CrawlMain initialized all subsystems & entered gameplay cleanly")
 		inst.queue_free()

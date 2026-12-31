@@ -53,10 +53,12 @@ var _next_pack_id: int = 1
 var _roam_spawn_timer: float = 58.0
 var _construct_tick_timer: float = 0.0
 
-# Articulated terrain-conforming deck lattice & multi-bogie track suspension
+# Articulated terrain-conforming deck lattice & multi-bogie track suspension physics
 var flex_lattice_x: PackedFloat32Array = PackedFloat32Array()
 var flex_lattice_z: PackedFloat32Array = PackedFloat32Array()
 var flex_lattice_y: PackedFloat32Array = PackedFloat32Array()
+var flex_lattice_vy: PackedFloat32Array = PackedFloat32Array()
+var flex_lattice_contact: PackedByteArray = PackedByteArray()
 var track_bogies_left: Array[Dictionary] = []
 var track_bogies_right: Array[Dictionary] = []
 
@@ -94,7 +96,10 @@ func reset_world() -> void:
 	crawler = {
 		"x": 0.0, "y": start_y, "z": 0.0,
 		"yaw": 0.0, "pitch": 0.0, "roll": 0.0,
-		"speed": 0.0, "throttle": 0, "turn_input": 0.0,
+		"speed": 0.0, "accel": 0.0, "yaw_rate": 0.0,
+		"vertical_vel": 0.0, "ground_load": 1.0,
+		"grounded_bogies": 0, "total_bogies": 0,
+		"throttle": 0, "turn_input": 0.0,
 		"tier": 1, "cols": 2, "rows": 2,
 		"hull": 450.0, "max_hull": 450.0,
 		"scrap": 85.0, "max_scrap": 250.0,
@@ -108,6 +113,8 @@ func reset_world() -> void:
 		"water_reserve": 65.0, "max_water_reserve": 120.0,
 		"food_reserve": 55.0, "max_food_reserve": 120.0,
 		"tread_scroll": 0.0,
+		"tread_scroll_left": 0.0,
+		"tread_scroll_right": 0.0,
 		"distance_traveled": 0.0,
 		"horn_timer": 0.0,
 	}
@@ -345,8 +352,13 @@ func init_articulated_suspension() -> void:
 		flex_lattice_z[j] = -float(rows) * (GameData.TILE_SIZE * 0.5) + float(j - 1) * GameData.TILE_SIZE
 	flex_lattice_z[rows + 1] = half_l
 
+	var n_nodes: int = (cols + 1) * (rows + 2)
 	flex_lattice_y = PackedFloat32Array()
-	flex_lattice_y.resize((cols + 1) * (rows + 2))
+	flex_lattice_y.resize(n_nodes)
+	flex_lattice_vy = PackedFloat32Array()
+	flex_lattice_vy.resize(n_nodes)
+	flex_lattice_contact = PackedByteArray()
+	flex_lattice_contact.resize(n_nodes)
 
 	track_bogies_left.clear()
 	track_bogies_right.clear()
@@ -354,8 +366,15 @@ func init_articulated_suspension() -> void:
 	for k in range(bogie_count):
 		var frac: float = float(k) / maxf(1.0, float(bogie_count - 1))
 		var lz: float = lerpf(-half_l - 3.2, half_l + 3.2, frac)
-		track_bogies_left.append({"lz": lz, "ground_y": 0.0, "wheel_y": 0.0, "mount_y": 0.0, "pitch": 0.0, "compression": 0.5})
-		track_bogies_right.append({"lz": lz, "ground_y": 0.0, "wheel_y": 0.0, "mount_y": 0.0, "pitch": 0.0, "compression": 0.5})
+		var b_template := {
+			"lz": lz, "ground_y": 0.0, "wheel_y": 0.0, "wheel_vy": 0.0,
+			"mount_y": 0.0, "pitch": 0.0, "pitch_vel": 0.0,
+			"compression": 0.5, "in_contact": true, "contact_force": 1.0,
+			"wheel_spin": 0.0, "impact_dust": 0.0,
+		}
+		track_bogies_left.append(b_template.duplicate())
+		track_bogies_right.append(b_template.duplicate())
+	crawler["total_bogies"] = bogie_count * 2
 
 	update_articulated_suspension(1.0, true)
 
@@ -364,7 +383,8 @@ func update_articulated_suspension(dt: float, snap: bool = false) -> void:
 	var rows: int = int(crawler["rows"])
 	var nx_n: int = cols + 1
 	var nz_n: int = rows + 2
-	if flex_lattice_x.size() != nx_n or flex_lattice_z.size() != nz_n:
+	var n_nodes: int = nx_n * nz_n
+	if flex_lattice_x.size() != nx_n or flex_lattice_z.size() != nz_n or flex_lattice_vy.size() != n_nodes:
 		init_articulated_suspension()
 		return
 
@@ -373,9 +393,12 @@ func update_articulated_suspension(dt: float, snap: bool = false) -> void:
 	var yaw: float = float(crawler["yaw"])
 	var cy: float = cos(yaw)
 	var sy: float = sin(yaw)
+	var half_w: float = GameData.get_deck_half_w(cols)
+	var half_l: float = GameData.get_deck_half_l(rows)
 
+	# 1. Sample true desert terrain height beneath every articulated lattice corner
 	var raw_h := PackedFloat32Array()
-	raw_h.resize(nx_n * nz_n)
+	raw_h.resize(n_nodes)
 	for iz in range(nz_n):
 		var lz: float = flex_lattice_z[iz]
 		for ix in range(nx_n):
@@ -384,66 +407,229 @@ func update_articulated_suspension(dt: float, snap: bool = false) -> void:
 			var wz: float = cz - lx * sy + lz * cy
 			raw_h[iz * nx_n + ix] = TerrainMath.get_height(wx, wz)
 
-	# Structural steel stiffness relaxation (18% neighbor blend keeps flex organic without sharp kinks)
-	var target_h := PackedFloat32Array()
-	target_h.resize(nx_n * nz_n)
-	for iz in range(nz_n):
-		for ix in range(nx_n):
-			var idx: int = iz * nx_n + ix
-			var sum: float = raw_h[idx]
-			var cnt: float = 1.0
-			if ix > 0: sum += raw_h[idx - 1]; cnt += 1.0
-			if ix < nx_n - 1: sum += raw_h[idx + 1]; cnt += 1.0
-			if iz > 0: sum += raw_h[idx - nx_n]; cnt += 1.0
-			if iz < nz_n - 1: sum += raw_h[idx + nx_n]; cnt += 1.0
-			var avg: float = sum / cnt
-			target_h[idx] = lerpf(raw_h[idx], avg, 0.18)
+	# 2. Newtonian Downward Gravity + Hydraulic Suspension Spring-Damper + Flex-Seam Coupling!
+	# At equilibrium on flat sand, REST_CLEARANCE * K_GROUND == CRAWLER_GRAVITY so deck rests cleanly at ground_y.
+	const CRAWLER_GRAVITY: float = 22.0
+	const REST_CLEARANCE: float = 1.15
+	const K_GROUND: float = CRAWLER_GRAVITY / REST_CLEARANCE # ~19.13 s^-2
+	const C_BUMP: float = 8.4
+	const C_REBOUND: float = 5.4
+	const K_SEAM: float = 11.0
+	const C_SEAM: float = 3.0
+	const MAX_SINK: float = 1.45
 
-	var alpha: float = 1.0 if snap else minf(1.0, dt * 6.5)
+	if snap:
+		# Snap cleanly onto terrain equilibrium on spawn/teleport
+		for iz in range(nz_n):
+			for ix in range(nx_n):
+				var idx: int = iz * nx_n + ix
+				var sum: float = raw_h[idx]
+				var cnt: float = 1.0
+				if ix > 0: sum += raw_h[idx - 1]; cnt += 1.0
+				if ix < nx_n - 1: sum += raw_h[idx + 1]; cnt += 1.0
+				if iz > 0: sum += raw_h[idx - nx_n]; cnt += 1.0
+				if iz < nz_n - 1: sum += raw_h[idx + nx_n]; cnt += 1.0
+				flex_lattice_y[idx] = lerpf(raw_h[idx], sum / cnt, 0.14)
+				flex_lattice_vy[idx] = 0.0
+				flex_lattice_contact[idx] = 1
+		crawler["vertical_vel"] = 0.0
+		crawler["ground_load"] = 1.0
+	else:
+		var accel: float = clampf(float(crawler.get("accel", 0.0)), -10.0, 10.0)
+		var lat_g: float = clampf(float(crawler.get("yaw_rate", 0.0)) * float(crawler.get("speed", 0.0)), -6.0, 6.0)
+		var substeps: int = 4
+		var sub_dt: float = clampf(dt, 0.001, 0.05) / float(substeps)
+		var accum_load: float = 0.0
+
+		for _step in range(substeps):
+			var forces := PackedFloat32Array()
+			forces.resize(n_nodes)
+			for iz in range(nz_n):
+				var z_norm: float = flex_lattice_z[iz] / maxf(1.0, half_l + GameData.BOW_APRON)
+				for ix in range(nx_n):
+					var x_norm: float = flex_lattice_x[ix] / maxf(1.0, half_w)
+					var idx: int = iz * nx_n + ix
+					var y_i: float = flex_lattice_y[idx]
+					var vy_i: float = flex_lattice_vy[idx]
+					var g_i: float = raw_h[idx]
+
+					# Constant downward gravitational acceleration pulling the heavy iron hull onto the desert
+					var f_y: float = -CRAWLER_GRAVITY
+
+					# Dynamic pitch/roll weight transfer (throttle squat, braking dive, cornering roll)
+					f_y += -accel * z_norm * 0.55 - lat_g * x_norm * 0.35
+
+					# Unilateral ground-contact spring-damper (ONLY pushes UP when tracks press into desert!)
+					var clearance: float = y_i - g_i
+					if clearance < REST_CLEARANCE:
+						var comp: float = REST_CLEARANCE - clearance
+						var damp: float = C_BUMP if vy_i < 0.0 else C_REBOUND
+						var f_sup: float = maxf(0.0, K_GROUND * comp - damp * vy_i)
+						f_y += f_sup
+						flex_lattice_contact[idx] = 1
+						accum_load += f_sup / CRAWLER_GRAVITY
+					else:
+						# Cresting a dune lip: airborne bay falls freely under downward gravity!
+						flex_lattice_contact[idx] = 0
+						f_y -= vy_i * 0.45
+
+					# Mechanical flex-seam spring-damper coupling between neighboring bays
+					var n_sum_y: float = 0.0
+					var n_sum_vy: float = 0.0
+					var n_cnt: float = 0.0
+					if ix > 0:
+						n_sum_y += flex_lattice_y[idx - 1]; n_sum_vy += flex_lattice_vy[idx - 1]; n_cnt += 1.0
+					if ix < nx_n - 1:
+						n_sum_y += flex_lattice_y[idx + 1]; n_sum_vy += flex_lattice_vy[idx + 1]; n_cnt += 1.0
+					if iz > 0:
+						n_sum_y += flex_lattice_y[idx - nx_n]; n_sum_vy += flex_lattice_vy[idx - nx_n]; n_cnt += 1.0
+					if iz < nz_n - 1:
+						n_sum_y += flex_lattice_y[idx + nx_n]; n_sum_vy += flex_lattice_vy[idx + nx_n]; n_cnt += 1.0
+					if n_cnt > 0.0:
+						f_y += K_SEAM * ((n_sum_y / n_cnt) - y_i) + C_SEAM * ((n_sum_vy / n_cnt) - vy_i)
+
+					forces[idx] = f_y
+
+			# Symplectic Euler integration + hard ground-floor collision stop
+			for idx in range(n_nodes):
+				var vy_new: float = clampf(flex_lattice_vy[idx] + forces[idx] * sub_dt, -26.0, 18.0)
+				var y_new: float = flex_lattice_y[idx] + vy_new * sub_dt
+				var floor_limit: float = raw_h[idx] - MAX_SINK
+				if y_new < floor_limit:
+					y_new = floor_limit
+					if vy_new < 0.0:
+						vy_new = 0.0
+					flex_lattice_contact[idx] = 1
+				flex_lattice_y[idx] = y_new
+				flex_lattice_vy[idx] = vy_new
+
+		crawler["ground_load"] = accum_load / float(n_nodes * substeps)
+
 	var total_y: float = 0.0
-	for i in range(nx_n * nz_n):
-		flex_lattice_y[i] = target_h[i] if snap else lerpf(flex_lattice_y[i], target_h[i], alpha)
+	var total_vy: float = 0.0
+	for i in range(n_nodes):
 		total_y += flex_lattice_y[i]
+		total_vy += flex_lattice_vy[i]
 
-	crawler["y"] = total_y / float(nx_n * nz_n)
+	crawler["y"] = total_y / float(n_nodes)
+	crawler["vertical_vel"] = total_vy / float(n_nodes)
 
-	# Overall macro pitch/roll summary (useful for HUD/telemetry)
-	var half_w: float = GameData.get_deck_half_w(cols)
-	var half_l: float = GameData.get_deck_half_l(rows)
+	# Overall macro pitch/roll summary (used for slope gravity & HUD telemetry)
 	var h_front: float = (flex_lattice_y[nx_n] + flex_lattice_y[nx_n + cols]) * 0.5
 	var h_back: float = (flex_lattice_y[(nz_n - 1) * nx_n] + flex_lattice_y[nz_n * nx_n - 1]) * 0.5
 	var h_left: float = (flex_lattice_y[nx_n] + flex_lattice_y[(nz_n - 1) * nx_n]) * 0.5
 	var h_right: float = (flex_lattice_y[nx_n + cols] + flex_lattice_y[nz_n * nx_n - 1]) * 0.5
-	crawler["pitch"] = clampf(atan2(h_front - h_back, maxf(1.0, 2.0 * half_l)), -0.35, 0.35)
-	crawler["roll"] = clampf(atan2(h_right - h_left, maxf(1.0, 2.0 * half_w)), -0.30, 0.30)
+	crawler["pitch"] = clampf(atan2(h_front - h_back, maxf(1.0, 2.0 * half_l)), -0.38, 0.38)
+	crawler["roll"] = clampf(atan2(h_right - h_left, maxf(1.0, 2.0 * half_w)), -0.32, 0.32)
 
-	# Multi-Bogie Hydraulic Track Suspension (Port & Starboard)
-	var bogie_alpha: float = 1.0 if snap else minf(1.0, dt * 14.0)
+	# 3. Multi-Bogie Unsprung Gravity + Torsion-Bar Suspension + Hard Ground-Plane Collision!
+	const BOGIE_GRAVITY: float = 28.0
+	const MIN_STRUT: float = 4.6
+	var nominal_strut: float = GameData.DECK_HEIGHT - 5.2 # 11.3m on flat ground
+	var rest_strut: float = nominal_strut + 2.6 # 13.9m unloaded droop -> strong downward preload onto sand!
+	var max_strut: float = nominal_strut + 7.2 # 18.5m full droop into deep dune troughs
+	const K_BOGIE: float = 54.0
+	const C_BOGIE: float = 12.5
+
 	var fwd_x: float = -sy
 	var fwd_z: float = -cy
+	var spd: float = float(crawler.get("speed", 0.0))
+	var y_rate: float = float(crawler.get("yaw_rate", 0.0))
+	var grounded_count: int = 0
+	var total_bogie_count: int = 0
+	var b_substeps: int = 1 if snap else 3
+	var b_dt: float = clampf(dt, 0.001, 0.05) / float(b_substeps)
+
 	for side_idx in [0, 1]:
 		var side_sign: float = -1.0 if side_idx == 0 else 1.0
 		var track_lx: float = side_sign * (half_w + 2.5)
 		var edge_lx: float = side_sign * half_w
+		var side_track_spd: float = spd + side_sign * y_rate * (half_w + 2.5)
 		var list: Array[Dictionary] = track_bogies_left if side_idx == 0 else track_bogies_right
 		for b in list:
+			total_bogie_count += 1
 			var lz: float = float(b["lz"])
 			var wx: float = cx + track_lx * cy + lz * sy
 			var wz: float = cz - track_lx * sy + lz * cy
-			var gy: float = TerrainMath.get_height(wx, wz)
-			var gy_ahead: float = TerrainMath.get_height(wx + fwd_x * 2.4, wz + fwd_z * 2.4)
-			var gy_behind: float = TerrainMath.get_height(wx - fwd_x * 2.4, wz - fwd_z * 2.4)
-			var slope_pitch: float = clampf(atan2(gy_ahead - gy_behind, 4.8), -0.45, 0.45)
+			var gy_c: float = TerrainMath.get_height(wx, wz)
+			var gy_ahead: float = TerrainMath.get_height(wx + fwd_x * 2.2, wz + fwd_z * 2.2)
+			var gy_behind: float = TerrainMath.get_height(wx - fwd_x * 2.2, wz - fwd_z * 2.2)
+			# Dual road-wheel contact surface: never clips through sharp dune crests!
+			var gy: float = maxf(gy_c, (gy_ahead + gy_behind) * 0.5)
+			var slope_pitch: float = clampf(atan2(gy_ahead - gy_behind, 4.4), -0.48, 0.48)
+			var mount_y: float = sample_flex_ground_y(edge_lx, lz) + nominal_strut
 
-			var mount_y: float = sample_flex_ground_y(edge_lx, lz) + GameData.DECK_HEIGHT - 5.2
-			# Hydraulic strut travel: road wheel bottom hugs terrain within [mount_y - 16.5 .. mount_y - 4.8]
-			var clamped_gy: float = clampf(gy, mount_y - 16.5, mount_y - 4.8)
 			b["ground_y"] = gy
 			b["mount_y"] = mount_y
-			b["wheel_y"] = clamped_gy if snap else lerpf(float(b["wheel_y"]), clamped_gy, bogie_alpha)
-			b["pitch"] = slope_pitch if snap else lerpf(float(b["pitch"]), slope_pitch, bogie_alpha)
+
+			if snap:
+				var init_wy: float = clampf(gy, mount_y - max_strut, mount_y - MIN_STRUT)
+				b["wheel_y"] = init_wy
+				b["wheel_vy"] = 0.0
+				b["pitch"] = slope_pitch
+				b["pitch_vel"] = 0.0
+				b["in_contact"] = init_wy <= gy + 0.06
+				b["contact_force"] = 1.0 if bool(b["in_contact"]) else 0.0
+				b["impact_dust"] = 0.0
+			else:
+				var wy: float = float(b["wheel_y"])
+				var wvy: float = float(b["wheel_vy"])
+				var bp: float = float(b["pitch"])
+				var bpv: float = float(b["pitch_vel"])
+				var touched: bool = false
+				var c_force: float = 0.0
+				var max_impact: float = 0.0
+
+				for _bs in range(b_substeps):
+					# Downward gravity + upper hull torsion-bar push-down force
+					var target_droop_y: float = mount_y - rest_strut
+					var f_torsion: float = K_BOGIE * (target_droop_y - wy) - C_BOGIE * wvy
+					var f_tot: float = -BOGIE_GRAVITY + f_torsion
+					wvy = clampf(wvy + f_tot * b_dt, -30.0, 24.0)
+					wy += wvy * b_dt
+
+					# Hard ground-plane collision (tank road-wheels physically collide with desert!)
+					if wy <= gy:
+						var imp: float = maxf(0.0, -wvy)
+						max_impact = maxf(max_impact, imp)
+						wy = gy
+						wvy = maxf(0.0, wvy)
+						touched = true
+						c_force = maxf(c_force, clampf((BOGIE_GRAVITY + maxf(0.0, -f_torsion)) / BOGIE_GRAVITY + imp * 0.4, 0.25, 4.0))
+
+					# Mechanical hydraulic bump-stop & droop-stop collisions
+					if wy > mount_y - MIN_STRUT:
+						wy = mount_y - MIN_STRUT
+						wvy = minf(0.0, wvy)
+					elif wy < mount_y - max_strut:
+						wy = mount_y - max_strut
+						wvy = maxf(0.0, wvy)
+
+					# Bogie rocker rotational spring-damper conforming to collided terrain slope
+					var target_pitch: float = slope_pitch if touched else float(crawler["pitch"]) * 0.65
+					var p_acc: float = 65.0 * (target_pitch - bp) - 13.0 * bpv
+					bpv += p_acc * b_dt
+					bp = clampf(bp + bpv * b_dt, -0.50, 0.50)
+
+				b["wheel_y"] = wy
+				b["wheel_vy"] = wvy
+				b["pitch"] = bp
+				b["pitch_vel"] = bpv
+				b["in_contact"] = touched
+				b["contact_force"] = c_force
+				if max_impact > 1.8:
+					b["impact_dust"] = maxf(float(b.get("impact_dust", 0.0)), clampf(max_impact * 0.35, 0.4, 1.5))
+				# Road wheels spin proportional to linear track velocity when gripping the desert
+				var spin_gain: float = 1.0 if touched else 0.35
+				b["wheel_spin"] = float(b.get("wheel_spin", 0.0)) + side_track_spd * dt * 0.85 * spin_gain
+
+			if bool(b["in_contact"]):
+				grounded_count += 1
 			var strut_len: float = mount_y - float(b["wheel_y"])
-			b["compression"] = clampf(1.0 - (strut_len - 4.8) / (16.5 - 4.8), 0.0, 1.0)
+			b["compression"] = clampf(1.0 - (strut_len - MIN_STRUT) / (max_strut - MIN_STRUT), 0.0, 1.0)
+
+	crawler["grounded_bogies"] = grounded_count
+	crawler["total_bogies"] = total_bogie_count
 
 func sample_flex_ground_y(lx: float, lz: float) -> float:
 	var nx_n: int = flex_lattice_x.size()
@@ -638,6 +824,35 @@ func has_active_fuel_power() -> bool:
 		"fusion":
 			return bool(crawler["fusion_unlocked"]) and float(crawler["fusion_charge"]) > 0.1
 	return false
+
+func is_burnable_fuel_mode() -> bool:
+	var fm: String = String(crawler["fuel_mode"])
+	return fm == "gasoline" or fm == "biofuel"
+
+func is_engine_running() -> bool:
+	if not has_active_fuel_power():
+		return false
+	var th: int = int(crawler["throttle"])
+	var turn_in: float = abs(float(crawler["turn_input"]))
+	var spd: float = abs(float(crawler["speed"]))
+	return th != 0 or turn_in > 0.01 or spd > 0.35
+
+func is_exhaust_smoke_active() -> bool:
+	# Only plume smoke when burning gasoline/biofuel AND the engine is actively running!
+	# Turned off completely for solar/fusion energy drives or when the engine is off/parked.
+	return is_burnable_fuel_mode() and is_engine_running()
+
+func get_exhaust_plume_strength() -> float:
+	if not is_exhaust_smoke_active():
+		return 0.0
+	var th: int = abs(int(crawler["throttle"]))
+	if th >= 3:
+		return 1.25
+	elif th == 2:
+		return 0.88
+	elif th == 1:
+		return 0.62
+	return 0.45
 
 func get_max_throttle_for_mode() -> int:
 	match String(crawler["fuel_mode"]):
@@ -903,17 +1118,46 @@ func _update_crawler(dt: float) -> Dictionary:
 	elif th != 0 and not powered:
 		crawler["throttle"] = 0
 
+	var prev_spd: float = float(crawler["speed"])
 	var storm_mult: float = 0.82 if weather["phase"] == "storm" else 1.0
-	var active_th_spec: Dictionary = GameData.THROTTLE_SPECS[int(crawler["throttle"])]
+	var active_th: int = int(crawler["throttle"])
+	var active_th_spec: Dictionary = GameData.THROTTLE_SPECS[active_th]
 	var target_speed: float = float(active_th_spec["speed"]) * float(ch["speed_bonus"]) * storm_mult
-	crawler["speed"] = lerpf(float(crawler["speed"]), target_speed, minf(1.0, dt * 1.4))
 
-	# Steering
+	# Ground-contact traction & gravitational slope resistance (climbing slows heavy iron, descents add momentum)
+	var total_b: float = maxf(1.0, float(crawler.get("total_bogies", 20)))
+	var grounded_b: float = float(crawler.get("grounded_bogies", int(total_b)))
+	var traction: float = clampf(grounded_b / total_b, 0.20, 1.0)
+	var slope_sin: float = sin(float(crawler["pitch"])) # >0 when bow higher than stern (climbing uphill)
+
+	var new_spd: float = prev_spd
+	if active_th != 0:
+		# Track drive pushes toward target_speed modulated by ground traction + gravity slope pull
+		var drive_accel: float = (target_speed - prev_spd) * (1.45 * traction)
+		var slope_grav: float = -4.8 * slope_sin
+		new_spd = clampf(prev_spd + (drive_accel + slope_grav) * dt, -8.5, 22.0)
+	else:
+		# Heavy mechanical track brakes clamp the parked Crawler cleanly to rest on slopes
+		var brake_rate: float = 2.6 * traction
+		new_spd = lerpf(prev_spd, 0.0, minf(1.0, dt * brake_rate))
+		if abs(new_spd) < 0.06:
+			new_spd = 0.0
+
+	crawler["speed"] = new_spd
+	crawler["accel"] = (new_spd - prev_spd) / maxf(0.001, dt)
+
+	# Differential Track Steering (scaled by grounded track traction)
 	var turn_in: float = float(crawler["turn_input"])
+	var yaw_rate: float = 0.0
 	if abs(turn_in) > 0.01 and has_active_fuel_power():
-		crawler["yaw"] = float(crawler["yaw"]) + turn_in * 0.24 * dt
-		if int(crawler["throttle"]) == 0 and crawler["fuel_mode"] == "gasoline":
-			crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - 0.12 * dt)
+		yaw_rate = turn_in * 0.24 * (0.45 + 0.55 * traction)
+		crawler["yaw"] = float(crawler["yaw"]) + yaw_rate * dt
+		if active_th == 0:
+			if crawler["fuel_mode"] == "gasoline":
+				crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - 0.12 * dt)
+			elif crawler["fuel_mode"] == "biofuel":
+				crawler["biofuel"] = maxf(0.0, float(crawler["biofuel"]) - 0.14 * dt)
+	crawler["yaw_rate"] = yaw_rate
 
 	# Forward motion (-Z in local space -> (-sin(yaw), -cos(yaw)) in world XZ)
 	var spd: float = float(crawler["speed"])
@@ -938,10 +1182,17 @@ func _update_crawler(dt: float) -> Dictionary:
 
 	crawler["x"] = nx
 	crawler["z"] = nz
-	crawler["tread_scroll"] = float(crawler["tread_scroll"]) + spd * dt * 0.18
+
+	# Differential left/right caterpillar tread belt travel (counter-rotates cleanly when turning!)
+	var track_gauge: float = half_w + 2.5
+	var left_spd: float = spd - yaw_rate * track_gauge
+	var right_spd: float = spd + yaw_rate * track_gauge
+	crawler["tread_scroll_left"] = float(crawler.get("tread_scroll_left", 0.0)) + left_spd * dt * 0.18
+	crawler["tread_scroll_right"] = float(crawler.get("tread_scroll_right", 0.0)) + right_spd * dt * 0.18
+	crawler["tread_scroll"] = (float(crawler["tread_scroll_left"]) + float(crawler["tread_scroll_right"])) * 0.5
 	crawler["distance_traveled"] = float(crawler["distance_traveled"]) + abs(spd) * dt
 
-	# Articulated terrain-conforming bay lattice & multi-bogie hydraulic track suspension
+	# Articulated terrain-conforming bay lattice & multi-bogie gravity/collision track suspension
 	update_articulated_suspension(dt, false)
 
 	# Storm hull abrasion (mitigated by Bulwark Walls)

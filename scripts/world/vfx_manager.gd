@@ -10,6 +10,7 @@ var assets: AssetLibrary
 var _active_billboards: Array[Dictionary] = []
 var _active_lights: Array[Dictionary] = []
 var _exhaust_timer: float = 0.0
+var _dust_timer: float = 0.0
 var _quad_mesh: QuadMesh
 
 func setup(p_assets: AssetLibrary) -> void:
@@ -136,19 +137,43 @@ func spawn_flash_light(pos: Vector3, col: Color, energy: float, rng: float, life
 	_active_lights.append({"light": l, "age": 0.0, "life": life, "energy": energy})
 
 func update_vfx(dt: float, sim: GameSim, crawler_rig: CrawlerRig) -> void:
-	# Ambient Crawler Diesel Exhaust + Moving Tread Dust
-	_exhaust_timer -= dt
-	if _exhaust_timer <= 0.0:
-		var spd: float = abs(float(sim.crawler["speed"]))
-		_exhaust_timer = 0.24 if spd > 0.4 else 0.55
-		if sim.has_active_fuel_power():
-			var wa: float = float(sim.weather["wind_angle"])
-			var wind := Vector3(cos(wa), 0.0, sin(wa)) * (1.8 + float(sim.weather["intensity"]) * 8.0)
+	var spd: float = abs(float(sim.crawler["speed"]))
+	var yaw_rate: float = abs(float(sim.crawler.get("yaw_rate", 0.0)))
+	var wa: float = float(sim.weather["wind_angle"])
+	var wind := Vector3(cos(wa), 0.0, sin(wa)) * (1.8 + float(sim.weather["intensity"]) * 8.0)
+
+	# 1. Rear Smoke Stacks — ONLY plume when burning gasoline/biofuel AND engine is running!
+	# Completely turned off when driving on solar/fusion energy or when the engine is off.
+	if sim.is_exhaust_smoke_active():
+		_exhaust_timer -= dt
+		if _exhaust_timer <= 0.0:
+			var strength: float = sim.get_exhaust_plume_strength()
+			var load_t: float = clampf((strength - 0.45) / 0.80, 0.0, 1.0)
+			_exhaust_timer = lerpf(0.24, 0.11, load_t)
+			var is_bio: bool = String(sim.crawler["fuel_mode"]) == "biofuel"
+			var smoke_col: Color = Color(0.28, 0.23, 0.17, clampf(0.42 + strength * 0.18, 0.40, 0.66)) if is_bio \
+				else Color(0.13, 0.12, 0.11, clampf(0.48 + strength * 0.22, 0.46, 0.76))
 			for ep in crawler_rig.get_exhaust_world_positions():
-				spawn_smoke(ep, Vector3(0.0, 3.6 + spd * 0.6, 0.0) + wind * 0.45, 2.2 + spd * 0.35, 2.6, Color(0.20, 0.18, 0.16, 0.52))
-		if spd > 0.5:
+				var rise: float = 3.8 + strength * 2.4 + spd * 0.35
+				var jitter := Vector3(randf_range(-0.45, 0.45), randf_range(-0.2, 0.4), randf_range(-0.45, 0.45))
+				spawn_smoke(ep, Vector3(0.0, rise, 0.0) + wind * 0.48 + jitter, 1.9 + strength * 1.15, 2.7 + strength * 0.6, smoke_col)
+				if not is_bio and strength >= 1.15 and randf() < 0.22:
+					spawn_sparks(ep, 1, 0.45)
+	else:
+		# Reset so combustion stacks fire immediately the instant gas/biofuel throttle engages
+		_exhaust_timer = 0.04
+
+	# 2. Ground-Colliding Tank Track Sand Wakes & Heavy Dune-Impact Dust Bursts
+	for imp in crawler_rig.consume_bogie_impact_dust():
+		var s: float = float(imp["strength"])
+		spawn_smoke(imp["pos"], Vector3(randf_range(-2.2, 2.2), 2.2 + s * 1.4, randf_range(-2.2, 2.2)) + wind * 0.25, 3.2 + s * 1.5, 1.7, Color(0.74, 0.54, 0.32, 0.46))
+
+	_dust_timer -= dt
+	if _dust_timer <= 0.0:
+		_dust_timer = 0.22 if spd > 2.0 else 0.34
+		if spd > 0.35 or yaw_rate > 0.03:
 			for dp in crawler_rig.get_bogie_dust_world_positions():
-				spawn_smoke(dp, Vector3(randf_range(-1.6, 1.6), 1.9, randf_range(-1.6, 1.6)), 3.8, 1.8, Color(0.76, 0.56, 0.34, 0.38))
+				spawn_smoke(dp, Vector3(randf_range(-1.8, 1.8), 1.8 + spd * 0.12, randf_range(-1.8, 1.8)) + wind * 0.22, 3.4 + spd * 0.18, 1.7, Color(0.76, 0.56, 0.34, 0.38))
 
 	# Update billboards
 	for i in range(_active_billboards.size() - 1, -1, -1):
