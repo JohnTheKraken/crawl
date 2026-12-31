@@ -62,12 +62,25 @@ var held_rotated: bool = false
 
 var _hud_accum: float = 0.0
 var _last_modal_sig: String = ""
+var _hud_plate_tex: Texture2D = null
+var _item_icons: Dictionary = {} # kind -> Texture2D
 
 func setup(p_sim: GameSim, p_player: PlayerFPS) -> void:
 	sim = p_sim
 	player_fps = p_player
 	layer = 10
+	_load_2d_ui_art()
 	_build_ui_tree()
+
+func _load_2d_ui_art() -> void:
+	if ResourceLoader.exists("res://assets/ui/hud_plate_bg.png"):
+		_hud_plate_tex = load("res://assets/ui/hud_plate_bg.png") as Texture2D
+	for k in ["scrap", "timber", "alloy", "cloth", "fuel", "biofuel", "water", "food", "medkit", "ammo", "relic", "canteen", "backpack", "credits"]:
+		var ipath := "res://assets/ui/icons/item_%s.png" % k
+		if ResourceLoader.exists(ipath):
+			var tex := load(ipath) as Texture2D
+			if tex != null:
+				_item_icons[k] = tex
 
 func _style_box(bg: Color, border: Color = Color(0.68, 0.48, 0.22, 0.62), bw: int = 1, rad: int = 4, pad: int = 10) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -81,14 +94,30 @@ func _style_box(bg: Color, border: Color = Color(0.68, 0.48, 0.22, 0.62), bw: in
 	sb.content_margin_bottom = pad
 	return sb
 
+func _steel_panel_box(pad: int = 12, mod_col: Color = Color(1.0, 0.98, 0.95, 0.95)) -> StyleBox:
+	if _hud_plate_tex != null:
+		var st := StyleBoxTexture.new()
+		st.texture = _hud_plate_tex
+		st.texture_margin_left = 26
+		st.texture_margin_right = 26
+		st.texture_margin_top = 26
+		st.texture_margin_bottom = 26
+		st.content_margin_left = pad
+		st.content_margin_right = pad
+		st.content_margin_top = pad
+		st.content_margin_bottom = pad
+		st.modulate_color = mod_col
+		return st
+	return _style_box(Color(0.04, 0.042, 0.036, 0.88), Color(0.74, 0.50, 0.22, 0.72), 2, 4, pad)
+
 func _make_btn(text: String, accent: Color = Color(0.76, 0.52, 0.20)) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.add_theme_color_override("font_color", Color(0.92, 0.88, 0.79))
 	b.add_theme_font_size_override("font_size", 14)
-	b.add_theme_stylebox_override("normal", _style_box(Color(0.06, 0.065, 0.055, 0.94), accent, 1, 3, 7))
-	b.add_theme_stylebox_override("hover", _style_box(Color(0.14, 0.12, 0.08, 0.98), Color(0.94, 0.70, 0.28), 2, 3, 7))
-	b.add_theme_stylebox_override("pressed", _style_box(Color(0.22, 0.16, 0.09, 1.0), Color(1.0, 0.78, 0.34), 2, 3, 7))
+	b.add_theme_stylebox_override("normal", _style_box(Color(0.07, 0.072, 0.062, 0.94), accent, 1, 3, 7))
+	b.add_theme_stylebox_override("hover", _style_box(Color(0.16, 0.13, 0.08, 0.98), Color(0.96, 0.70, 0.26), 2, 3, 7))
+	b.add_theme_stylebox_override("pressed", _style_box(Color(0.24, 0.17, 0.09, 1.0), Color(1.0, 0.78, 0.34), 2, 3, 7))
 	return b
 
 func _make_lbl(text: String = "", sz: int = 14, col: Color = Color(0.88, 0.84, 0.75)) -> Label:
@@ -106,7 +135,7 @@ func _build_ui_tree() -> void:
 	_vignette.color = Color(0, 0, 0, 0)
 	add_child(_vignette)
 
-	# 1. Title Screen Overlay — Full-Bleed AI Dune x S.T.A.L.K.E.R. Key Art
+	# 1. Title Screen Overlay — Full-Bleed Road Warrior x Waterworld QHD Key Art
 	_title_panel = Control.new()
 	_title_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_title_panel)
@@ -124,7 +153,7 @@ func _build_ui_tree() -> void:
 
 	var t_bg := ColorRect.new()
 	t_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	t_bg.color = Color(0.02, 0.022, 0.018, 0.48)
+	t_bg.color = Color(0.02, 0.02, 0.018, 0.44)
 	_title_panel.add_child(t_bg)
 
 	var t_center := CenterContainer.new()
@@ -132,23 +161,23 @@ func _build_ui_tree() -> void:
 	_title_panel.add_child(t_center)
 
 	var t_card := PanelContainer.new()
-	t_card.custom_minimum_size = Vector2(700, 0)
-	t_card.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.032, 0.86), Color(0.78, 0.54, 0.22, 0.82), 2, 6, 28))
+	t_card.custom_minimum_size = Vector2(720, 0)
+	t_card.add_theme_stylebox_override("panel", _steel_panel_box(28, Color(0.95, 0.92, 0.88, 0.92)))
 	t_center.add_child(t_card)
 
 	var tv := VBoxContainer.new()
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("ARRAKIS MOBILE-BASE SURVIVAL · v1.2.2 · AI PBR + CC0 AUDIO + GODOT 4 FORWARD+", 12, Color(0.86, 0.64, 0.28))
+	var badge := _make_lbl("ROAD WARRIOR × WATERWORLD EDITION · v1.3.0 · 2K HD PBR + GODOT 4 FORWARD+", 12, Color(0.90, 0.66, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 
-	var logo := _make_lbl("C R A W L", 58, Color(0.94, 0.84, 0.64))
+	var logo := _make_lbl("C R A W L", 60, Color(0.96, 0.86, 0.64))
 	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(logo)
 
-	var sub := _make_lbl("Command a colossal flexing 2x2 → 4x4 tracked Crawler across a bleak 7.2 km desert basin.\nFortify articulated deck bays, scavenge 9 hostile ruins with deployable packs, and endure blinding Haboob storms.", 14, Color(0.78, 0.74, 0.65))
+	var sub := _make_lbl("Command a colossal welded-steel tracked War-Rig across 7.2 km of scorched Outback dunes & dried salt flats.\nWeld modular deck fortifications, scavenge 9 hostile ruins with deployable packs, and survive blinding Haboob storms.", 14, Color(0.82, 0.78, 0.68))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(sub)
@@ -187,7 +216,7 @@ func _build_ui_tree() -> void:
 	_live_hud.add_child(top_c)
 
 	var comp_panel := PanelContainer.new()
-	comp_panel.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.84), Color(0.72, 0.52, 0.22, 0.55), 1, 4, 6))
+	comp_panel.add_theme_stylebox_override("panel", _steel_panel_box(8, Color(0.95, 0.92, 0.86, 0.90)))
 	top_c.add_child(comp_panel)
 	var comp_v := VBoxContainer.new()
 	comp_panel.add_child(comp_v)
@@ -201,7 +230,7 @@ func _build_ui_tree() -> void:
 	# Discovery / Conquest Banner
 	_banner_box = PanelContainer.new()
 	_banner_box.visible = false
-	_banner_box.add_theme_stylebox_override("panel", _style_box(Color(0.05, 0.048, 0.038, 0.92), Color(0.88, 0.62, 0.22), 2, 4, 10))
+	_banner_box.add_theme_stylebox_override("panel", _steel_panel_box(12, Color(1.0, 0.92, 0.76, 0.95)))
 	top_c.add_child(_banner_box)
 	var bv := VBoxContainer.new()
 	_banner_box.add_child(bv)
@@ -244,20 +273,20 @@ func _build_ui_tree() -> void:
 	_live_hud.add_child(top_l)
 
 	var w_card := PanelContainer.new()
-	w_card.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.84), Color(0.70, 0.50, 0.22, 0.48), 1, 4, 8))
+	w_card.add_theme_stylebox_override("panel", _steel_panel_box(9, Color(0.94, 0.92, 0.88, 0.88)))
 	top_l.add_child(w_card)
 	_weather_lbl = _make_lbl("OVERCAST HAZE", 13)
 	_weather_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	w_card.add_child(_weather_lbl)
 
 	var bp_card := PanelContainer.new()
-	bp_card.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.84), Color(0.46, 0.60, 0.46, 0.50), 1, 4, 8))
+	bp_card.add_theme_stylebox_override("panel", _steel_panel_box(9, Color(0.86, 0.94, 0.88, 0.88)))
 	top_l.add_child(bp_card)
 	_backpack_lbl = _make_lbl("PACK", 12, Color(0.76, 0.84, 0.74))
 	bp_card.add_child(_backpack_lbl)
 
 	var q_card := PanelContainer.new()
-	q_card.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.84), Color(0.76, 0.58, 0.24, 0.48), 1, 4, 8))
+	q_card.add_theme_stylebox_override("panel", _steel_panel_box(9, Color(0.96, 0.92, 0.84, 0.88)))
 	top_l.add_child(q_card)
 	_quest_lbl = _make_lbl("CONTRACT", 12, Color(0.88, 0.78, 0.54))
 	_quest_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -270,8 +299,8 @@ func _build_ui_tree() -> void:
 	# Top-Right Resource & Drive Panel
 	var top_r := PanelContainer.new()
 	top_r.anchor_left = 1.0; top_r.anchor_right = 1.0
-	top_r.offset_left = -336; top_r.offset_right = -16; top_r.offset_top = 16
-	top_r.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.85), Color(0.72, 0.50, 0.22, 0.52), 1, 4, 10))
+	top_r.offset_left = -346; top_r.offset_right = -16; top_r.offset_top = 16
+	top_r.add_theme_stylebox_override("panel", _steel_panel_box(12, Color(0.95, 0.92, 0.86, 0.90)))
 	top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(top_r)
 	_resources_lbl = _make_lbl("", 13, Color(0.88, 0.84, 0.74))
@@ -323,8 +352,8 @@ func _build_ui_tree() -> void:
 	# Bottom-Left Vitals Card (6 Bars)
 	var bot_l := PanelContainer.new()
 	bot_l.anchor_top = 1.0; bot_l.anchor_bottom = 1.0
-	bot_l.offset_left = 16; bot_l.offset_right = 316; bot_l.offset_top = -224; bot_l.offset_bottom = -16
-	bot_l.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.86), Color(0.70, 0.48, 0.20, 0.52), 1, 4, 10))
+	bot_l.offset_left = 16; bot_l.offset_right = 326; bot_l.offset_top = -230; bot_l.offset_bottom = -16
+	bot_l.add_theme_stylebox_override("panel", _steel_panel_box(12, Color(0.95, 0.92, 0.86, 0.90)))
 	bot_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(bot_l)
 
@@ -366,8 +395,8 @@ func _build_ui_tree() -> void:
 	var bot_r := PanelContainer.new()
 	bot_r.anchor_left = 1.0; bot_r.anchor_right = 1.0
 	bot_r.anchor_top = 1.0; bot_r.anchor_bottom = 1.0
-	bot_r.offset_left = -350; bot_r.offset_right = -16; bot_r.offset_top = -126; bot_r.offset_bottom = -16
-	bot_r.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.86), Color(0.70, 0.48, 0.20, 0.52), 1, 4, 10))
+	bot_r.offset_left = -360; bot_r.offset_right = -16; bot_r.offset_top = -132; bot_r.offset_bottom = -16
+	bot_r.add_theme_stylebox_override("panel", _steel_panel_box(12, Color(0.95, 0.92, 0.86, 0.90)))
 	bot_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(bot_r)
 	var wrv := VBoxContainer.new()
@@ -382,7 +411,7 @@ func _build_ui_tree() -> void:
 	# 3. Unified Modal Frame (Build / Inventory / Ledger / Trade / Armory / Smithy / Pause / GameOver)
 	_modal_backdrop = PanelContainer.new()
 	_modal_backdrop.visible = false
-	_modal_backdrop.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.032, 0.95), Color(0.78, 0.54, 0.22, 0.84), 2, 6, 16))
+	_modal_backdrop.add_theme_stylebox_override("panel", _steel_panel_box(20, Color(0.96, 0.93, 0.88, 0.97)))
 	add_child(_modal_backdrop)
 
 	var mv := VBoxContainer.new()
@@ -889,17 +918,34 @@ func _add_grid_widget(parent: VBoxContainer, container: Dictionary, tag: String,
 		for gx in range(cols):
 			var it: Dictionary = GridInventory.get_item_at(container, gx, gy)
 			var cell_btn := Button.new()
-			cell_btn.custom_minimum_size = Vector2(54, 48)
+			cell_btn.custom_minimum_size = Vector2(58, 54)
 			cell_btn.add_theme_font_size_override("font_size", 11)
-			var bg := Color(0.11, 0.10, 0.08, 0.92)
-			var bd := Color(0.35, 0.30, 0.24, 0.65)
+			var bg := Color(0.09, 0.09, 0.08, 0.92)
+			var bd := Color(0.32, 0.28, 0.22, 0.65)
 			if not it.is_empty():
-				var spec: Dictionary = GameData.GRID_ITEM_SPECS[it["kind"]]
+				var kind_key: String = String(it["kind"])
+				var spec: Dictionary = GameData.GRID_ITEM_SPECS[kind_key]
 				var col: Color = spec["color"]
-				bg = col.darkened(0.55)
+				bg = col.darkened(0.66)
 				bd = Color(1.0, 0.88, 0.32) if (held_item_id == it["id"] and held_src_id == tag) else col
 				if int(it["x"]) == gx and int(it["y"]) == gy:
-					cell_btn.text = "%s\nx%d" % [String(spec["short"]), int(it["qty"])]
+					if _item_icons.has(kind_key):
+						var ic := TextureRect.new()
+						ic.texture = _item_icons[kind_key]
+						ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+						ic.offset_left = 3; ic.offset_right = -3; ic.offset_top = 2; ic.offset_bottom = -12
+						ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+						ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+						ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+						cell_btn.add_child(ic)
+						var q_lbl := _make_lbl("%s ×%d" % [String(spec["short"]), int(it["qty"])], 9, Color(0.98, 0.94, 0.82))
+						q_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+						q_lbl.offset_top = -14; q_lbl.offset_bottom = -1
+						q_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+						q_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+						cell_btn.add_child(q_lbl)
+					else:
+						cell_btn.text = "%s\nx%d" % [String(spec["short"]), int(it["qty"])]
 				else:
 					cell_btn.text = "·"
 			cell_btn.add_theme_stylebox_override("normal", _style_box(bg, bd, 1, 3, 2))

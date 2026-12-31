@@ -15,21 +15,31 @@ func _check(cond: bool, msg: String) -> void:
 		printerr("  [FAIL] " + msg)
 
 func _initialize() -> void:
-	print("=== CRAWL v1.2.2 (Godot 4.8) Automated Verification ===")
+	print("=== CRAWL v1.3.0 (Godot 4.8) Automated Verification ===")
 
-	# 1. Asset Library check (61 Blender .glb + 20x3 1024px AI PBR + 6 VFX + HDRI + AI Key Art)
+	# 1. Asset Library check (61 Blender .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
 	var assets := AssetLibrary.new()
 	assets.load_all()
-	_check(assets.pbr_textures.size() == 20, "Loaded all 20 x 1024px AI PBR+ORM+Normal sets")
+	_check(assets.pbr_textures.size() == 20, "Loaded all 20 x 2K HD Road Warrior x Waterworld PBR+ORM+Normal sets")
 	var missing_pbr: int = 0
+	var hd_2k_ok: int = 0
 	for k in assets.pbr_textures.keys():
 		var p: Dictionary = assets.pbr_textures[k]
 		if p["albedo"] == null or p["normal"] == null or p["orm"] == null:
 			missing_pbr += 1
-	_check(missing_pbr == 0, "All 60 AI PBR textures (albedo/normal/orm) loaded non-null")
+		elif (p["albedo"] as Texture2D).get_width() >= 2048 and (p["normal"] as Texture2D).get_width() >= 2048:
+			hd_2k_ok += 1
+	_check(missing_pbr == 0 and hd_2k_ok == 20, "All 20 Albedo & Normal PBR maps verified 2048x2048 HD (%d/20)" % hd_2k_ok)
 	_check(assets.hdri_texture != null, "2048x1024 32-bit Cycles Dark Arrakis desert_sky.hdr loaded")
 	var title_art := load("res://assets/ui/title_keyart.jpg") as Texture2D
-	_check(title_art != null, "AI Dune x S.T.A.L.K.E.R. Title Key Art loaded cleanly")
+	var hud_plate := load("res://assets/ui/hud_plate_bg.png") as Texture2D
+	var radar_dial := load("res://assets/ui/radar_dial.png") as Texture2D
+	_check(title_art != null and hud_plate != null and radar_dial != null, "2D HD UI art loaded (QHD key art, steel HUD plate, marine brass radar dial)")
+	var icon_ok: int = 0
+	for ik in ["scrap", "timber", "alloy", "cloth", "fuel", "biofuel", "water", "food", "medkit", "ammo", "relic", "canteen", "backpack", "credits"]:
+		if load("res://assets/ui/icons/item_%s.png" % ik) is Texture2D:
+			icon_ok += 1
+	_check(icon_ok == 14, "All 14 illustrated 2D HD wasteland inventory item icons loaded (%d/14)" % icon_ok)
 	var missing_vfx: int = 0
 	for k in assets.vfx_textures.keys():
 		if assets.vfx_textures[k] == null:

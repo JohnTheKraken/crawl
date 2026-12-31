@@ -51,6 +51,14 @@ jobs:
         run: |
           ~/.local/bin/godot4 --version
           ~/.local/bin/godot4 --headless --path . --import
+          python3 -c '
+          import glob
+          for p in sorted(glob.glob("assets/textures/pbr/*.import")):
+              txt = open(p, "r").read()
+              txt = txt.replace("compress/mode=0", "compress/mode=2").replace("mipmaps/generate=false", "mipmaps/generate=true")
+              open(p, "w").write(txt)
+          '
+          ~/.local/bin/godot4 --headless --path . --import
           ~/.local/bin/godot4 --headless --path . --script res://tests/run_tests.gd
           mkdir -p build
           ~/.local/bin/godot4 --headless --path . --export-release "Windows Desktop" build/Crawl.exe
@@ -86,9 +94,9 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Eliminated sound effect delay: converted all 35 one-shot SFX to uncompressed 16-bit 44.1 kHz PCM WAV with deterministic 2 ms transient-onset alignment, wired synchronous 0-frame audio event dispatch & instant LMB fire triggers, snappy walk-start footsteps, and 10 ms low-latency WASAPI audio buffer",
-              "Boosted bass & low-mid warmth across the entire audio pack (firearms, heavy cannons, explosions, steel/sand footsteps, welding hammers, Arrakis wind & diesel engine) plus a Master Bus 6-band Bass/Warmth EQ & Limiter to eliminate hollow thinness",
-              "Built on the full Dune (book) x S.T.A.L.K.E.R. generative AI PBR overhaul, articulated flex-seam Crawler & bowing hydraulic tank tracks in Godot 4.8 Forward+"
+              "Road Warrior x Waterworld 2K HD Texture Overhaul: upgraded all 20 seamless PBR material sets (60 maps) to 2048x2048 HD Albedo + 2048x2048 HD OpenGL Normal + 1024x1024 Packed ORM — welded oil-tanker patchwork steel, Mariner stitched canvas sailcloth, Atoll driftwood planks, studded biker leather, bolted tire rubber armor, bulldozer tank treads, chipped caution steel, corroded marine brass, and Outback red sand/salt flats",
+              "All-New 2D HD Art Suite: 2560x1440 QHD Road Warrior x Waterworld War-Rig Hero Key Art, riveted weathered steel 9-patch HUD & modal frames, salvaged marine-brass radar dial with animated sonar sweep, and 14 illustrated 2D HD Tarkov inventory item icons",
+              "Includes v1.2.2 zero-latency uncompressed WAV CC0 audio pack with boosted bass & Master EQ, articulated flex-seam Crawler deck bays & bowing hydraulic tank tracks"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -111,7 +119,8 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Zero-latency audio overhaul: converted all 35 CC0 one-shots to instant-onset (2 ms) uncompressed 16-bit PCM WAV, synchronous 0-frame audio dispatch, instant LMB fire & walk-start footsteps, and 10 ms output buffer
-          - Richer bass & low-mid warmth: re-mastered firearms, cannons, explosions, steel/sand footsteps, welding hammers, and Arrakis wind/diesel loops with tailored bass EQ & physical low-end thump plus a Master Bus Bass EQ + Limiter" \
+              --notes "- Road Warrior x Waterworld 2K HD PBR Overhaul: all 20 seamless PBR sets upgraded to 2048x2048 HD Albedo + 2048x2048 HD Normal maps (welded oil-tanker hull armor, Mariner sailcloth, Atoll driftwood, studded biker leather, bolted tire armor, bulldozer treads, corroded marine brass & Outback salt flats)
+          - Complete 2D HD UI Art Overhaul: 2560x1440 QHD War-Rig Hero Key Art, riveted wasteland steel 9-patch HUD frames, salvaged marine-brass radar bezel with live sonar sweep & 14 illustrated 2D Tarkov inventory item icons
+          - Built on Godot 4.8 Forward+ with articulated flex-seam Crawler, bowing hydraulic suspension tracks & zero-latency bass-mastered CC0 audio" \
               "${ASSETS[@]}"
           fi

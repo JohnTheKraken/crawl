@@ -138,12 +138,12 @@ var _material_cache: Dictionary = {}
 var scaffold_material: StandardMaterial3D = null
 
 func load_all() -> void:
-	# 1. Load all 20 x 1024px PBR + Normal + ORM texture sets
+	# 1. Load all 20 x 2048px HD PBR + Normal + ORM texture sets
 	for sname in PBR_SETS:
 		var base := "res://assets/textures/pbr/%s" % sname
 		pbr_textures[sname] = {
 			"albedo": _safe_load_tex(base + "_albedo.jpg"),
-			"normal": _safe_load_tex(base + "_normal.png"),
+			"normal": _safe_load_tex(base + "_normal.jpg"),
 			"orm": _safe_load_tex(base + "_orm.png"),
 		}
 
