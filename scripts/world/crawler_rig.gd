@@ -139,7 +139,7 @@ func rebuild_chassis() -> void:
 						var seg_cx: float = (seg_start + x_max) * 0.5 - float(pose["cx"])
 						_add_box(bay, Vector3(seg_w, 1.15, 0.32), Vector3(seg_cx, 0.58, bl * 0.5 - 0.2), rail_mat)
 
-				# Twin Diesel Exhaust Stacks on rear outer corners
+				# Twin Diesel Exhaust Stacks & Moody Amber Sodium Work-Lamps on rear outer corners
 				if c == 0:
 					var ex_l: Node3D = assets.instantiate_model("crawler_exhaust_stack", Vector3.ONE * 1.75)
 					ex_l.position = Vector3(-bw * 0.5 + 2.4, 0.0, bl * 0.5 - 5.0)
@@ -148,6 +148,7 @@ func rebuild_chassis() -> void:
 					tip_l.position = Vector3(0.0, 7.6, 0.0)
 					ex_l.add_child(tip_l)
 					_exhaust_refs.append(tip_l)
+					_add_sodium_worklamp(bay, Vector3(-bw * 0.5 + 1.8, 3.6, bl * 0.5 - 1.6), 2.6, 20.0)
 				if c == cols - 1:
 					var ex_r: Node3D = assets.instantiate_model("crawler_exhaust_stack", Vector3.ONE * 1.75)
 					ex_r.position = Vector3(bw * 0.5 - 2.4, 0.0, bl * 0.5 - 5.0)
@@ -156,6 +157,7 @@ func rebuild_chassis() -> void:
 					tip_r.position = Vector3(0.0, 7.6, 0.0)
 					ex_r.add_child(tip_r)
 					_exhaust_refs.append(tip_r)
+					_add_sodium_worklamp(bay, Vector3(bw * 0.5 - 1.8, 3.6, bl * 0.5 - 1.6), 2.6, 20.0)
 
 				# Cargo Locker mounted cleanly onto whichever rear bay contains its X coordinate
 				var lock_loc: Vector3 = sim.get_cargo_locker_local_pos()
@@ -163,6 +165,12 @@ func rebuild_chassis() -> void:
 					var locker: Node3D = assets.instantiate_model("crawler_cargo_locker", Vector3.ONE * 1.45)
 					locker.position = Vector3(lock_loc.x - float(pose["cx"]), 0.0, lock_loc.z - float(pose["cz"]))
 					bay.add_child(locker)
+
+			# Front outer deck corner sodium lamps (illuminates bow tracks & flex seams in gloom!)
+			if r == 0 and c == 0:
+				_add_sodium_worklamp(bay, Vector3(-bw * 0.5 + 1.8, 3.4, -bl * 0.5 + 2.8), 2.4, 22.0)
+			if r == 0 and c == cols - 1:
+				_add_sodium_worklamp(bay, Vector3(bw * 0.5 - 1.8, 3.4, -bl * 0.5 + 2.8), 2.4, 22.0)
 
 			var mod_holder := Node3D.new()
 			mod_holder.name = "BayModules"
@@ -191,12 +199,7 @@ func rebuild_chassis() -> void:
 	helm.position = Vector3(helm_loc.x, 0.0, helm_loc.z - bow_cz)
 	_bow_node.add_child(helm)
 
-	var helm_light := OmniLight3D.new()
-	helm_light.light_color = Color(1.0, 0.72, 0.30)
-	helm_light.light_energy = 2.4
-	helm_light.omni_range = 16.0
-	helm_light.position = helm.position + Vector3(0.0, 2.8, 0.0)
-	_bow_node.add_child(helm_light)
+	_add_sodium_worklamp(_bow_node, helm.position + Vector3(0.0, 3.2, 0.6), 3.4, 24.0)
 
 	var mast: Node3D = assets.instantiate_model("crawler_beacon_mast", Vector3.ONE * 1.7)
 	mast.position = Vector3(-apron_w * 0.42, 0.0, -GameData.BOW_APRON * 0.5 + 3.0)
@@ -232,6 +235,7 @@ func rebuild_chassis() -> void:
 	_add_box(ramp_pivot, Vector3(GameData.RAMP_HALF_WIDTH * 1.92, 0.85, ramp_len), Vector3(0.0, -0.42, ramp_len * 0.5), deck_mat)
 	_add_box(ramp_pivot, Vector3(0.45, 1.1, ramp_len), Vector3(-GameData.RAMP_HALF_WIDTH * 0.94, 0.5, ramp_len * 0.5), hazard_mat)
 	_add_box(ramp_pivot, Vector3(0.45, 1.1, ramp_len), Vector3(GameData.RAMP_HALF_WIDTH * 0.94, 0.5, ramp_len * 0.5), hazard_mat)
+	_add_sodium_worklamp(ramp_pivot, Vector3(0.0, 2.8, 2.5), 2.8, 18.0)
 
 	# 5. Articulated Multi-Bogie Hydraulic Suspension Tank Tracks (Port & Starboard)
 	for side_idx in [0, 1]:
@@ -725,3 +729,41 @@ func _add_cyl(parent: Node3D, r_top: float, r_bot: float, height: float, mat: Ma
 	mi.material_override = mat
 	parent.add_child(mi)
 	return mi
+
+func _add_sodium_worklamp(parent: Node3D, pos: Vector3, energy: float = 2.6, light_range: float = 20.0) -> void:
+	# Rugged industrial sodium-vapor floodlight fixture + warm glow bulb (cuts through dark Arrakis dust haze!)
+	var mount := Node3D.new()
+	mount.position = pos
+	parent.add_child(mount)
+
+	var post_h: float = maxf(0.4, pos.y)
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color(0.11, 0.11, 0.10)
+	post_mat.metallic = 0.78
+	post_mat.roughness = 0.65
+	var post := _add_cyl(mount, 0.08, 0.10, post_h, post_mat)
+	post.position = Vector3(0.0, -post_h * 0.5, 0.0)
+
+	var bulb := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.22
+	sm.height = 0.34
+	bulb.mesh = sm
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(1.0, 0.74, 0.32)
+	bmat.emission_enabled = true
+	bmat.emission = Color(1.0, 0.66, 0.22)
+	bmat.emission_energy_multiplier = 4.2
+	bulb.material_override = bmat
+	bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mount.add_child(bulb)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.68, 0.28)
+	light.light_energy = energy
+	light.omni_range = light_range
+	light.omni_attenuation = 1.45
+	light.light_volumetric_fog_energy = 1.85
+	light.shadow_enabled = false
+	mount.add_child(light)
+

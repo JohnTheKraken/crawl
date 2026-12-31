@@ -69,7 +69,7 @@ func setup(p_sim: GameSim, p_player: PlayerFPS) -> void:
 	layer = 10
 	_build_ui_tree()
 
-func _style_box(bg: Color, border: Color = Color(0.86, 0.58, 0.22, 0.55), bw: int = 1, rad: int = 6, pad: int = 10) -> StyleBoxFlat:
+func _style_box(bg: Color, border: Color = Color(0.68, 0.48, 0.22, 0.62), bw: int = 1, rad: int = 4, pad: int = 10) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -81,17 +81,17 @@ func _style_box(bg: Color, border: Color = Color(0.86, 0.58, 0.22, 0.55), bw: in
 	sb.content_margin_bottom = pad
 	return sb
 
-func _make_btn(text: String, accent: Color = Color(0.88, 0.56, 0.16)) -> Button:
+func _make_btn(text: String, accent: Color = Color(0.76, 0.52, 0.20)) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.add_theme_color_override("font_color", Color(0.98, 0.94, 0.86))
+	b.add_theme_color_override("font_color", Color(0.92, 0.88, 0.79))
 	b.add_theme_font_size_override("font_size", 14)
-	b.add_theme_stylebox_override("normal", _style_box(Color(0.14, 0.11, 0.08, 0.94), accent, 1, 4, 7))
-	b.add_theme_stylebox_override("hover", _style_box(Color(0.24, 0.17, 0.10, 0.98), Color(1.0, 0.78, 0.32), 2, 4, 7))
-	b.add_theme_stylebox_override("pressed", _style_box(Color(0.32, 0.22, 0.11, 1.0), Color(1.0, 0.85, 0.42), 2, 4, 7))
+	b.add_theme_stylebox_override("normal", _style_box(Color(0.06, 0.065, 0.055, 0.94), accent, 1, 3, 7))
+	b.add_theme_stylebox_override("hover", _style_box(Color(0.14, 0.12, 0.08, 0.98), Color(0.94, 0.70, 0.28), 2, 3, 7))
+	b.add_theme_stylebox_override("pressed", _style_box(Color(0.22, 0.16, 0.09, 1.0), Color(1.0, 0.78, 0.34), 2, 3, 7))
 	return b
 
-func _make_lbl(text: String = "", sz: int = 14, col: Color = Color(0.95, 0.91, 0.83)) -> Label:
+func _make_lbl(text: String = "", sz: int = 14, col: Color = Color(0.88, 0.84, 0.75)) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", sz)
@@ -106,14 +106,25 @@ func _build_ui_tree() -> void:
 	_vignette.color = Color(0, 0, 0, 0)
 	add_child(_vignette)
 
-	# 1. Title Screen Overlay
+	# 1. Title Screen Overlay — Full-Bleed AI Dune x S.T.A.L.K.E.R. Key Art
 	_title_panel = Control.new()
 	_title_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_title_panel)
 
+	if ResourceLoader.exists("res://assets/ui/title_keyart.jpg"):
+		var keyart_tex := load("res://assets/ui/title_keyart.jpg") as Texture2D
+		if keyart_tex != null:
+			var art_rect := TextureRect.new()
+			art_rect.name = "TitleKeyArt"
+			art_rect.texture = keyart_tex
+			art_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+			art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			_title_panel.add_child(art_rect)
+
 	var t_bg := ColorRect.new()
 	t_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	t_bg.color = Color(0.05, 0.035, 0.02, 0.56)
+	t_bg.color = Color(0.02, 0.022, 0.018, 0.48)
 	_title_panel.add_child(t_bg)
 
 	var t_center := CenterContainer.new()
@@ -121,23 +132,23 @@ func _build_ui_tree() -> void:
 	_title_panel.add_child(t_center)
 
 	var t_card := PanelContainer.new()
-	t_card.custom_minimum_size = Vector2(680, 0)
-	t_card.add_theme_stylebox_override("panel", _style_box(Color(0.08, 0.06, 0.045, 0.92), Color(0.95, 0.64, 0.22, 0.85), 2, 10, 28))
+	t_card.custom_minimum_size = Vector2(700, 0)
+	t_card.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.032, 0.86), Color(0.78, 0.54, 0.22, 0.82), 2, 6, 28))
 	t_center.add_child(t_card)
 
 	var tv := VBoxContainer.new()
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("DESERT MOBILE-BASE SURVIVAL · v1.0.0 · BLENDER + GODOT 4 FORWARD+", 13, Color(0.98, 0.72, 0.28))
+	var badge := _make_lbl("ARRAKIS MOBILE-BASE SURVIVAL · v1.2.0 · AI PBR + BLENDER + GODOT 4 FORWARD+", 12, Color(0.86, 0.64, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 
-	var logo := _make_lbl("C R A W L", 56, Color(1.0, 0.88, 0.66))
+	var logo := _make_lbl("C R A W L", 58, Color(0.94, 0.84, 0.64))
 	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(logo)
 
-	var sub := _make_lbl("Command a colossal 2x2 → 4x4 tracked Crawler across a 7.2 km rolling desert basin.\nBuild fortified deck structures, scavenge 9 landmarks with Tarkov deployable packs, and survive Haboob sandstorms.", 14, Color(0.84, 0.78, 0.68))
+	var sub := _make_lbl("Command a colossal flexing 2x2 → 4x4 tracked Crawler across a bleak 7.2 km desert basin.\nFortify articulated deck bays, scavenge 9 hostile ruins with deployable packs, and endure blinding Haboob storms.", 14, Color(0.78, 0.74, 0.65))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(sub)
@@ -147,23 +158,23 @@ func _build_ui_tree() -> void:
 	btn_row.add_theme_constant_override("separation", 16)
 	tv.add_child(btn_row)
 
-	var start_btn := _make_btn("  BOARD THE CRAWLER  ", Color(1.0, 0.74, 0.24))
+	var start_btn := _make_btn("  BOARD THE CRAWLER  ", Color(0.90, 0.62, 0.22))
 	start_btn.custom_minimum_size = Vector2(240, 48)
 	start_btn.pressed.connect(func(): request_start_game.emit(false))
 	btn_row.add_child(start_btn)
 
 	if FileAccess.file_exists(GameSim.SAVE_PATH):
-		var cont_btn := _make_btn("  CONTINUE SAVED EXPEDITION  ", Color(0.42, 0.88, 0.56))
+		var cont_btn := _make_btn("  CONTINUE SAVED EXPEDITION  ", Color(0.42, 0.74, 0.46))
 		cont_btn.custom_minimum_size = Vector2(260, 48)
 		cont_btn.pressed.connect(func(): request_start_game.emit(true))
 		btn_row.add_child(cont_btn)
 
-	var hints := _make_lbl("[WASD] Move · [Shift] Sprint · [E] Interact · [F] Weld · [B] Deck Architect · [G] Drop Pack · [I] Grid Rig · [V] Fuel Drive · [TAB] Radar & Engine", 12, Color(0.75, 0.68, 0.58))
+	var hints := _make_lbl("[WASD] Move · [Shift] Sprint · [E] Interact · [F] Weld · [B] Deck Architect · [G] Drop Pack · [I] Grid Rig · [V] Fuel Drive · [TAB] Radar & Engine", 12, Color(0.68, 0.64, 0.54))
 	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hints.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(hints)
 
-	# 2. Live Gameplay HUD
+	# 2. Live Gameplay HUD — Dark S.T.A.L.K.E.R. x Dune Tactical Console
 	_live_hud = Control.new()
 	_live_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_live_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -176,48 +187,48 @@ func _build_ui_tree() -> void:
 	_live_hud.add_child(top_c)
 
 	var comp_panel := PanelContainer.new()
-	comp_panel.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.05, 0.04, 0.78), Color(0.92, 0.65, 0.24, 0.55), 1, 6, 6))
+	comp_panel.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.84), Color(0.72, 0.52, 0.22, 0.55), 1, 4, 6))
 	top_c.add_child(comp_panel)
 	var comp_v := VBoxContainer.new()
 	comp_panel.add_child(comp_v)
-	_compass_lbl = _make_lbl("N  ·  E  ·  S  ·  W", 14, Color(0.98, 0.86, 0.56))
+	_compass_lbl = _make_lbl("N  ·  E  ·  S  ·  W", 14, Color(0.90, 0.76, 0.46))
 	_compass_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	comp_v.add_child(_compass_lbl)
-	_meta_lbl = _make_lbl("ABOARD CRAWLER · DAY 1", 12, Color(0.80, 0.74, 0.64))
+	_meta_lbl = _make_lbl("ABOARD CRAWLER · DAY 1", 12, Color(0.72, 0.68, 0.58))
 	_meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	comp_v.add_child(_meta_lbl)
 
 	# Discovery / Conquest Banner
 	_banner_box = PanelContainer.new()
 	_banner_box.visible = false
-	_banner_box.add_theme_stylebox_override("panel", _style_box(Color(0.09, 0.065, 0.04, 0.90), Color(1.0, 0.76, 0.25), 2, 6, 10))
+	_banner_box.add_theme_stylebox_override("panel", _style_box(Color(0.05, 0.048, 0.038, 0.92), Color(0.88, 0.62, 0.22), 2, 4, 10))
 	top_c.add_child(_banner_box)
 	var bv := VBoxContainer.new()
 	_banner_box.add_child(bv)
-	_banner_title = _make_lbl("", 22, Color(1.0, 0.82, 0.30))
+	_banner_title = _make_lbl("", 22, Color(0.94, 0.74, 0.28))
 	_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bv.add_child(_banner_title)
-	_banner_sub = _make_lbl("", 13, Color(0.94, 0.88, 0.78))
+	_banner_sub = _make_lbl("", 13, Color(0.86, 0.82, 0.72))
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bv.add_child(_banner_sub)
 
 	# POI Zone Card
 	_poi_box = PanelContainer.new()
 	_poi_box.visible = false
-	_poi_box.add_theme_stylebox_override("panel", _style_box(Color(0.07, 0.055, 0.045, 0.82), Color(0.92, 0.54, 0.22, 0.75), 1, 6, 8))
+	_poi_box.add_theme_stylebox_override("panel", _style_box(Color(0.04, 0.042, 0.036, 0.86), Color(0.76, 0.46, 0.20, 0.72), 1, 4, 8))
 	top_c.add_child(_poi_box)
-	_poi_lbl = _make_lbl("", 13, Color(0.96, 0.88, 0.74))
+	_poi_lbl = _make_lbl("", 13, Color(0.88, 0.82, 0.68))
 	_poi_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_poi_box.add_child(_poi_lbl)
 
 	# Boss Health Bar
 	_boss_box = PanelContainer.new()
 	_boss_box.visible = false
-	_boss_box.add_theme_stylebox_override("panel", _style_box(Color(0.14, 0.04, 0.03, 0.88), Color(0.98, 0.26, 0.18), 2, 6, 8))
+	_boss_box.add_theme_stylebox_override("panel", _style_box(Color(0.09, 0.025, 0.02, 0.90), Color(0.86, 0.24, 0.16), 2, 4, 8))
 	top_c.add_child(_boss_box)
 	var boss_v := VBoxContainer.new()
 	_boss_box.add_child(boss_v)
-	_boss_lbl = _make_lbl("BOSS", 15, Color(1.0, 0.76, 0.30))
+	_boss_lbl = _make_lbl("BOSS", 15, Color(0.94, 0.68, 0.26))
 	_boss_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_v.add_child(_boss_lbl)
 	_boss_bar = ProgressBar.new()
@@ -233,26 +244,26 @@ func _build_ui_tree() -> void:
 	_live_hud.add_child(top_l)
 
 	var w_card := PanelContainer.new()
-	w_card.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.05, 0.04, 0.78), Color(0.86, 0.62, 0.24, 0.45), 1, 6, 8))
+	w_card.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.84), Color(0.70, 0.50, 0.22, 0.48), 1, 4, 8))
 	top_l.add_child(w_card)
-	_weather_lbl = _make_lbl("CLEAR SKIES", 13)
+	_weather_lbl = _make_lbl("OVERCAST HAZE", 13)
 	_weather_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	w_card.add_child(_weather_lbl)
 
 	var bp_card := PanelContainer.new()
-	bp_card.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.05, 0.04, 0.76), Color(0.55, 0.76, 0.64, 0.45), 1, 6, 8))
+	bp_card.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.84), Color(0.46, 0.60, 0.46, 0.50), 1, 4, 8))
 	top_l.add_child(bp_card)
-	_backpack_lbl = _make_lbl("PACK", 12, Color(0.84, 0.92, 0.86))
+	_backpack_lbl = _make_lbl("PACK", 12, Color(0.76, 0.84, 0.74))
 	bp_card.add_child(_backpack_lbl)
 
 	var q_card := PanelContainer.new()
-	q_card.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.05, 0.04, 0.76), Color(0.95, 0.75, 0.28, 0.45), 1, 6, 8))
+	q_card.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.84), Color(0.76, 0.58, 0.24, 0.48), 1, 4, 8))
 	top_l.add_child(q_card)
-	_quest_lbl = _make_lbl("CONTRACT", 12, Color(0.96, 0.86, 0.62))
+	_quest_lbl = _make_lbl("CONTRACT", 12, Color(0.88, 0.78, 0.54))
 	_quest_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	q_card.add_child(_quest_lbl)
 
-	_notif_lbl = _make_lbl("", 13, Color(0.98, 0.88, 0.64))
+	_notif_lbl = _make_lbl("", 13, Color(0.90, 0.78, 0.52))
 	_notif_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top_l.add_child(_notif_lbl)
 
@@ -260,10 +271,10 @@ func _build_ui_tree() -> void:
 	var top_r := PanelContainer.new()
 	top_r.anchor_left = 1.0; top_r.anchor_right = 1.0
 	top_r.offset_left = -336; top_r.offset_right = -16; top_r.offset_top = 16
-	top_r.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.05, 0.04, 0.80), Color(0.90, 0.60, 0.22, 0.50), 1, 6, 10))
+	top_r.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.85), Color(0.72, 0.50, 0.22, 0.52), 1, 4, 10))
 	top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(top_r)
-	_resources_lbl = _make_lbl("", 13, Color(0.95, 0.90, 0.80))
+	_resources_lbl = _make_lbl("", 13, Color(0.88, 0.84, 0.74))
 	top_r.add_child(_resources_lbl)
 
 	# Center Reticle
@@ -286,26 +297,26 @@ func _build_ui_tree() -> void:
 
 	_interact_box = PanelContainer.new()
 	_interact_box.visible = false
-	_interact_box.add_theme_stylebox_override("panel", _style_box(Color(0.08, 0.06, 0.04, 0.88), Color(1.0, 0.74, 0.24), 2, 6, 8))
+	_interact_box.add_theme_stylebox_override("panel", _style_box(Color(0.04, 0.044, 0.036, 0.90), Color(0.84, 0.60, 0.22), 2, 4, 8))
 	cb.add_child(_interact_box)
-	_interact_lbl = _make_lbl("", 15, Color(1.0, 0.88, 0.58))
+	_interact_lbl = _make_lbl("", 15, Color(0.92, 0.80, 0.48))
 	_interact_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_interact_box.add_child(_interact_lbl)
 
 	_build_bar_box = PanelContainer.new()
 	_build_bar_box.visible = false
-	_build_bar_box.add_theme_stylebox_override("panel", _style_box(Color(0.09, 0.06, 0.03, 0.90), Color(1.0, 0.68, 0.16), 2, 6, 8))
+	_build_bar_box.add_theme_stylebox_override("panel", _style_box(Color(0.045, 0.042, 0.032, 0.92), Color(0.86, 0.56, 0.18), 2, 4, 8))
 	cb.add_child(_build_bar_box)
 	var bsv := VBoxContainer.new()
 	_build_bar_box.add_child(bsv)
-	_build_bar_lbl = _make_lbl("WELDING", 14, Color(1.0, 0.82, 0.34))
+	_build_bar_lbl = _make_lbl("WELDING", 14, Color(0.94, 0.74, 0.30))
 	_build_bar_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bsv.add_child(_build_bar_lbl)
 	_build_bar = ProgressBar.new()
 	_build_bar.custom_minimum_size = Vector2(360, 14)
 	bsv.add_child(_build_bar)
 
-	_station_lbl = _make_lbl("", 14, Color(0.98, 0.82, 0.42))
+	_station_lbl = _make_lbl("", 14, Color(0.90, 0.74, 0.36))
 	_station_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cb.add_child(_station_lbl)
 
@@ -313,7 +324,7 @@ func _build_ui_tree() -> void:
 	var bot_l := PanelContainer.new()
 	bot_l.anchor_top = 1.0; bot_l.anchor_bottom = 1.0
 	bot_l.offset_left = 16; bot_l.offset_right = 316; bot_l.offset_top = -224; bot_l.offset_bottom = -16
-	bot_l.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.05, 0.04, 0.82), Color(0.88, 0.58, 0.22, 0.50), 1, 6, 10))
+	bot_l.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.86), Color(0.70, 0.48, 0.20, 0.52), 1, 4, 10))
 	bot_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(bot_l)
 
@@ -321,16 +332,16 @@ func _build_ui_tree() -> void:
 	v_box.add_theme_constant_override("separation", 4)
 	bot_l.add_child(v_box)
 	for entry in [
-		["health", "HEALTH", Color(0.90, 0.26, 0.20)],
-		["stamina", "STAMINA", Color(0.94, 0.78, 0.22)],
-		["hydration", "HYDRATION", Color(0.24, 0.70, 0.96)],
-		["nutrition", "NUTRITION", Color(0.46, 0.82, 0.34)],
-		["hull", "CRAWLER HULL", Color(0.86, 0.56, 0.24)],
-		["fuel", "PROPULSION", Color(0.96, 0.64, 0.16)],
+		["health", "HEALTH", Color(0.76, 0.22, 0.17)],
+		["stamina", "STAMINA", Color(0.80, 0.66, 0.22)],
+		["hydration", "HYDRATION", Color(0.24, 0.58, 0.78)],
+		["nutrition", "NUTRITION", Color(0.42, 0.66, 0.30)],
+		["hull", "CRAWLER HULL", Color(0.74, 0.48, 0.22)],
+		["fuel", "PROPULSION", Color(0.84, 0.54, 0.16)],
 	]:
 		var row := HBoxContainer.new()
 		v_box.add_child(row)
-		var l := _make_lbl(entry[1], 11, Color(0.86, 0.80, 0.72))
+		var l := _make_lbl(entry[1], 11, Color(0.78, 0.74, 0.64))
 		l.custom_minimum_size = Vector2(104, 0)
 		row.add_child(l)
 		var bar := ProgressBar.new()
@@ -339,16 +350,16 @@ func _build_ui_tree() -> void:
 		bar.show_percentage = false
 		var fill := StyleBoxFlat.new()
 		fill.bg_color = entry[2]
-		fill.set_corner_radius_all(3)
+		fill.set_corner_radius_all(2)
 		bar.add_theme_stylebox_override("fill", fill)
 		row.add_child(bar)
-		var val := _make_lbl("100", 11, Color.WHITE)
+		var val := _make_lbl("100", 11, Color(0.92, 0.90, 0.84))
 		val.custom_minimum_size = Vector2(40, 0)
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(val)
 		_vitals_bars[entry[0]] = {"label": l, "bar": bar, "val": val}
 
-	_vitals_footer = _make_lbl("", 12, Color(0.84, 0.78, 0.66))
+	_vitals_footer = _make_lbl("", 12, Color(0.76, 0.72, 0.60))
 	v_box.add_child(_vitals_footer)
 
 	# Bottom-Right Weapon & Hotkeys
@@ -356,22 +367,22 @@ func _build_ui_tree() -> void:
 	bot_r.anchor_left = 1.0; bot_r.anchor_right = 1.0
 	bot_r.anchor_top = 1.0; bot_r.anchor_bottom = 1.0
 	bot_r.offset_left = -350; bot_r.offset_right = -16; bot_r.offset_top = -126; bot_r.offset_bottom = -16
-	bot_r.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.05, 0.04, 0.82), Color(0.88, 0.58, 0.22, 0.50), 1, 6, 10))
+	bot_r.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.033, 0.86), Color(0.70, 0.48, 0.20, 0.52), 1, 4, 10))
 	bot_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(bot_r)
 	var wrv := VBoxContainer.new()
 	bot_r.add_child(wrv)
-	_weapon_lbl = _make_lbl("SCRAP CARBINE  12 / 48", 17, Color(1.0, 0.86, 0.54))
+	_weapon_lbl = _make_lbl("SCRAP CARBINE  12 / 48", 17, Color(0.92, 0.78, 0.48))
 	_weapon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wrv.add_child(_weapon_lbl)
-	_hotkey_lbl = _make_lbl("[1-4] Weapons · [R] Reload · [Q] Drink · [C] Eat · [X] Medkit\n[G] Drop Pack · [I] Grid · [B] Build · [V] Drive · [TAB] Ledger", 11, Color(0.76, 0.70, 0.60))
+	_hotkey_lbl = _make_lbl("[1-4] Weapons · [R] Reload · [Q] Drink · [C] Eat · [X] Medkit\n[G] Drop Pack · [I] Grid · [B] Build · [V] Drive · [TAB] Ledger", 11, Color(0.68, 0.64, 0.54))
 	_hotkey_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wrv.add_child(_hotkey_lbl)
 
 	# 3. Unified Modal Frame (Build / Inventory / Ledger / Trade / Armory / Smithy / Pause / GameOver)
 	_modal_backdrop = PanelContainer.new()
 	_modal_backdrop.visible = false
-	_modal_backdrop.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.05, 0.04, 0.94), Color(0.95, 0.66, 0.24, 0.85), 2, 10, 16))
+	_modal_backdrop.add_theme_stylebox_override("panel", _style_box(Color(0.035, 0.038, 0.032, 0.95), Color(0.78, 0.54, 0.22, 0.84), 2, 6, 16))
 	add_child(_modal_backdrop)
 
 	var mv := VBoxContainer.new()
@@ -380,10 +391,10 @@ func _build_ui_tree() -> void:
 
 	var mhdr := HBoxContainer.new()
 	mv.add_child(mhdr)
-	_modal_title_lbl = _make_lbl("MODAL", 22, Color(1.0, 0.84, 0.42))
+	_modal_title_lbl = _make_lbl("MODAL", 22, Color(0.92, 0.76, 0.38))
 	_modal_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mhdr.add_child(_modal_title_lbl)
-	var close_btn := _make_btn("CLOSE [ESC]", Color(0.90, 0.36, 0.24))
+	var close_btn := _make_btn("CLOSE [ESC]", Color(0.78, 0.30, 0.20))
 	close_btn.pressed.connect(func(): request_close_modal.emit())
 	mhdr.add_child(close_btn)
 
@@ -407,11 +418,11 @@ func update_ui(dt: float) -> void:
 
 	# Vignette
 	var red_a: float = maxf(float(sim.player["damage_flash"]) * 0.55, 0.24 if (float(sim.player["hydration"]) < 18.0 or float(sim.player["nutrition"]) < 18.0) else 0.0)
-	var storm_a: float = float(sim.weather["intensity"]) * 0.28
+	var storm_a: float = float(sim.weather["intensity"]) * 0.32
 	if red_a > storm_a:
-		_vignette.color = Color(0.75, 0.08, 0.04, clampf(red_a, 0.0, 0.45))
+		_vignette.color = Color(0.62, 0.06, 0.04, clampf(red_a, 0.0, 0.45))
 	else:
-		_vignette.color = Color(0.76, 0.46, 0.16, clampf(storm_a, 0.0, 0.32))
+		_vignette.color = Color(0.32, 0.22, 0.12, clampf(storm_a, 0.0, 0.36))
 
 	_hud_accum += dt
 	if is_live and _hud_accum >= 0.066:

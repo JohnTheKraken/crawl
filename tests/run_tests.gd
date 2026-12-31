@@ -15,19 +15,21 @@ func _check(cond: bool, msg: String) -> void:
 		printerr("  [FAIL] " + msg)
 
 func _initialize() -> void:
-	print("=== CRAWL v1.0.0 (Godot 4.8) Automated Verification ===")
+	print("=== CRAWL v1.2.0 (Godot 4.8) Automated Verification ===")
 
-	# 1. Asset Library check (59 Blender .glb + 20x3 1024px PBR + 6 VFX + HDRI)
+	# 1. Asset Library check (61 Blender .glb + 20x3 1024px AI PBR + 6 VFX + HDRI + AI Key Art)
 	var assets := AssetLibrary.new()
 	assets.load_all()
-	_check(assets.pbr_textures.size() == 20, "Loaded all 20 x 1024px PBR+ORM+Normal sets")
+	_check(assets.pbr_textures.size() == 20, "Loaded all 20 x 1024px AI PBR+ORM+Normal sets")
 	var missing_pbr: int = 0
 	for k in assets.pbr_textures.keys():
 		var p: Dictionary = assets.pbr_textures[k]
 		if p["albedo"] == null or p["normal"] == null or p["orm"] == null:
 			missing_pbr += 1
-	_check(missing_pbr == 0, "All 60 PBR textures (albedo/normal/orm) loaded non-null")
-	_check(assets.hdri_texture != null, "2048x1024 32-bit Cycles Nishita desert_sky.hdr loaded")
+	_check(missing_pbr == 0, "All 60 AI PBR textures (albedo/normal/orm) loaded non-null")
+	_check(assets.hdri_texture != null, "2048x1024 32-bit Cycles Dark Arrakis desert_sky.hdr loaded")
+	var title_art := load("res://assets/ui/title_keyart.jpg") as Texture2D
+	_check(title_art != null, "AI Dune x S.T.A.L.K.E.R. Title Key Art loaded cleanly")
 	var missing_vfx: int = 0
 	for k in assets.vfx_textures.keys():
 		if assets.vfx_textures[k] == null:

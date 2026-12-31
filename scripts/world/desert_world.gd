@@ -30,85 +30,91 @@ func _setup_forward_plus_environment() -> void:
 	world_env.name = "ForwardPlusEnvironment"
 	env = Environment.new()
 
-	# 32-bit Cycles Nishita Desert HDRI Sky!
+	# 32-bit Cycles Dark Arrakis x S.T.A.L.K.E.R. Nishita HDRI Sky!
 	var sky := Sky.new()
 	if assets.hdri_texture != null:
 		sky_mat = PanoramaSkyMaterial.new()
 		sky_mat.panorama = assets.hdri_texture
-		sky_mat.energy_multiplier = 1.05
+		sky_mat.energy_multiplier = 0.78
 		sky.sky_material = sky_mat
 	else:
 		var proc := ProceduralSkyMaterial.new()
-		proc.sky_top_color = Color(0.24, 0.48, 0.78)
-		proc.sky_horizon_color = Color(0.92, 0.68, 0.42)
-		proc.ground_bottom_color = Color(0.45, 0.28, 0.14)
-		proc.ground_horizon_color = Color(0.84, 0.58, 0.34)
+		proc.sky_top_color = Color(0.14, 0.16, 0.17)
+		proc.sky_horizon_color = Color(0.46, 0.36, 0.25)
+		proc.ground_bottom_color = Color(0.12, 0.09, 0.06)
+		proc.ground_horizon_color = Color(0.38, 0.28, 0.19)
 		sky.sky_material = proc
 
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.85
+	env.ambient_light_sky_contribution = 0.68
+	env.ambient_light_color = Color(0.14, 0.13, 0.11)
+	env.ambient_light_energy = 0.72
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	# ACES Filmic Tonemapping + Crisp Desert Exposure
+	# ACES Filmic Tonemapping + Dark S.T.A.L.K.E.R. x Dune Cinematic Color Grading
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.96
-	env.tonemap_white = 6.0
+	env.tonemap_exposure = 0.80
+	env.tonemap_white = 5.5
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 0.92
+	env.adjustment_contrast = 1.18
+	env.adjustment_saturation = 0.76
 
-	# Forward+ Next-Gen Visual Features!
+	# Forward+ Next-Gen Visual Features — Deep Gritty Shadows & Atmospheric Depth
 	env.sdfgi_enabled = true
 	env.sdfgi_use_occlusion = true
-	env.sdfgi_bounce_feedback = 0.55
+	env.sdfgi_bounce_feedback = 0.45
 	env.sdfgi_cascades = 4
 	env.sdfgi_min_cell_size = 0.5
-	env.sdfgi_energy = 0.85
+	env.sdfgi_energy = 0.72
 
 	env.ssao_enabled = true
-	env.ssao_radius = 1.6
-	env.ssao_intensity = 1.45
-	env.ssao_power = 1.6
+	env.ssao_radius = 2.0
+	env.ssao_intensity = 1.85
+	env.ssao_power = 1.8
 
 	env.ssil_enabled = true
-	env.ssil_radius = 4.0
-	env.ssil_intensity = 0.7
+	env.ssil_radius = 4.2
+	env.ssil_intensity = 0.62
 
 	env.ssr_enabled = true
 	env.ssr_max_steps = 48
 
 	env.glow_enabled = true
 	env.glow_normalized = true
-	env.glow_intensity = 0.55
-	env.glow_strength = 0.85
-	env.glow_bloom = 0.18
-	env.glow_hdr_threshold = 1.15
+	env.glow_intensity = 0.68
+	env.glow_strength = 0.95
+	env.glow_bloom = 0.22
+	env.glow_hdr_threshold = 1.05
 
-	# Distance haze + Volumetric Fog (billows dramatically during Haboobs!)
+	# Brooding Ash-Bronze Distance Haze + Volumetric Dust Fog (thickens violently during Haboobs)
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.88, 0.67, 0.44)
-	env.fog_sun_scatter = 0.35
-	env.fog_density = 0.00028
-	env.fog_aerial_perspective = 0.65
+	env.fog_light_color = Color(0.48, 0.39, 0.29)
+	env.fog_sun_scatter = 0.42
+	env.fog_density = 0.00052
+	env.fog_aerial_perspective = 0.72
 
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.0018
-	env.volumetric_fog_albedo = Color(0.92, 0.72, 0.48)
-	env.volumetric_fog_anisotropy = 0.55
-	env.volumetric_fog_length = 260.0
+	env.volumetric_fog_density = 0.0038
+	env.volumetric_fog_albedo = Color(0.54, 0.44, 0.33)
+	env.volumetric_fog_anisotropy = 0.64
+	env.volumetric_fog_length = 240.0
 
 	world_env.environment = env
 	add_child(world_env)
 
-	# 4-Cascade Soft PCF Directional Sun Light
+	# 4-Cascade Soft PCF Directional Sun Light — Low, Harsh Veiled Arrakis Sun
 	sun_light = DirectionalLight3D.new()
 	sun_light.name = "DesertSun"
-	sun_light.light_color = Color(1.0, 0.91, 0.76)
-	sun_light.light_energy = 2.6
+	sun_light.light_color = Color(0.92, 0.79, 0.62)
+	sun_light.light_energy = 1.75
 	sun_light.shadow_enabled = true
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun_light.directional_shadow_max_distance = 360.0
 	sun_light.directional_shadow_blend_splits = true
-	sun_light.shadow_blur = 1.6
+	sun_light.shadow_blur = 1.8
 	sun_light.shadow_bias = 0.04
 	sun_light.shadow_normal_bias = 1.2
 	add_child(sun_light)
@@ -406,7 +412,7 @@ func _build_haboob_particles() -> void:
 	pm.gravity = Vector3(0.0, -0.8, 0.0)
 	pm.scale_min = 3.5
 	pm.scale_max = 9.0
-	pm.color = Color(0.84, 0.56, 0.28, 0.34)
+	pm.color = Color(0.46, 0.34, 0.22, 0.36)
 	haboob_particles.process_material = pm
 
 	var quad := QuadMesh.new()
@@ -416,7 +422,7 @@ func _build_haboob_particles() -> void:
 	qmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	qmat.vertex_color_use_as_albedo = true
-	qmat.albedo_color = Color(0.92, 0.66, 0.38, 0.42)
+	qmat.albedo_color = Color(0.56, 0.42, 0.28, 0.46)
 	if assets.vfx_textures.has("sand_wisp") and assets.vfx_textures["sand_wisp"] != null:
 		qmat.albedo_texture = assets.vfx_textures["sand_wisp"]
 	quad.material = qmat
@@ -424,32 +430,33 @@ func _build_haboob_particles() -> void:
 	add_child(haboob_particles)
 
 func update_atmosphere(player_pos: Vector3) -> void:
-	# Dynamic Sun Arc + Day/Dusk/Night + Volumetric Haboob Modulation
+	# Dynamic Sun Arc + Dark Arrakis x S.T.A.L.K.E.R. Overcast Day/Dusk/Night & Haboob Modulation
 	var sun_angle: float = sim.time_of_day * TAU
 	var elev: float = sin(sun_angle) # -1..1
-	var day_f: float = clampf((elev + 0.12) / 0.65, 0.0, 1.0)
+	var day_f: float = clampf((elev + 0.14) / 0.68, 0.0, 1.0)
 	var storm_i: float = float(sim.weather["intensity"])
 
-	var sun_dir := Vector3(cos(sun_angle) * 0.72, maxf(0.10, elev * 0.92 + 0.12), sin(sun_angle) * 0.45).normalized()
+	# Keep sun lower on horizon for monumental long Dune shadows & dramatic rim light
+	var sun_dir := Vector3(cos(sun_angle) * 0.78, maxf(0.11, elev * 0.68 + 0.14), sin(sun_angle) * 0.48).normalized()
 	sun_light.transform = Transform3D(Basis.IDENTITY, player_pos + sun_dir * 120.0).looking_at(player_pos, Vector3.UP)
 
-	var warm_dawn := Color(1.0, 0.62, 0.32)
-	var noon_col := Color(1.0, 0.93, 0.80)
-	var night_col := Color(0.32, 0.42, 0.68)
-	var sun_col: Color = night_col.lerp(warm_dawn.lerp(noon_col, clampf(elev * 1.4, 0.0, 1.0)), day_f)
-	sun_col = sun_col.lerp(Color(0.88, 0.56, 0.28), storm_i * 0.65)
+	var warm_dawn := Color(0.86, 0.54, 0.30)
+	var noon_col := Color(0.90, 0.80, 0.64)
+	var night_col := Color(0.18, 0.24, 0.34)
+	var sun_col: Color = night_col.lerp(warm_dawn.lerp(noon_col, clampf(elev * 1.35, 0.0, 1.0)), day_f)
+	sun_col = sun_col.lerp(Color(0.58, 0.38, 0.22), storm_i * 0.72)
 	sun_light.light_color = sun_col
-	sun_light.light_energy = lerpf(0.28, 2.65, day_f) * (1.0 - storm_i * 0.62)
+	sun_light.light_energy = lerpf(0.16, 1.82, day_f) * (1.0 - storm_i * 0.68)
 
 	if sky_mat != null:
-		sky_mat.energy_multiplier = lerpf(0.16, 1.05, day_f) * (1.0 - storm_i * 0.48)
+		sky_mat.energy_multiplier = lerpf(0.10, 0.80, day_f) * (1.0 - storm_i * 0.54)
 
-	# Fog & Volumetric Haboob thickening
-	var clear_fog := Color(0.86, 0.66, 0.45).lerp(Color(0.10, 0.12, 0.18), 1.0 - day_f)
-	var storm_fog := Color(0.76, 0.46, 0.20)
+	# Brooding Ash-Bronze Fog & Heavy Volumetric Haboob Dust
+	var clear_fog := Color(0.48, 0.39, 0.29).lerp(Color(0.05, 0.06, 0.08), 1.0 - day_f)
+	var storm_fog := Color(0.38, 0.26, 0.16)
 	env.fog_light_color = clear_fog.lerp(storm_fog, storm_i)
-	env.fog_density = lerpf(0.00028, 0.0115, storm_i * storm_i)
-	env.volumetric_fog_density = lerpf(0.0014, 0.055, storm_i)
+	env.fog_density = lerpf(0.00052, 0.0155, storm_i * storm_i)
+	env.volumetric_fog_density = lerpf(0.0036, 0.072, storm_i)
 	env.volumetric_fog_albedo = env.fog_light_color
 
 	if _terrain_shader_mat != null:
@@ -457,7 +464,7 @@ func update_atmosphere(player_pos: Vector3) -> void:
 
 	# Haboob sand particles follow player & blow along wind_angle
 	haboob_particles.position = player_pos + Vector3(0.0, 6.0, 0.0)
-	haboob_particles.emitting = storm_i > 0.12
+	haboob_particles.emitting = storm_i > 0.10
 	if haboob_particles.emitting:
 		var pm := haboob_particles.process_material as ParticleProcessMaterial
 		var wa: float = float(sim.weather["wind_angle"])

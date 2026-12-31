@@ -50,43 +50,43 @@ def render_desert_hdri():
 
     out = nt.nodes.new("ShaderNodeOutputWorld")
     bg = nt.nodes.new("ShaderNodeBackground")
-    bg.inputs["Strength"].default_value = 0.38
+    bg.inputs["Strength"].default_value = 0.27
 
-    # 1. Physical Nishita Atmospheric Sky
+    # 1. Physical Nishita Atmospheric Sky — Dark Dust-Choked Arrakis x S.T.A.L.K.E.R. Overcast
     sky = nt.nodes.new("ShaderNodeTexSky")
     sky.sky_type = "NISHITA"
     sky.sun_disc = True
-    sky.sun_size = math.radians(1.8)
-    sky.sun_intensity = 0.85
-    sky.sun_elevation = math.radians(28.0)
-    sky.sun_rotation = math.radians(32.0)
-    sky.altitude = 450.0
-    sky.air_density = 1.45
-    sky.dust_density = 2.8
-    sky.ozone_density = 1.25
+    sky.sun_size = math.radians(2.8)
+    sky.sun_intensity = 0.55
+    sky.sun_elevation = math.radians(15.0)
+    sky.sun_rotation = math.radians(34.0)
+    sky.altitude = 320.0
+    sky.air_density = 2.05
+    sky.dust_density = 5.4
+    sky.ozone_density = 1.65
 
-    # 2. Direction vector for sky/ground split & high-altitude desert cirrus wisps
+    # 2. Direction vector for sky/ground split & brooding overcast ash-bronze cloud deck
     tc = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
 
-    # High-altitude wispy clouds stretched horizontally
+    # Heavy brooding S.T.A.L.K.E.R.-style overcast dust-cloud canopy
     cloud_map = nt.nodes.new("ShaderNodeMapping")
-    cloud_map.inputs["Scale"].default_value = (2.2, 2.2, 9.5)
+    cloud_map.inputs["Scale"].default_value = (1.8, 1.8, 7.5)
     cloud_noise = nt.nodes.new("ShaderNodeTexNoise")
-    cloud_noise.inputs["Scale"].default_value = 3.2
-    cloud_noise.inputs["Detail"].default_value = 6.0
-    cloud_noise.inputs["Roughness"].default_value = 0.58
+    cloud_noise.inputs["Scale"].default_value = 2.8
+    cloud_noise.inputs["Detail"].default_value = 8.0
+    cloud_noise.inputs["Roughness"].default_value = 0.66
     cloud_ramp = nt.nodes.new("ShaderNodeValToRGB")
-    cloud_ramp.color_ramp.elements[0].position = 0.56
-    cloud_ramp.color_ramp.elements[0].color = (0, 0, 0, 1)
-    cloud_ramp.color_ramp.elements[1].position = 0.82
-    cloud_ramp.color_ramp.elements[1].color = (0.38, 0.38, 0.38, 1)
+    cloud_ramp.color_ramp.elements[0].position = 0.34
+    cloud_ramp.color_ramp.elements[0].color = (0.18, 0.18, 0.18, 1)
+    cloud_ramp.color_ramp.elements[1].position = 0.76
+    cloud_ramp.color_ramp.elements[1].color = (0.78, 0.78, 0.78, 1)
 
-    # Mask clouds only in upper sky (Z > 0.08)
+    # Mask clouds across upper sky (Z > 0.02)
     sky_mask = nt.nodes.new("ShaderNodeMapRange")
-    sky_mask.inputs["From Min"].default_value = 0.06
-    sky_mask.inputs["From Max"].default_value = 0.35
+    sky_mask.inputs["From Min"].default_value = 0.01
+    sky_mask.inputs["From Max"].default_value = 0.22
     sky_mask.inputs["To Min"].default_value = 0.0
     sky_mask.inputs["To Max"].default_value = 1.0
 
@@ -102,12 +102,11 @@ def render_desert_hdri():
 
     mix_clouds = nt.nodes.new("ShaderNodeMix")
     mix_clouds.data_type = "RGBA"
-    mix_clouds.inputs["B"].default_value = (4.2, 3.3, 2.2, 1.0)  # Sunlit golden cirrus clouds (HDR!)
+    mix_clouds.inputs["B"].default_value = (0.58, 0.44, 0.30, 1.0)  # Brooding overcast ash-bronze dust canopy
     nt.links.new(cloud_fac.outputs["Value"], mix_clouds.inputs["Factor"])
     nt.links.new(sky.outputs["Color"], mix_clouds.inputs["A"])
 
-    # 3. Warm Sun-Baked Desert Sand Bounce below horizon (Z < 0)
-    # Gradient from bright hazy golden horizon (Z=0) to rich sun-baked ochre sand nadir (Z=-1)
+    # 3. Dark Burnt-Umber Arrakis Sand Bounce below horizon (Z < 0)
     ground_grad = nt.nodes.new("ShaderNodeMapRange")
     ground_grad.inputs["From Min"].default_value = -0.65
     ground_grad.inputs["From Max"].default_value = 0.02
@@ -117,14 +116,14 @@ def render_desert_hdri():
 
     ground_col = nt.nodes.new("ShaderNodeMix")
     ground_col.data_type = "RGBA"
-    ground_col.inputs["A"].default_value = (0.78, 0.44, 0.20, 1.0)  # Deep sunlit ochre dune nadir
-    ground_col.inputs["B"].default_value = (2.15, 1.52, 0.88, 1.0)  # Warm golden dust horizon
+    ground_col.inputs["A"].default_value = (0.18, 0.12, 0.08, 1.0)  # Deep shadowed umber sand nadir
+    ground_col.inputs["B"].default_value = (0.72, 0.52, 0.34, 1.0)  # Brooding bronze dust horizon
     nt.links.new(ground_grad.outputs["Result"], ground_col.inputs["Factor"])
 
-    # Smooth blend between ground bounce and Nishita sky around horizon
+    # Smooth blend between ground bounce and overcast Nishita sky around horizon
     horizon_blend = nt.nodes.new("ShaderNodeMapRange")
-    horizon_blend.inputs["From Min"].default_value = -0.04
-    horizon_blend.inputs["From Max"].default_value = 0.05
+    horizon_blend.inputs["From Min"].default_value = -0.05
+    horizon_blend.inputs["From Max"].default_value = 0.06
     horizon_blend.inputs["To Min"].default_value = 0.0
     horizon_blend.inputs["To Max"].default_value = 1.0
     nt.links.new(sep.outputs["Z"], horizon_blend.inputs["Value"])

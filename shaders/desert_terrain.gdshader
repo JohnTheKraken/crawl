@@ -69,17 +69,17 @@ void fragment() {
 	nrm = mix(nrm, r_nrm, rock_blend);
 	orm = mix(orm, r_orm, rock_blend);
 
-	// Warm sunlit dune crest highlight + macro regional variation
+	// Brooding Arrakis x S.T.A.L.K.E.R. tonal grading + macro regional variation
 	float macro_var = sin(v_world_pos.x * 0.0021) * cos(v_world_pos.z * 0.0019);
-	alb *= (0.94 + macro_var * 0.08);
-	// Subtle sandstorm ochre veil
-	alb = mix(alb, vec3(0.76, 0.50, 0.25), storm_dust_tint * 0.28);
+	alb *= (0.84 + macro_var * 0.08);
+	// Subtle dark ash-ochre sandstorm veil
+	alb = mix(alb, vec3(0.42, 0.30, 0.19), storm_dust_tint * 0.36);
 
 	ALBEDO = alb;
 	NORMAL_MAP = nrm;
-	NORMAL_MAP_DEPTH = 1.25;
+	NORMAL_MAP_DEPTH = 1.45;
 	AO = orm.r;
-	AO_LIGHT_AFFECT = 0.65;
-	ROUGHNESS = clamp(orm.g + storm_dust_tint * 0.08, 0.35, 0.98);
+	AO_LIGHT_AFFECT = 0.78;
+	ROUGHNESS = clamp(orm.g + storm_dust_tint * 0.08, 0.42, 0.98);
 	METALLIC = orm.b;
 }
