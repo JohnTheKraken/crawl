@@ -1,0 +1,2040 @@
+class_name GameSim
+extends RefCounted
+
+## Complete CRAWL simulation state machine — 100% feature parity with v0.8.0 plus JSON save/load.
+## Pure logic (no SceneTree dependency) so it runs identically in gameplay and headless automated tests.
+
+const SAVE_PATH: String = "user://crawl_save.json"
+
+var mode: String = "title" # title, foot, helm, cannon, build, armory, smithy, inventory, trade, ledger, paused, gameover
+var game_over_reason: String = ""
+var time_of_day: float = 0.28 # [0, 1) -> starts mid-morning
+var days_elapsed: int = 1
+var total_time: float = 0.0
+
+var crawler: Dictionary = {}
+var player: Dictionary = {}
+var weather: Dictionary = {}
+var stats: Dictionary = {}
+
+var pois: Array[Dictionary] = []
+var scenic_props: Array[Dictionary] = []
+var world_colliders: Array[Dictionary] = []
+var nodes: Array[Dictionary] = []
+var modules: Array[Dictionary] = []
+var enemies: Array[Dictionary] = []
+var projectiles: Array[Dictionary] = []
+var quests: Array[Dictionary] = []
+var notifications: Array[Dictionary] = []
+
+# Tarkov Inventory State
+var pockets: Dictionary = {}
+var worn_backpack: Dictionary = {} # Empty dict when no backpack worn!
+var deployed_backpacks: Array[Dictionary] = []
+var active_cache_node_id: String = ""
+var active_ground_pack_id: String = ""
+var cargo_locker_open: bool = false
+
+# Station / UI selection state
+var active_cannon_module_id: String = ""
+var active_build_module_id: String = ""
+var selected_plot: Vector2i = Vector2i(1, 0)
+var selected_blueprint: String = "cannon"
+var selected_rotation: int = 0
+var banner_alert: Dictionary = {} # {"title", "subtitle", "color", "timer"}
+
+# Internal timers & counters
+var _next_module_id: int = 1
+var _next_enemy_id: int = 1
+var _next_proj_id: int = 1
+var _next_pack_id: int = 1
+var _roam_spawn_timer: float = 58.0
+var _construct_tick_timer: float = 0.0
+
+# Frame event queues consumed by visuals & audio
+var frame_events: Array[Dictionary] = []
+
+func _init() -> void:
+	reset_world()
+
+func reset_world() -> void:
+	mode = "title"
+	game_over_reason = ""
+	time_of_day = 0.28
+	days_elapsed = 1
+	total_time = 0.0
+	_next_module_id = 1
+	_next_enemy_id = 1
+	_next_proj_id = 1
+	_next_pack_id = 1
+	_roam_spawn_timer = 58.0
+	_construct_tick_timer = 0.0
+	frame_events.clear()
+	notifications.clear()
+	banner_alert = {}
+	active_cache_node_id = ""
+	active_ground_pack_id = ""
+	cargo_locker_open = false
+	active_cannon_module_id = ""
+	active_build_module_id = ""
+	selected_plot = Vector2i(1, 0)
+	selected_blueprint = "cannon"
+	selected_rotation = 0
+
+	var start_y: float = TerrainMath.get_height(0.0, 0.0)
+	crawler = {
+		"x": 0.0, "y": start_y, "z": 0.0,
+		"yaw": 0.0, "pitch": 0.0, "roll": 0.0,
+		"speed": 0.0, "throttle": 0, "turn_input": 0.0,
+		"tier": 1, "cols": 2, "rows": 2,
+		"hull": 450.0, "max_hull": 450.0,
+		"scrap": 85.0, "max_scrap": 250.0,
+		"timber": 38.0, "alloy": 22.0, "cloth": 24.0,
+		"credits": 65, "relics": 0,
+		"fuel": 65.0, "max_fuel": 160.0,
+		"biofuel": 0.0, "max_biofuel": 120.0, "biofuel_unlocked": false,
+		"solar_charge": 0.0, "max_solar_charge": 0.0, "solar_unlocked": false,
+		"fusion_charge": 0.0, "fusion_unlocked": false,
+		"fuel_mode": "gasoline",
+		"water_reserve": 65.0, "max_water_reserve": 120.0,
+		"food_reserve": 55.0, "max_food_reserve": 120.0,
+		"tread_scroll": 0.0,
+		"distance_traveled": 0.0,
+		"horn_timer": 0.0,
+	}
+
+	player = {
+		"x": 0.0, "y": start_y + GameData.DECK_HEIGHT + 0.05, "z": 16.0,
+		"yaw": 0.0, "pitch": -0.04,
+		"vx": 0.0, "vy": 0.0, "vz": 0.0,
+		"grounded": true, "on_crawler": true,
+		"health": 100.0, "max_health": 100.0,
+		"stamina": 100.0, "is_sprinting": false, "sprint_exhausted": false,
+		"hydration": 92.0, "nutrition": 90.0,
+		"weapon": "carbine", "unlocked_weapons": ["carbine"],
+		"ammo": 48, "mag_ammo": 12, "reload_timer": 0.0, "fire_cd": 0.0,
+		"armor": "rags", "unlocked_armors": ["rags"],
+		"medkits": 1,
+		"rested_timer": 0.0,
+		"damage_flash": 0.0, "hit_flash": 0.0,
+		"sheltered": false, "shelter_source": "none",
+	}
+
+	weather = {
+		"phase": "clear", # clear, warning, storm, clearing
+		"timer": 155.0,
+		"intensity": 0.0,
+		"wind_angle": 0.45,
+		"storm_count": 0,
+	}
+
+	stats = {
+		"caches_harvested": 0,
+		"enemies_defeated": 0,
+		"buildings_completed": 0,
+		"items_crafted": 0,
+		"trades_completed": 0,
+		"shots_blocked": 0,
+		"storms_survived": 0,
+	}
+
+	# World data
+	pois = TerrainMath.create_initial_pois()
+	scenic_props = TerrainMath.generate_scenic_props(pois)
+	world_colliders = CollisionMath.build_world_static_colliders(pois, scenic_props)
+	nodes = TerrainMath.generate_initial_nodes(pois)
+
+	# Starter Deck: Pre-built Moisture Condenser at (0, 0)
+	modules.clear()
+	_add_module_internal("condenser", 0, 0, 0, true)
+	recompute_crawler_caps()
+
+	# Starter Tarkov Inventory
+	pockets = GridInventory.create_container("pockets", "Belt Pockets", 4, 1, 12.0)
+	GridInventory.add_item_to_container(pockets, "canteen", 1)
+	GridInventory.add_item_to_container(pockets, "ammo", 12)
+
+	worn_backpack = GridInventory.create_backpack_container("pack_starter", "scavenger", "Scavenger Field Pack")
+	GridInventory.add_item_to_container(worn_backpack, "medkit", 1)
+	GridInventory.add_item_to_container(worn_backpack, "food", 20)
+	GridInventory.add_item_to_container(worn_backpack, "canteen", 1)
+
+	deployed_backpacks.clear()
+	_seed_initial_abandoned_packs()
+
+	# Quests
+	quests.clear()
+	for qt in GameData.QUEST_TEMPLATES:
+		var q: Dictionary = qt.duplicate(true)
+		q["progress"] = 0
+		q["claimed"] = false
+		quests.append(q)
+
+	# Enemies & Projectiles
+	enemies.clear()
+	projectiles.clear()
+	_seed_initial_enemies()
+
+	push_notification("Boarded Mk I Sand Mule. Helm forward, rear ramp astern.", "info")
+
+func _add_module_internal(mtype: String, col: int, row: int, rot: int, completed: bool) -> Dictionary:
+	var def: Dictionary = GameData.MODULE_DEFS[mtype]
+	var max_hp: float = float(def["max_hp"])
+	var build_time: float = float(def["build_time"])
+	var mod := {
+		"id": "mod_%d" % _next_module_id,
+		"type": mtype,
+		"col": col,
+		"row": row,
+		"rotation": rot % 4,
+		"hp": max_hp if completed else maxf(25.0, round(max_hp * 0.25)),
+		"max_hp": max_hp,
+		"completed": completed,
+		"build_progress": build_time if completed else 0.0,
+		"build_duration": build_time,
+		"turret_yaw": 0.0,
+		"turret_pitch": 0.05,
+		"auto_fire_cd": 1.2,
+	}
+	_next_module_id += 1
+	modules.append(mod)
+	return mod
+
+func _seed_initial_abandoned_packs() -> void:
+	var seeds: Array[Dictionary] = [
+		{"x": -252.0, "z": -272.0, "tier": "scavenger", "name": "Caravan Scout's Pack", "items": [["fuel", 18], ["food", 24], ["alloy", 10], ["medkit", 1]]},
+		{"x": -1172.0, "z": 2012.0, "tier": "hauler", "name": "Raider Captain's Pack", "items": [["fuel", 26], ["alloy", 18], ["cloth", 16], ["ammo", 24], ["relic", 1]]},
+		{"x": 1502.0, "z": -572.0, "tier": "hauler", "name": "Ironspire Merchant's Pack", "items": [["fuel", 22], ["food", 28], ["alloy", 16], ["cloth", 18], ["medkit", 1]]},
+		{"x": -1532.0, "z": -2190.0, "tier": "expedition", "name": "Citadel Expedition Pack", "items": [["relic", 1], ["fuel", 30], ["alloy", 24], ["food", 30], ["water", 30], ["medkit", 2]]},
+	]
+	for s in seeds:
+		var cont: Dictionary = GridInventory.create_backpack_container("dp_%d" % _next_pack_id, s["tier"], s["name"])
+		for it in s["items"]:
+			GridInventory.add_item_to_container(cont, it[0], int(it[1]))
+		deployed_backpacks.append({
+			"id": "dp_%d" % _next_pack_id,
+			"container": cont,
+			"x": float(s["x"]), "y": TerrainMath.get_height(float(s["x"]), float(s["z"])), "z": float(s["z"]),
+			"yaw": 0.4 * float(_next_pack_id),
+			"on_crawler": false, "local_x": 0.0, "local_y": 0.0, "local_z": 0.0, "local_yaw": 0.0,
+			"is_player_pack": false,
+		})
+		_next_pack_id += 1
+
+func _spawn_enemy(kind: String, wx: float, wz: float, poi_id: String = "", is_boss: bool = false, boss_title: String = "") -> Dictionary:
+	var spec: Dictionary = GameData.ENEMY_SPECS[kind]
+	var max_hp: float = round(float(spec["hp"]) * (2.3 if is_boss else 1.0))
+	var spd: float = float(spec["speed"]) * (1.12 if is_boss else 1.0)
+	var e := {
+		"id": "en_%d" % _next_enemy_id,
+		"kind": kind,
+		"x": wx, "y": TerrainMath.get_height(wx, wz), "z": wz,
+		"home_x": wx, "home_z": wz,
+		"yaw": randf() * TAU,
+		"hp": max_hp, "max_hp": max_hp,
+		"speed": spd,
+		"state": "patrol",
+		"attack_cd": randf_range(0.5, 1.5),
+		"orbit_dir": 1.0 if (_next_enemy_id % 2 == 0) else -1.0,
+		"poi_id": poi_id,
+		"is_boss": is_boss,
+		"boss_title": boss_title,
+		"hit_flash": 0.0,
+		"anim_phase": randf() * TAU,
+	}
+	_next_enemy_id += 1
+	enemies.append(e)
+	return e
+
+func _seed_initial_enemies() -> void:
+	for poi in pois:
+		var px: float = float(poi["x"])
+		var pz: float = float(poi["z"])
+		var pid: String = poi["id"]
+		var bname: String = poi["boss_name"]
+		match poi["kind"]:
+			"caravan":
+				_spawn_enemy("stalker", px + 14.0, pz - 8.0, pid, false)
+				_spawn_enemy("stalker", px - 12.0, pz + 10.0, pid, true, bname)
+			"raid_site":
+				_spawn_enemy("raider", px - 10.0, pz + 8.0, pid, false)
+				_spawn_enemy("raider", px + 12.0, pz - 6.0, pid, false)
+				_spawn_enemy("skiff", px + 22.0, pz + 14.0, pid, true, bname)
+			"fortress":
+				_spawn_enemy("raider", px - 22.0, pz + 18.0, pid, false)
+				_spawn_enemy("raider", px + 22.0, pz + 18.0, pid, false)
+				_spawn_enemy("raider", px, pz + 28.0, pid, false)
+				_spawn_enemy("skiff", px + 44.0, pz - 16.0, pid, false)
+				_spawn_enemy("raider", px, pz + 6.0, pid, true, bname)
+			"raider_camp":
+				_spawn_enemy("raider", px - 12.0, pz + 8.0, pid, false)
+				_spawn_enemy("raider", px + 12.0, pz - 8.0, pid, false)
+				_spawn_enemy("skiff", px + 24.0, pz + 12.0, pid, true, bname)
+			"cave":
+				_spawn_enemy("stalker", px - 8.0, pz + 12.0, pid, false)
+				_spawn_enemy("stalker", px + 8.0, pz + 10.0, pid, false)
+				_spawn_enemy("stalker", px, pz + 2.0, pid, true, bname)
+			"wreck":
+				_spawn_enemy("raider", px - 16.0, pz + 12.0, pid, false)
+				_spawn_enemy("stalker", px + 18.0, pz - 10.0, pid, false)
+				_spawn_enemy("raider", px + 4.0, pz + 14.0, pid, true, bname)
+			"oasis":
+				_spawn_enemy("stalker", px - 14.0, pz - 10.0, pid, false)
+				_spawn_enemy("stalker", px + 12.0, pz + 12.0, pid, true, bname)
+
+	# 2 Deep Desert Apex Sand Wurms
+	_spawn_enemy("wurm", -960.0, -1720.0, "", true, "Apex Sand Wurm — North Basin")
+	_spawn_enemy("wurm", 1840.0, -820.0, "", true, "Apex Sand Wurm — East Ridge")
+
+# ─── Coordinate Transforms ────────────────────────────────────────────────────
+
+func local_to_world(lx: float, ly: float, lz: float) -> Vector3:
+	var cy: float = cos(float(crawler["yaw"]))
+	var sy: float = sin(float(crawler["yaw"]))
+	var wx: float = float(crawler["x"]) + lx * cy + lz * sy
+	var wz: float = float(crawler["z"]) - lx * sy + lz * cy
+	var wy: float = float(crawler["y"]) + ly
+	return Vector3(wx, wy, wz)
+
+func world_to_local(wx: float, wy: float, wz: float) -> Vector3:
+	var cy: float = cos(float(crawler["yaw"]))
+	var sy: float = sin(float(crawler["yaw"]))
+	var dx: float = wx - float(crawler["x"])
+	var dz: float = wz - float(crawler["z"])
+	var lx: float = dx * cy - dz * sy
+	var lz: float = dx * sy + dz * cy
+	var ly: float = wy - float(crawler["y"])
+	return Vector3(lx, ly, lz)
+
+func get_helm_local_pos() -> Vector3:
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	return Vector3(0.0, GameData.DECK_HEIGHT, -half_l - GameData.BOW_APRON * 0.56)
+
+func get_cargo_locker_local_pos() -> Vector3:
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	return Vector3(GameData.RAMP_HALF_WIDTH + 3.0, GameData.DECK_HEIGHT, half_l - 2.4)
+
+func get_crawler_support_y(wx: float, wz: float) -> Dictionary:
+	var loc: Vector3 = world_to_local(wx, float(crawler["y"]), wz)
+	var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var pitch: float = float(crawler["pitch"])
+	var roll: float = float(crawler["roll"])
+
+	# Main deck & bow apron
+	if abs(loc.x) <= half_w + 0.45 and loc.z >= -half_l - GameData.BOW_APRON - 0.35 and loc.z <= half_l + 0.35:
+		var sy: float = float(crawler["y"]) + GameData.DECK_HEIGHT + (-loc.z * sin(pitch) + loc.x * sin(roll))
+		return {"on_surface": true, "surface_y": sy, "is_ramp": false}
+
+	# Rear dune-adapting boarding ramp
+	if abs(loc.x) <= GameData.RAMP_HALF_WIDTH + 0.25 and loc.z > half_l and loc.z <= half_l + GameData.RAMP_LENGTH + 1.2:
+		var t: float = clampf((loc.z - half_l) / GameData.RAMP_LENGTH, 0.0, 1.0)
+		var top_y: float = float(crawler["y"]) + GameData.DECK_HEIGHT - half_l * sin(pitch)
+		var ground_y: float = TerrainMath.get_height(wx, wz)
+		var ramp_y: float = lerpf(top_y, ground_y, t)
+		return {"on_surface": true, "surface_y": ramp_y, "is_ramp": true}
+
+	return {"on_surface": false, "surface_y": TerrainMath.get_height(wx, wz), "is_ramp": false}
+
+func get_tile_at_local(lx: float, lz: float) -> Vector2i:
+	var cols: int = int(crawler["cols"])
+	var rows: int = int(crawler["rows"])
+	for r in range(rows):
+		for c in range(cols):
+			var tc: Vector2 = GameData.get_tile_center(c, r, cols, rows)
+			if abs(lx - tc.x) <= GameData.PLOT_PAD_HALF and abs(lz - tc.y) <= GameData.PLOT_PAD_HALF:
+				return Vector2i(c, r)
+	return Vector2i(-1, -1)
+
+func get_module_at(col: int, row: int) -> Dictionary:
+	for mod in modules:
+		if int(mod["col"]) == col and int(mod["row"]) == row:
+			return mod
+	return {}
+
+func get_module_by_id(mid: String) -> Dictionary:
+	for mod in modules:
+		if mod["id"] == mid:
+			return mod
+	return {}
+
+func count_completed_modules(mtype: String) -> int:
+	var n: int = 0
+	for mod in modules:
+		if mod["type"] == mtype and bool(mod["completed"]):
+			n += 1
+	return n
+
+# ─── Resource & Capability Helpers ────────────────────────────────────────────
+
+func recompute_crawler_caps() -> void:
+	var ch: Dictionary = GameData.get_chassis(int(crawler["tier"]))
+	crawler["cols"] = int(ch["cols"])
+	crawler["rows"] = int(ch["rows"])
+	var m_hull: float = float(ch["base_hull"])
+	var m_fuel: float = float(ch["base_fuel"])
+	var m_water: float = float(ch["base_water"])
+	var m_scrap: float = float(ch["base_scrap"])
+	var solar_panels: int = 0
+
+	for mod in modules:
+		if not bool(mod["completed"]):
+			continue
+		var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
+		m_hull += float(def["hull_bonus"])
+		m_fuel += float(def["fuel_bonus"])
+		m_water += float(def["water_bonus"])
+		m_scrap += float(def["scrap_bonus"])
+		if mod["type"] == "solar":
+			solar_panels += 1
+
+	crawler["max_hull"] = m_hull
+	crawler["max_fuel"] = m_fuel
+	crawler["max_water_reserve"] = m_water
+	crawler["max_scrap"] = m_scrap
+	crawler["max_solar_charge"] = float(solar_panels) * 60.0
+	if solar_panels > 0 and not bool(crawler["solar_unlocked"]):
+		crawler["solar_unlocked"] = true
+		crawler["solar_charge"] = minf(float(crawler["max_solar_charge"]), float(crawler["solar_charge"]) + 25.0)
+	crawler["hull"] = minf(float(crawler["hull"]), m_hull)
+	crawler["fuel"] = minf(float(crawler["fuel"]), m_fuel)
+	crawler["water_reserve"] = minf(float(crawler["water_reserve"]), m_water)
+	crawler["scrap"] = minf(float(crawler["scrap"]), m_scrap)
+	crawler["solar_charge"] = minf(float(crawler["solar_charge"]), float(crawler["max_solar_charge"]))
+
+	var armor_spec: Dictionary = GameData.ARMOR_SPECS[player["armor"]]
+	player["max_health"] = 100.0 + float(armor_spec["hp_bonus"])
+	player["health"] = minf(float(player["health"]), float(player["max_health"]))
+
+func get_sunlight_factor() -> float:
+	return maxf(0.0, sin(time_of_day * TAU)) * (1.0 - float(weather["intensity"]) * 0.72)
+
+func has_active_fuel_power() -> bool:
+	match String(crawler["fuel_mode"]):
+		"gasoline":
+			return float(crawler["fuel"]) > 0.1
+		"biofuel":
+			return bool(crawler["biofuel_unlocked"]) and float(crawler["biofuel"]) > 0.1
+		"solar":
+			var panels: int = count_completed_modules("solar")
+			return panels > 0 and (get_sunlight_factor() > 0.12 or float(crawler["solar_charge"]) > 0.5)
+		"fusion":
+			return bool(crawler["fusion_unlocked"]) and float(crawler["fusion_charge"]) > 0.1
+	return false
+
+func get_max_throttle_for_mode() -> int:
+	match String(crawler["fuel_mode"]):
+		"gasoline", "fusion":
+			return 3
+		"biofuel":
+			return 2
+		"solar":
+			var panels: int = count_completed_modules("solar")
+			if panels >= 2:
+				return 2
+			return 1 if panels == 1 else 0
+	return 0
+
+func get_carry_speed_multiplier() -> float:
+	if worn_backpack.is_empty():
+		return 1.05
+	var w: float = GridInventory.get_container_weight(worn_backpack)
+	var ratio: float = w / maxf(1.0, float(worn_backpack["max_kg"]))
+	if ratio > 0.85:
+		return 0.78
+	elif ratio > 0.60:
+		return 0.88
+	return 1.0
+
+func push_notification(text: String, kind: String = "info") -> void:
+	notifications.push_front({"text": text, "kind": kind, "timer": 5.5})
+	if notifications.size() > 6:
+		notifications.resize(6)
+
+func emit_event(evt_type: String, data: Dictionary = {}) -> void:
+	var e := data.duplicate()
+	e["type"] = evt_type
+	frame_events.append(e)
+
+func can_afford(cost: Dictionary) -> bool:
+	for k in cost.keys():
+		var need: float = float(cost[k])
+		match k:
+			"scrap": if float(crawler["scrap"]) < need: return false
+			"timber": if float(crawler["timber"]) < need: return false
+			"alloy": if float(crawler["alloy"]) < need: return false
+			"cloth": if float(crawler["cloth"]) < need: return false
+			"credits": if int(crawler["credits"]) < int(need): return false
+			"relics": if int(crawler["relics"]) < int(need): return false
+			"water": if float(crawler["water_reserve"]) < need: return false
+	return true
+
+func spend_cost(cost: Dictionary) -> void:
+	for k in cost.keys():
+		var need: float = float(cost[k])
+		match k:
+			"scrap": crawler["scrap"] = maxf(0.0, float(crawler["scrap"]) - need)
+			"timber": crawler["timber"] = maxf(0.0, float(crawler["timber"]) - need)
+			"alloy": crawler["alloy"] = maxf(0.0, float(crawler["alloy"]) - need)
+			"cloth": crawler["cloth"] = maxf(0.0, float(crawler["cloth"]) - need)
+			"credits": crawler["credits"] = maxi(0, int(crawler["credits"]) - int(need))
+			"relics": crawler["relics"] = maxi(0, int(crawler["relics"]) - int(need))
+			"water": crawler["water_reserve"] = maxf(0.0, float(crawler["water_reserve"]) - need)
+
+# ─── Main Simulation Tick ─────────────────────────────────────────────────────
+
+func step(dt: float, wants_sprint: bool = false, is_moving: bool = false) -> Dictionary:
+	var safe_dt: float = minf(0.05, maxf(0.0, dt))
+	var delta := {"crawler_dx": 0.0, "crawler_dy": 0.0, "crawler_dz": 0.0, "crawler_dyaw": 0.0}
+	if mode == "title" or mode == "paused" or mode == "gameover":
+		return delta
+
+	total_time += safe_dt
+
+	# Day / Night clock
+	time_of_day += safe_dt / GameData.DAY_DURATION_SEC
+	if time_of_day >= 1.0:
+		time_of_day -= 1.0
+		days_elapsed += 1
+		push_notification("Dawn of Day %d in the Scorched Basin." % days_elapsed, "info")
+
+	# Decay notifications & banners
+	for i in range(notifications.size() - 1, -1, -1):
+		notifications[i]["timer"] = float(notifications[i]["timer"]) - safe_dt
+		if float(notifications[i]["timer"]) <= 0.0:
+			notifications.remove_at(i)
+	if not banner_alert.is_empty():
+		banner_alert["timer"] = float(banner_alert["timer"]) - safe_dt
+		if float(banner_alert["timer"]) <= 0.0:
+			banner_alert = {}
+
+	player["damage_flash"] = maxf(0.0, float(player["damage_flash"]) - safe_dt)
+	player["hit_flash"] = maxf(0.0, float(player["hit_flash"]) - safe_dt)
+	player["fire_cd"] = maxf(0.0, float(player["fire_cd"]) - safe_dt)
+	crawler["horn_timer"] = maxf(0.0, float(crawler["horn_timer"]) - safe_dt)
+
+	# Weapon reload timer
+	if float(player["reload_timer"]) > 0.0:
+		player["reload_timer"] = maxf(0.0, float(player["reload_timer"]) - safe_dt)
+		if float(player["reload_timer"]) == 0.0:
+			var wspec: Dictionary = GameData.WEAPON_SPECS[player["weapon"]]
+			var need: int = int(wspec["mag_size"]) - int(player["mag_ammo"])
+			var take: int = mini(need, int(player["ammo"]))
+			player["mag_ammo"] = int(player["mag_ammo"]) + take
+			player["ammo"] = int(player["ammo"]) - take
+			emit_event("ui_sound", {"kind": "hit"})
+
+	# 1. Update Weather & Physical Wind Shelter
+	_update_weather(safe_dt)
+	var sh: Dictionary = CollisionMath.check_wind_shelter(
+		float(player["x"]), float(player["y"]), float(player["z"]),
+		bool(player["on_crawler"]), float(weather["wind_angle"]),
+		crawler, modules, pois, world_colliders
+	)
+	player["sheltered"] = bool(sh["sheltered"])
+	player["shelter_source"] = String(sh["source"])
+
+	# 2. Update Crawler movement, fuel & passive modules
+	delta = _update_crawler(safe_dt)
+
+	# 3. Update active timed scaffolding construction
+	_update_construction(safe_dt)
+
+	# 4. Update deployed backpacks riding the moving Crawler deck
+	for dp in deployed_backpacks:
+		if bool(dp["on_crawler"]):
+			var wp: Vector3 = local_to_world(float(dp["local_x"]), float(dp["local_y"]), float(dp["local_z"]))
+			dp["x"] = wp.x
+			dp["y"] = wp.y
+			dp["z"] = wp.z
+			dp["yaw"] = float(crawler["yaw"]) + float(dp["local_yaw"])
+
+	# 5. Update Survival (Stamina hysteresis, Hydration, Nutrition, Health, Storm damage)
+	_update_survival(safe_dt, wants_sprint, is_moving)
+
+	# 6. Update Node respawns & POI discovery
+	_update_world_nodes_and_pois(safe_dt)
+
+	# 7. Update Autonomous Deck Cannons, Combat AI & Projectiles
+	_update_auto_cannons(safe_dt)
+	_update_enemies(safe_dt)
+	_update_projectiles(safe_dt)
+
+	# 8. Sync quest progress
+	_sync_quests()
+
+	# 9. Check Game Over
+	if float(player["health"]) <= 0.0:
+		player["health"] = 0.0
+		mode = "gameover"
+		game_over_reason = "Succumbed to the Scorched Basin."
+		emit_event("ui_sound", {"kind": "warn"})
+	elif float(crawler["hull"]) <= 0.0:
+		crawler["hull"] = 0.0
+		mode = "gameover"
+		game_over_reason = "Your Crawler hull was breached and lost to the dunes."
+		emit_event("ui_sound", {"kind": "warn"})
+
+	return delta
+
+func _update_weather(dt: float) -> void:
+	var phase: String = weather["phase"]
+	weather["timer"] = float(weather["timer"]) - dt
+	match phase:
+		"clear":
+			weather["intensity"] = maxf(0.0, float(weather["intensity"]) - 0.25 * dt)
+			if float(weather["timer"]) <= 0.0:
+				weather["phase"] = "warning"
+				weather["timer"] = 28.0
+				weather["wind_angle"] = randf() * TAU
+				push_notification("HABOOB WARNING: Wall of sand approaching! Take shelter leeward or indoors.", "warn")
+				emit_event("ui_sound", {"kind": "warn"})
+		"warning":
+			var prog: float = clampf(1.0 - float(weather["timer"]) / 28.0, 0.0, 1.0)
+			weather["intensity"] = lerpf(0.0, 0.45, prog)
+			if float(weather["timer"]) <= 0.0:
+				weather["phase"] = "storm"
+				weather["timer"] = 42.0
+				push_notification("HABOOB SANDSTORM HIT! Hide behind rocks, walls, or inside Crew Quarters!", "danger")
+				emit_event("ui_sound", {"kind": "warn"})
+		"storm":
+			weather["intensity"] = minf(1.0, float(weather["intensity"]) + 0.35 * dt)
+			if float(weather["timer"]) <= 0.0:
+				weather["phase"] = "clearing"
+				weather["timer"] = 18.0
+				weather["storm_count"] = int(weather["storm_count"]) + 1
+				stats["storms_survived"] = int(stats["storms_survived"]) + 1
+				push_notification("The Haboob is breaking. Skies clearing.", "good")
+		"clearing":
+			var prog: float = clampf(float(weather["timer"]) / 18.0, 0.0, 1.0)
+			weather["intensity"] = prog
+			if float(weather["timer"]) <= 0.0:
+				weather["phase"] = "clear"
+				weather["timer"] = 165.0
+				weather["intensity"] = 0.0
+
+func _update_crawler(dt: float) -> Dictionary:
+	var prev_x: float = float(crawler["x"])
+	var prev_y: float = float(crawler["y"])
+	var prev_z: float = float(crawler["z"])
+	var prev_yaw: float = float(crawler["yaw"])
+
+	var ch: Dictionary = GameData.get_chassis(int(crawler["tier"]))
+	var sunlight: float = get_sunlight_factor()
+	var solar_panels: int = count_completed_modules("solar")
+
+	# Continuous solar recharge
+	if solar_panels > 0:
+		var live_solar: float = float(solar_panels) * 2.2 * sunlight
+		crawler["solar_charge"] = minf(float(crawler["max_solar_charge"]), float(crawler["solar_charge"]) + live_solar * dt)
+
+	# Passive module outputs
+	var condensers: int = count_completed_modules("condenser")
+	if condensers > 0:
+		var w_mult: float = 2.0 if weather["phase"] == "storm" else 1.0
+		crawler["water_reserve"] = minf(float(crawler["max_water_reserve"]), float(crawler["water_reserve"]) + float(condensers) * (12.0 / 60.0) * w_mult * dt)
+
+	var refineries: int = count_completed_modules("refinery")
+	if refineries > 0:
+		crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + float(refineries) * (2.5 / 60.0) * dt)
+
+	var smithies: int = count_completed_modules("smithy")
+	if smithies > 0 and float(crawler["hull"]) < float(crawler["max_hull"]):
+		crawler["hull"] = minf(float(crawler["max_hull"]), float(crawler["hull"]) + float(smithies) * (18.0 / 60.0) * dt)
+
+	# Clamp throttle to active fuel mode capability
+	var max_th: int = get_max_throttle_for_mode()
+	if int(crawler["throttle"]) > max_th:
+		crawler["throttle"] = max_th
+
+	var powered: bool = has_active_fuel_power()
+	var th: int = int(crawler["throttle"])
+	var th_spec: Dictionary = GameData.THROTTLE_SPECS[th]
+
+	if th != 0 and powered:
+		var base_burn: float = float(th_spec["fuel_per_sec"]) * dt
+		match String(crawler["fuel_mode"]):
+			"gasoline":
+				crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - base_burn)
+				if float(crawler["fuel"]) <= 0.01:
+					if solar_panels > 0 and (sunlight > 0.12 or float(crawler["solar_charge"]) > 1.0):
+						crawler["fuel_mode"] = "solar"
+						crawler["throttle"] = mini(th, get_max_throttle_for_mode())
+						push_notification("Gasoline dry — auto-switched to Solar Electric Drive!", "warn")
+					else:
+						crawler["throttle"] = 0
+						push_notification("Gasoline exhausted! Refine fuel or switch drive [V].", "danger")
+			"biofuel":
+				crawler["biofuel"] = maxf(0.0, float(crawler["biofuel"]) - base_burn * 1.15)
+				if float(crawler["biofuel"]) <= 0.01:
+					crawler["throttle"] = 0
+					push_notification("Bio-Fuel tank empty!", "warn")
+			"solar":
+				var live_solar: float = float(solar_panels) * 2.2 * sunlight
+				var needed: float = 1.15 if abs(th) == 1 else 2.6
+				var net_drain: float = maxf(0.0, needed - live_solar) * dt
+				crawler["solar_charge"] = maxf(0.0, float(crawler["solar_charge"]) - net_drain)
+				if live_solar < needed * 0.45 and float(crawler["solar_charge"]) <= 0.05:
+					crawler["throttle"] = 0
+					push_notification("Solar capacitor depleted (low sun). Waiting for dawn or switch drive [V].", "warn")
+			"fusion":
+				crawler["fusion_charge"] = maxf(0.0, float(crawler["fusion_charge"]) - base_burn * 0.22)
+				if float(crawler["fusion_charge"]) <= 0.01:
+					crawler["throttle"] = 0
+					push_notification("Fusion Core spent! Insert a Relic in Engine Bay [TAB].", "warn")
+	elif th != 0 and not powered:
+		crawler["throttle"] = 0
+
+	var storm_mult: float = 0.82 if weather["phase"] == "storm" else 1.0
+	var active_th_spec: Dictionary = GameData.THROTTLE_SPECS[int(crawler["throttle"])]
+	var target_speed: float = float(active_th_spec["speed"]) * float(ch["speed_bonus"]) * storm_mult
+	crawler["speed"] = lerpf(float(crawler["speed"]), target_speed, minf(1.0, dt * 1.4))
+
+	# Steering
+	var turn_in: float = float(crawler["turn_input"])
+	if abs(turn_in) > 0.01 and has_active_fuel_power():
+		crawler["yaw"] = float(crawler["yaw"]) + turn_in * 0.24 * dt
+		if int(crawler["throttle"]) == 0 and crawler["fuel_mode"] == "gasoline":
+			crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - 0.12 * dt)
+
+	# Forward motion (-Z in local space -> (-sin(yaw), -cos(yaw)) in world XZ)
+	var spd: float = float(crawler["speed"])
+	var yaw: float = float(crawler["yaw"])
+	var nx: float = prev_x - sin(yaw) * spd * dt
+	var nz: float = prev_z - cos(yaw) * spd * dt
+
+	# Clamp Crawler inside basin & resolve big static mesas/structures
+	var r_dist: float = sqrt(nx * nx + nz * nz)
+	var max_r: float = GameData.WORLD_RADIUS - 220.0
+	if r_dist > max_r:
+		nx = (nx / r_dist) * max_r
+		nz = (nz / r_dist) * max_r
+
+	var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var crawler_rad: float = maxf(half_w, half_l) * 0.72
+	for mesa in TerrainMath.SCENIC_MESAS:
+		var pushed: Vector2 = CollisionMath.push_circle_out_of_circle(nx, nz, crawler_rad, float(mesa["x"]), float(mesa["z"]), float(mesa["radius"]) * 0.88)
+		nx = pushed.x
+		nz = pushed.y
+
+	crawler["x"] = nx
+	crawler["z"] = nz
+	crawler["tread_scroll"] = float(crawler["tread_scroll"]) + spd * dt * 0.18
+	crawler["distance_traveled"] = float(crawler["distance_traveled"]) + abs(spd) * dt
+
+	# Dune slope adaptation
+	var slope: Dictionary = TerrainMath.get_crawler_slope(nx, nz, yaw, half_w, half_l)
+	crawler["y"] = lerpf(prev_y, float(slope["y"]), minf(1.0, dt * 6.0))
+	crawler["pitch"] = lerpf(float(crawler["pitch"]), float(slope["pitch"]), minf(1.0, dt * 3.5))
+	crawler["roll"] = lerpf(float(crawler["roll"]), float(slope["roll"]), minf(1.0, dt * 3.5))
+
+	# Storm hull abrasion (mitigated by Bulwark Walls)
+	if weather["phase"] == "storm":
+		var walls: int = count_completed_modules("wall")
+		var wall_mult: float = maxf(0.15, 1.0 - float(walls) * 0.25)
+		crawler["hull"] = maxf(0.0, float(crawler["hull"]) - 1.35 * float(weather["intensity"]) * wall_mult * dt)
+
+	return {
+		"crawler_dx": float(crawler["x"]) - prev_x,
+		"crawler_dy": float(crawler["y"]) - prev_y,
+		"crawler_dz": float(crawler["z"]) - prev_z,
+		"crawler_dyaw": float(crawler["yaw"]) - prev_yaw,
+	}
+
+func _update_construction(dt: float) -> void:
+	if active_build_module_id == "":
+		return
+	var mod: Dictionary = get_module_by_id(active_build_module_id)
+	if mod.is_empty() or bool(mod["completed"]) or mode != "foot" or not bool(player["on_crawler"]):
+		active_build_module_id = ""
+		return
+	var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), int(crawler["cols"]), int(crawler["rows"]))
+	var p_loc: Vector3 = world_to_local(float(player["x"]), float(player["y"]), float(player["z"]))
+	if Vector2(p_loc.x, p_loc.z).distance_to(tc) > 17.5:
+		active_build_module_id = ""
+		push_notification("Stepped away — construction progress saved.", "info")
+		return
+
+	mod["build_progress"] = minf(float(mod["build_duration"]), float(mod["build_progress"]) + dt)
+	var ratio: float = float(mod["build_progress"]) / maxf(1.0, float(mod["build_duration"]))
+	mod["hp"] = lerpf(float(mod["max_hp"]) * 0.25, float(mod["max_hp"]), ratio)
+
+	_construct_tick_timer -= dt
+	if _construct_tick_timer <= 0.0:
+		_construct_tick_timer = 0.65
+		var wp: Vector3 = local_to_world(tc.x, GameData.DECK_HEIGHT + 2.5, tc.y)
+		emit_event("weld_spark", {"pos": wp})
+		emit_event("construct_tick", {})
+
+	if float(mod["build_progress"]) >= float(mod["build_duration"]):
+		mod["completed"] = true
+		mod["hp"] = float(mod["max_hp"])
+		active_build_module_id = ""
+		stats["buildings_completed"] = int(stats["buildings_completed"]) + 1
+		recompute_crawler_caps()
+		var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
+		push_notification("%s construction COMPLETE!" % String(def["name"]), "good")
+		banner_alert = {
+			"title": "%s ONLINE" % String(def["name"]).to_upper(),
+			"subtitle": String(def["summary"]),
+			"color": Color(0.32, 0.92, 0.54),
+			"timer": 4.2,
+		}
+		emit_event("victory_fanfare", {})
+		emit_event("modules_changed", {})
+
+func _update_survival(dt: float, wants_sprint: bool, is_moving: bool) -> void:
+	# Stamina exhaustion hysteresis (0 -> exhausted until >= 25)
+	var can_sprint: bool = wants_sprint and is_moving and not bool(player["sprint_exhausted"]) and float(player["stamina"]) > 0.0
+	player["is_sprinting"] = can_sprint
+	var house_count: int = count_completed_modules("house")
+
+	if can_sprint:
+		player["stamina"] = maxf(0.0, float(player["stamina"]) - 20.0 * dt)
+		if float(player["stamina"]) <= 0.01:
+			player["stamina"] = 0.0
+			player["sprint_exhausted"] = true
+			player["is_sprinting"] = false
+	else:
+		var base_regen: float = 18.0 if (float(player["hydration"]) > 20.0 and float(player["nutrition"]) > 15.0) else 8.0
+		if float(player["rested_timer"]) > 0.0:
+			base_regen *= 1.45
+		if bool(player["on_crawler"]) and house_count > 0:
+			base_regen *= 1.20
+		player["stamina"] = minf(100.0, float(player["stamina"]) + base_regen * dt)
+		if bool(player["sprint_exhausted"]) and float(player["stamina"]) >= 25.0:
+			player["sprint_exhausted"] = false
+
+	var rested_mult: float = 0.65 if float(player["rested_timer"]) > 0.0 else 1.0
+	if float(player["rested_timer"]) > 0.0:
+		player["rested_timer"] = maxf(0.0, float(player["rested_timer"]) - dt)
+
+	# Hydration
+	var hyd_drain: float = 0.22 if bool(player["on_crawler"]) else 0.40
+	if bool(player["is_sprinting"]):
+		hyd_drain += 0.42
+	if weather["phase"] == "storm" and not bool(player["sheltered"]):
+		hyd_drain += 0.32
+	player["hydration"] = maxf(0.0, float(player["hydration"]) - hyd_drain * rested_mult * dt)
+
+	# Nutrition / Food
+	var food_drain: float = 0.14 if bool(player["on_crawler"]) else 0.25
+	if bool(player["is_sprinting"]):
+		food_drain += 0.26
+	player["nutrition"] = maxf(0.0, float(player["nutrition"]) - food_drain * rested_mult * dt)
+
+	# Dehydration / Starvation damage
+	if float(player["hydration"]) <= 0.1:
+		player["health"] = maxf(0.0, float(player["health"]) - 2.4 * dt)
+	if float(player["nutrition"]) <= 0.1:
+		player["health"] = maxf(0.0, float(player["health"]) - 1.7 * dt)
+
+	# Passive healing
+	if float(player["rested_timer"]) > 0.0:
+		player["health"] = minf(float(player["max_health"]), float(player["health"]) + 1.6 * dt)
+	elif bool(player["on_crawler"]) and house_count > 0:
+		player["health"] = minf(float(player["max_health"]), float(player["health"]) + 0.55 * float(house_count) * dt)
+
+	# Physical Sandstorm exposure damage (0 when sheltered!)
+	if weather["phase"] == "storm" and not bool(player["sheltered"]):
+		var armor_spec: Dictionary = GameData.ARMOR_SPECS[player["armor"]]
+		var on_rig_mult: float = 0.5 if bool(player["on_crawler"]) else 1.0
+		var storm_dmg: float = 2.8 * float(weather["intensity"]) * on_rig_mult * (1.0 - float(armor_spec["storm_resist"])) * dt
+		if storm_dmg > 0.0:
+			player["health"] = maxf(0.0, float(player["health"]) - storm_dmg)
+			player["damage_flash"] = maxf(float(player["damage_flash"]), 0.22)
+
+func _update_world_nodes_and_pois(dt: float) -> void:
+	for n in nodes:
+		if bool(n["harvested"]):
+			n["respawn_timer"] = float(n["respawn_timer"]) - dt
+			if float(n["respawn_timer"]) <= 0.0:
+				n["harvested"] = false
+				n["cache_container"] = {}
+
+	# POI discovery check
+	for poi in pois:
+		if bool(poi["discovered"]):
+			continue
+		var disc_r: float = 450.0 if poi["kind"] == "town" else (350.0 if poi["kind"] == "fortress" else 270.0)
+		var d_p: float = Vector2(float(player["x"]) - float(poi["x"]), float(player["z"]) - float(poi["z"])).length()
+		var d_c: float = Vector2(float(crawler["x"]) - float(poi["x"]), float(crawler["z"]) - float(poi["z"])).length()
+		if minf(d_p, d_c) <= disc_r:
+			poi["discovered"] = true
+			banner_alert = {
+				"title": String(poi["name"]).to_upper(),
+				"subtitle": "%s · %s" % [String(poi["subtitle"]), String(poi["threat"])],
+				"color": poi["color"],
+				"timer": 4.8,
+			}
+			push_notification("Discovered landmark: %s!" % String(poi["name"]), "good")
+			emit_event("ui_sound", {"kind": "loot"})
+
+# ─── Combat, AI & Projectiles ─────────────────────────────────────────────────
+
+func fire_player_weapon(origin: Vector3, forward: Vector3) -> bool:
+	if float(player["fire_cd"]) > 0.0 or float(player["reload_timer"]) > 0.0:
+		return false
+	if int(player["mag_ammo"]) <= 0:
+		if int(player["ammo"]) > 0:
+			start_reload()
+		else:
+			push_notification("Out of ammunition! Craft more at an Armory or buy at an Outpost.", "warn")
+			emit_event("ui_sound", {"kind": "warn"})
+		return false
+
+	var wspec: Dictionary = GameData.WEAPON_SPECS[player["weapon"]]
+	player["mag_ammo"] = int(player["mag_ammo"]) - 1
+	player["fire_cd"] = float(wspec["fire_rate"])
+
+	var pellets: int = int(wspec["pellets"])
+	var spread: float = float(wspec["spread"])
+	for _i in range(pellets):
+		var dir: Vector3 = (forward + Vector3(
+			randf_range(-spread, spread),
+			randf_range(-spread, spread),
+			randf_range(-spread, spread)
+		)).normalized()
+		var spd: float = float(wspec["proj_speed"])
+		_spawn_projectile(
+			"player", origin, dir * spd,
+			float(wspec["damage"]), float(wspec["proj_radius"]),
+			float(wspec["splash"]), wspec["color"]
+		)
+
+	emit_event("rifle_shot", {"origin": origin, "dir": forward, "weapon": player["weapon"]})
+	if int(player["mag_ammo"]) == 0 and int(player["ammo"]) > 0:
+		start_reload()
+	return true
+
+func start_reload() -> void:
+	if float(player["reload_timer"]) > 0.0:
+		return
+	var wspec: Dictionary = GameData.WEAPON_SPECS[player["weapon"]]
+	if int(player["mag_ammo"]) >= int(wspec["mag_size"]) or int(player["ammo"]) <= 0:
+		return
+	player["reload_timer"] = 1.15
+	emit_event("ui_sound", {"kind": "hit"})
+
+func fire_manual_cannon(origin: Vector3, forward: Vector3) -> bool:
+	if float(player["fire_cd"]) > 0.0:
+		return false
+	player["fire_cd"] = 0.92
+	var vel: Vector3 = forward * 95.0 + Vector3(0.0, 3.5, 0.0)
+	_spawn_projectile("player", origin, vel, 85.0, 0.36, 9.5, Color(1.0, 0.55, 0.17))
+	emit_event("cannon_shot", {"origin": origin, "dir": forward})
+	return true
+
+func _spawn_projectile(owner: String, pos: Vector3, vel: Vector3, dmg: float, rad: float, splash: float, col: Color) -> void:
+	projectiles.append({
+		"id": _next_proj_id,
+		"owner": owner,
+		"pos": pos,
+		"vel": vel,
+		"damage": dmg,
+		"radius": rad,
+		"splash": splash,
+		"color": col,
+		"life": 3.5,
+	})
+	_next_proj_id += 1
+
+func _update_auto_cannons(dt: float) -> void:
+	var cols: int = int(crawler["cols"])
+	var rows: int = int(crawler["rows"])
+	for mod in modules:
+		if mod["type"] != "cannon" or not bool(mod["completed"]):
+			continue
+		if mode == "cannon" and mod["id"] == active_cannon_module_id:
+			continue
+		mod["auto_fire_cd"] = maxf(0.0, float(mod["auto_fire_cd"]) - dt)
+		var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
+		var muzzle_w: Vector3 = local_to_world(tc.x, GameData.DECK_HEIGHT + 5.8, tc.y)
+
+		var best_e: Dictionary = {}
+		var best_d: float = 115.0
+		for e in enemies:
+			if e["state"] == "dead":
+				continue
+			var ep := Vector3(float(e["x"]), float(e["y"]) + 1.5, float(e["z"]))
+			var d: float = muzzle_w.distance_to(ep)
+			if d < best_d:
+				best_d = d
+				best_e = e
+		if best_e.is_empty():
+			continue
+
+		var target := Vector3(float(best_e["x"]), float(best_e["y"]) + 1.5, float(best_e["z"]))
+		var to_t: Vector3 = target - muzzle_w
+		var world_yaw: float = atan2(-to_t.x, -to_t.z)
+		mod["turret_yaw"] = world_yaw - float(crawler["yaw"]) - float(int(mod["rotation"])) * PI * 0.5
+		mod["turret_pitch"] = clampf(atan2(to_t.y, maxf(1.0, Vector2(to_t.x, to_t.z).length())), -0.22, 0.42)
+
+		if float(mod["auto_fire_cd"]) <= 0.0:
+			mod["auto_fire_cd"] = 3.1
+			var dir: Vector3 = to_t.normalized()
+			var vel: Vector3 = dir * 86.0 + Vector3(0.0, 2.2, 0.0)
+			_spawn_projectile("player", muzzle_w + dir * 2.5, vel, 58.0, 0.30, 7.0, Color(1.0, 0.66, 0.22))
+			emit_event("cannon_shot", {"origin": muzzle_w + dir * 2.5, "dir": dir})
+
+func _update_enemies(dt: float) -> void:
+	# Periodic roaming ambush spawner
+	_roam_spawn_timer -= dt
+	if _roam_spawn_timer <= 0.0:
+		_roam_spawn_timer = 68.0
+		var alive: int = 0
+		for e in enemies:
+			if e["state"] != "dead":
+				alive += 1
+		if alive < 18:
+			var ang: float = randf() * TAU
+			var dist: float = randf_range(125.0, 180.0)
+			var sx: float = float(crawler["x"]) + cos(ang) * dist
+			var sz: float = float(crawler["z"]) + sin(ang) * dist
+			var safe_zone: bool = false
+			for poi in pois:
+				if poi["kind"] == "outpost" or poi["kind"] == "town":
+					if Vector2(sx - float(poi["x"]), sz - float(poi["z"])).length() < float(poi["radius"]) + 55.0:
+						safe_zone = true
+						break
+			if not safe_zone and sqrt(sx * sx + sz * sz) < GameData.WORLD_RADIUS - 140.0:
+				var roll: float = randf()
+				if roll < 0.45:
+					_spawn_enemy("skiff", sx, sz)
+					push_notification("Raider Sand-Skiff spotted closing on your position!", "warn")
+				elif roll < 0.85:
+					_spawn_enemy("stalker", sx, sz)
+					_spawn_enemy("stalker", sx + 6.0, sz - 5.0)
+				else:
+					_spawn_enemy("raider", sx, sz)
+					_spawn_enemy("raider", sx - 5.0, sz + 5.0)
+
+	var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var crawler_melee_r: float = maxf(half_w, half_l) + 9.5
+
+	for e in enemies:
+		if e["state"] == "dead":
+			continue
+		e["hit_flash"] = maxf(0.0, float(e["hit_flash"]) - dt)
+		e["attack_cd"] = maxf(0.0, float(e["attack_cd"]) - dt)
+		e["anim_phase"] = float(e["anim_phase"]) + dt * float(e["speed"])
+
+		var spec: Dictionary = GameData.ENEMY_SPECS[e["kind"]]
+		var ex: float = float(e["x"])
+		var ez: float = float(e["z"])
+		var d_player: float = Vector2(ex - float(player["x"]), ez - float(player["z"])).length()
+		var d_crawler: float = Vector2(ex - float(crawler["x"]), ez - float(crawler["z"])).length()
+		var min_d: float = minf(d_player, d_crawler)
+		var aggro: float = float(spec["aggro"])
+
+		if e["state"] == "patrol" and min_d < aggro:
+			e["state"] = "chase"
+		elif e["state"] == "chase" and min_d > aggro + 45.0:
+			e["state"] = "patrol"
+
+		var move_x: float = 0.0
+		var move_z: float = 0.0
+		var spd: float = float(e["speed"])
+
+		if e["state"] == "patrol":
+			var dh_x: float = float(e["home_x"]) - ex
+			var dh_z: float = float(e["home_z"]) - ez
+			var d_home: float = sqrt(dh_x * dh_x + dh_z * dh_z)
+			if d_home > 18.0:
+				e["yaw"] = atan2(-dh_x, -dh_z)
+				move_x = (dh_x / d_home) * spd * 0.45
+				move_z = (dh_z / d_home) * spd * 0.45
+			else:
+				e["yaw"] = float(e["yaw"]) + 0.4 * float(e["orbit_dir"]) * dt
+				move_x = -sin(float(e["yaw"])) * spd * 0.25
+				move_z = -cos(float(e["yaw"])) * spd * 0.25
+		else:
+			var target_player: bool = (not bool(player["on_crawler"])) and (d_player < d_crawler + 15.0)
+			var tx: float = float(player["x"]) if target_player else float(crawler["x"])
+			var ty: float = (float(player["y"]) + 1.1) if target_player else (float(crawler["y"]) + GameData.DECK_HEIGHT + 1.6)
+			var tz: float = float(player["z"]) if target_player else float(crawler["z"])
+			var dx: float = tx - ex
+			var dz: float = tz - ez
+			var dist: float = maxf(0.01, sqrt(dx * dx + dz * dz))
+			var dir_x: float = dx / dist
+			var dir_z: float = dz / dist
+
+			match String(e["kind"]):
+				"raider":
+					e["yaw"] = atan2(-dx, -dz)
+					if dist > 26.0:
+						move_x = dir_x * spd
+						move_z = dir_z * spd
+					else:
+						# Strafe
+						move_x = -dir_z * spd * 0.45 * float(e["orbit_dir"])
+						move_z = dir_x * spd * 0.45 * float(e["orbit_dir"])
+					if dist < float(spec["range"]) and float(e["attack_cd"]) <= 0.0:
+						e["attack_cd"] = randf_range(float(spec["cd_min"]), float(spec["cd_max"]))
+						var orig := Vector3(ex, float(e["y"]) + float(spec["proj_y"]), ez)
+						var aim := (Vector3(tx, ty, tz) - orig).normalized()
+						_spawn_projectile("enemy", orig, aim * float(spec["proj_speed"]), float(spec["dmg_player"]), float(spec["proj_rad"]), 0.0, spec["proj_color"])
+						emit_event("enemy_shot", {"origin": orig})
+				"skiff":
+					var desired: float = 42.0
+					var radial: float = 0.35 if dist > desired + 8.0 else (-0.35 if dist < desired - 8.0 else 0.0)
+					var tangent_x: float = -dir_z * float(e["orbit_dir"])
+					var tangent_z: float = dir_x * float(e["orbit_dir"])
+					var vx: float = (tangent_x + dir_x * radial)
+					var vz: float = (tangent_z + dir_z * radial)
+					var vlen: float = maxf(0.01, sqrt(vx * vx + vz * vz))
+					move_x = (vx / vlen) * spd
+					move_z = (vz / vlen) * spd
+					e["yaw"] = atan2(-move_x, -move_z)
+					if dist < float(spec["range"]) and float(e["attack_cd"]) <= 0.0:
+						e["attack_cd"] = float(spec["cd_min"])
+						var orig := Vector3(ex, float(e["y"]) + float(spec["proj_y"]), ez)
+						var aim := (Vector3(tx, ty, tz) - orig).normalized()
+						_spawn_projectile("enemy", orig, aim * float(spec["proj_speed"]), float(spec["dmg_crawler"]), float(spec["proj_rad"]), 0.0, spec["proj_color"])
+						emit_event("enemy_shot", {"origin": orig})
+				"stalker", "wurm":
+					e["yaw"] = atan2(-dx, -dz)
+					var strike_r: float = float(spec["range"]) if target_player else crawler_melee_r
+					if dist > strike_r * 0.88:
+						move_x = dir_x * spd
+						move_z = dir_z * spd
+					if dist <= strike_r and float(e["attack_cd"]) <= 0.0:
+						e["attack_cd"] = float(spec["cd_min"])
+						if target_player:
+							damage_player(float(spec["dmg_player"]))
+						else:
+							crawler["hull"] = maxf(0.0, float(crawler["hull"]) - float(spec["dmg_crawler"]))
+							emit_event("ui_sound", {"kind": "warn"})
+							emit_event("explosion", {"pos": Vector3(ex, float(e["y"]) + 1.5, ez), "scale": 0.6})
+
+		ex += move_x * dt
+		ez += move_z * dt
+
+		# Solid push-out from Crawler chassis AABB
+		var rad: float = float(spec["radius"])
+		var loc: Vector3 = world_to_local(ex, float(e["y"]), ez)
+		var p_c: Vector2 = CollisionMath.push_circle_out_of_aabb(loc.x, loc.z, rad, -half_w - 3.8, half_w + 3.8, -half_l - GameData.BOW_APRON - 1.2, half_l + 0.8)
+		if p_c.x != loc.x or p_c.y != loc.z:
+			var wp: Vector3 = local_to_world(p_c.x, loc.y, p_c.y)
+			ex = wp.x
+			ez = wp.z
+
+		# Solid push-out from static world colliders
+		var p_w: Vector2 = CollisionMath.resolve_world_colliders(ex, float(e["y"]), ez, rad, 2.5, world_colliders)
+		ex = p_w.x
+		ez = p_w.y
+
+		e["x"] = ex
+		e["z"] = ez
+		e["y"] = TerrainMath.get_height(ex, ez)
+
+	# Enemy vs Enemy pack separation
+	for i in range(enemies.size()):
+		if enemies[i]["state"] == "dead":
+			continue
+		var ri: float = float(GameData.ENEMY_SPECS[enemies[i]["kind"]]["radius"])
+		for j in range(i + 1, enemies.size()):
+			if enemies[j]["state"] == "dead":
+				continue
+			var rj: float = float(GameData.ENEMY_SPECS[enemies[j]["kind"]]["radius"])
+			var dx: float = float(enemies[j]["x"]) - float(enemies[i]["x"])
+			var dz: float = float(enemies[j]["z"]) - float(enemies[i]["z"])
+			var min_d: float = ri + rj
+			var d2: float = dx * dx + dz * dz
+			if d2 < min_d * min_d and d2 > 1e-6:
+				var d: float = sqrt(d2)
+				var push: float = (min_d - d) * 0.5
+				var nx: float = dx / d
+				var nz: float = dz / d
+				enemies[i]["x"] = float(enemies[i]["x"]) - nx * push
+				enemies[i]["z"] = float(enemies[i]["z"]) - nz * push
+				enemies[j]["x"] = float(enemies[j]["x"]) + nx * push
+				enemies[j]["z"] = float(enemies[j]["z"]) + nz * push
+
+func _update_projectiles(dt: float) -> void:
+	var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var cols: int = int(crawler["cols"])
+	var rows: int = int(crawler["rows"])
+
+	for i in range(projectiles.size() - 1, -1, -1):
+		var p: Dictionary = projectiles[i]
+		p["life"] = float(p["life"]) - dt
+		if float(p["life"]) <= 0.0:
+			projectiles.remove_at(i)
+			continue
+
+		var pos: Vector3 = p["pos"]
+		var vel: Vector3 = p["vel"]
+		if float(p["splash"]) > 2.5:
+			vel.y -= 14.5 * dt
+		pos += vel * dt
+		p["pos"] = pos
+		p["vel"] = vel
+
+		var hit: bool = false
+		var ground_y: float = TerrainMath.get_height(pos.x, pos.z)
+		if pos.y <= ground_y or CollisionMath.point_hits_static_collider(pos.x, pos.y, pos.z, world_colliders):
+			hit = true
+
+		if not hit and p["owner"] == "player":
+			for e in enemies:
+				if e["state"] == "dead":
+					continue
+				var base_r: float = float(GameData.ENEMY_SPECS[e["kind"]]["radius"])
+				var hit_r: float = base_r * (1.3 if bool(e["is_boss"]) else 1.0) + 0.55
+				var e_center := Vector3(float(e["x"]), float(e["y"]) + 1.35, float(e["z"]))
+				if pos.distance_to(e_center) <= hit_r:
+					hit = true
+					if float(p["splash"]) <= 0.0:
+						apply_damage_to_enemy(e, float(p["damage"]))
+					break
+
+		elif not hit and p["owner"] == "enemy":
+			# 1. Two-pass deck module hit test (Bulwark Walls first!)
+			var loc: Vector3 = world_to_local(pos.x, pos.y, pos.z)
+			var rel_y: float = loc.y - GameData.DECK_HEIGHT
+			if rel_y >= -0.4 and rel_y <= 12.5:
+				for pass_idx in [0, 1]:
+					if hit:
+						break
+					for mod in modules:
+						if not bool(mod["completed"]):
+							continue
+						if pass_idx == 0 and mod["type"] != "wall":
+							continue
+						if pass_idx == 1 and mod["type"] == "wall":
+							continue
+						var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
+						var rot: float = float(int(mod["rotation"])) * PI * 0.5
+						var c: float = cos(-rot)
+						var s: float = sin(-rot)
+						var rx: float = (loc.x - tc.x) * c - (loc.z - tc.y) * s
+						var rz: float = (loc.x - tc.x) * s + (loc.z - tc.y) * c
+						for box in CollisionMath.get_module_local_boxes(mod["type"], true):
+							if rx >= float(box["min_x"]) - 0.2 and rx <= float(box["max_x"]) + 0.2 \
+								and rz >= float(box["min_z"]) - 0.2 and rz <= float(box["max_z"]) + 0.2 \
+								and rel_y >= float(box["min_y"]) - 0.2 and rel_y <= float(box["max_y"]) + 0.35:
+								mod["hp"] = maxf(0.0, float(mod["hp"]) - float(p["damage"]))
+								stats["shots_blocked"] = int(stats["shots_blocked"]) + 1
+								emit_event("spark_hit", {"pos": pos})
+								emit_event("ui_sound", {"kind": "hit"})
+								hit = true
+								break
+						if hit:
+							break
+			# 2. Player hit sphere
+			if not hit:
+				var p_center := Vector3(float(player["x"]), float(player["y"]) + 1.1, float(player["z"]))
+				if pos.distance_to(p_center) <= 1.35:
+					damage_player(float(p["damage"]))
+					hit = true
+			# 3. Crawler hull AABB
+			if not hit:
+				if abs(loc.x) < half_w and abs(loc.z) < half_l and loc.y > 0.0 and loc.y < GameData.DECK_HEIGHT:
+					crawler["hull"] = maxf(0.0, float(crawler["hull"]) - float(p["damage"]))
+					emit_event("spark_hit", {"pos": pos})
+					hit = true
+
+		if hit:
+			if p["owner"] == "player" and float(p["splash"]) > 0.0:
+				var sp: float = float(p["splash"])
+				for e in enemies:
+					if e["state"] == "dead":
+						continue
+					var e_center := Vector3(float(e["x"]), float(e["y"]) + 1.35, float(e["z"]))
+					var d: float = pos.distance_to(e_center)
+					if d <= sp:
+						var falloff: float = 1.0 - (d / sp) * 0.45
+						apply_damage_to_enemy(e, float(p["damage"]) * falloff)
+				emit_event("explosion", {"pos": pos, "scale": clampf(sp * 0.16, 0.4, 1.8)})
+			else:
+				emit_event("spark_hit", {"pos": pos})
+			projectiles.remove_at(i)
+
+func damage_player(amount: float) -> void:
+	var armor_spec: Dictionary = GameData.ARMOR_SPECS[player["armor"]]
+	var mitigated: float = amount * (1.0 - float(armor_spec["dr"]))
+	player["health"] = maxf(0.0, float(player["health"]) - mitigated)
+	player["damage_flash"] = 0.42
+	emit_event("ui_sound", {"kind": "warn"})
+
+func apply_damage_to_enemy(e: Dictionary, dmg: float) -> void:
+	if e["state"] == "dead":
+		return
+	e["hp"] = maxf(0.0, float(e["hp"]) - dmg)
+	e["hit_flash"] = 0.18
+	e["state"] = "chase"
+	player["hit_flash"] = 0.16
+	emit_event("ui_sound", {"kind": "hit"})
+
+	if float(e["hp"]) <= 0.0:
+		e["state"] = "dead"
+		stats["enemies_defeated"] = int(stats["enemies_defeated"]) + 1
+		var spec: Dictionary = GameData.ENEMY_SPECS[e["kind"]]
+		var loot: Dictionary = spec["loot"]
+		var mult: float = 2.2 if bool(e["is_boss"]) else 1.0
+		crawler["credits"] = int(crawler["credits"]) + int(round(float(loot["credits"]) * mult))
+		crawler["scrap"] = minf(float(crawler["max_scrap"]), float(crawler["scrap"]) + round(float(loot["scrap"]) * mult))
+		crawler["alloy"] = float(crawler["alloy"]) + round(float(loot["alloy"]) * mult)
+		crawler["cloth"] = float(crawler["cloth"]) + round(float(loot["cloth"]) * mult)
+		crawler["food_reserve"] = minf(float(crawler["max_food_reserve"]), float(crawler["food_reserve"]) + round(float(loot["food"]) * mult))
+		player["ammo"] = int(player["ammo"]) + int(round(float(loot["ammo"]) * mult))
+		crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + round(float(loot["fuel"]) * mult))
+		crawler["relics"] = int(crawler["relics"]) + int(loot["relic"])
+
+		if bool(e["is_boss"]):
+			crawler["alloy"] = float(crawler["alloy"]) + 8.0
+			player["ammo"] = int(player["ammo"]) + 12
+			crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + 12.0)
+			if int(player["medkits"]) < 5:
+				player["medkits"] = int(player["medkits"]) + 1
+			push_notification("CHAMPION SLAIN: %s! Massive salvage haul secured!" % String(e["boss_title"]), "good")
+
+		emit_event("explosion", {"pos": Vector3(float(e["x"]), float(e["y"]) + 1.4, float(e["z"])), "scale": 1.4 if bool(e["is_boss"]) else 0.9})
+		_check_poi_conquest(String(e["poi_id"]))
+
+func _check_poi_conquest(poi_id: String) -> void:
+	if poi_id == "":
+		return
+	var target_poi: Dictionary = {}
+	for poi in pois:
+		if poi["id"] == poi_id:
+			target_poi = poi
+			break
+	if target_poi.is_empty() or bool(target_poi["cleared"]):
+		return
+	for e in enemies:
+		if e["poi_id"] == poi_id and e["state"] != "dead":
+			return
+	# All garrison hostiles eliminated!
+	target_poi["cleared"] = true
+	var rew: Dictionary = target_poi["clear_reward"]
+	crawler["credits"] = int(crawler["credits"]) + int(rew["credits"])
+	crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + float(rew["fuel"]))
+	crawler["scrap"] = minf(float(crawler["max_scrap"]), float(crawler["scrap"]) + float(rew["scrap"]))
+	crawler["relics"] = int(crawler["relics"]) + int(rew["relics"])
+
+	var kind: String = target_poi["kind"]
+	if kind in ["fortress", "raider_camp", "raid_site", "wreck"]:
+		var is_fort: bool = (kind == "fortress")
+		var pack_tier: String = "expedition" if is_fort else "hauler"
+		var cont: Dictionary = GridInventory.create_backpack_container("dp_%d" % _next_pack_id, pack_tier, "Conqueror's Vault Pack")
+		GridInventory.add_item_to_container(cont, "fuel", 32 if is_fort else 22)
+		GridInventory.add_item_to_container(cont, "alloy", 24 if is_fort else 16)
+		GridInventory.add_item_to_container(cont, "food", 26)
+		GridInventory.add_item_to_container(cont, "ammo", 24)
+		GridInventory.add_item_to_container(cont, "medkit", 1)
+		if is_fort:
+			GridInventory.add_item_to_container(cont, "relic", 1)
+		var vx: float = float(target_poi["x"]) + 6.0
+		var vz: float = float(target_poi["z"]) + 6.0
+		deployed_backpacks.append({
+			"id": "dp_%d" % _next_pack_id, "container": cont,
+			"x": vx, "y": TerrainMath.get_height(vx, vz), "z": vz, "yaw": 0.0,
+			"on_crawler": false, "local_x": 0.0, "local_y": 0.0, "local_z": 0.0, "local_yaw": 0.0,
+			"is_player_pack": false,
+		})
+		_next_pack_id += 1
+
+	banner_alert = {
+		"title": "%s CLEARED!" % String(target_poi["name"]).to_upper(),
+		"subtitle": "Conquest Bounty: +%d Cr, +%dL Gas, +%d Scrap%s" % [int(rew["credits"]), int(rew["fuel"]), int(rew["scrap"]), (", +%d Relics" % int(rew["relics"])) if int(rew["relics"]) > 0 else ""],
+		"color": Color(0.98, 0.80, 0.28),
+		"timer": 5.5,
+	}
+	push_notification("Landmark conquered: %s!" % String(target_poi["name"]), "good")
+	emit_event("victory_fanfare", {})
+
+# ─── Player Actions: Build, Craft, Trade, Survival, Backpacks ─────────────────
+
+func place_blueprint(col: int, row: int, mtype: String, rot: int) -> bool:
+	if col < 0 or col >= int(crawler["cols"]) or row < 0 or row >= int(crawler["rows"]):
+		return false
+	if not get_module_at(col, row).is_empty():
+		push_notification("Plot already occupied.", "warn")
+		return false
+	var def: Dictionary = GameData.MODULE_DEFS[mtype]
+	if not can_afford(def["cost"]):
+		push_notification("Not enough materials for %s." % String(def["name"]), "warn")
+		emit_event("ui_sound", {"kind": "warn"})
+		return false
+	spend_cost(def["cost"])
+	_add_module_internal(mtype, col, row, rot, false)
+	push_notification("Laid %s blueprint! Walk to the scaffold & press [E] or [F] to weld (~%ds)." % [String(def["name"]), int(def["build_time"])], "good")
+	emit_event("ui_sound", {"kind": "build"})
+	emit_event("modules_changed", {})
+	return true
+
+func dismantle_module(col: int, row: int) -> bool:
+	var mod: Dictionary = get_module_at(col, row)
+	if mod.is_empty():
+		return false
+	var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
+	var refund_rate: float = 0.65 if bool(mod["completed"]) else 1.0
+	for k in def["cost"].keys():
+		var amt: float = round(float(def["cost"][k]) * refund_rate)
+		match k:
+			"scrap": crawler["scrap"] = minf(float(crawler["max_scrap"]), float(crawler["scrap"]) + amt)
+			"timber": crawler["timber"] = float(crawler["timber"]) + amt
+			"alloy": crawler["alloy"] = float(crawler["alloy"]) + amt
+			"cloth": crawler["cloth"] = float(crawler["cloth"]) + amt
+	if active_build_module_id == mod["id"]:
+		active_build_module_id = ""
+	modules.erase(mod)
+	recompute_crawler_caps()
+	push_notification("%s %s (%.0f%% refunded)." % ["Dismantled" if bool(mod["completed"]) else "Canceled", String(def["name"]), refund_rate * 100.0], "info")
+	emit_event("ui_sound", {"kind": "build"})
+	emit_event("modules_changed", {})
+	return true
+
+func repair_all_modules() -> bool:
+	var missing: float = 0.0
+	for mod in modules:
+		if bool(mod["completed"]):
+			missing += maxf(0.0, float(mod["max_hp"]) - float(mod["hp"]))
+	if missing < 1.0:
+		push_notification("All deck structures are already at 100% integrity.", "info")
+		return false
+	var cost_scrap: float = maxf(5.0, ceil(missing / 18.0))
+	if float(crawler["scrap"]) < cost_scrap:
+		push_notification("Need %d Scrap to repair all deck structures." % int(cost_scrap), "warn")
+		return false
+	crawler["scrap"] = float(crawler["scrap"]) - cost_scrap
+	for mod in modules:
+		if bool(mod["completed"]):
+			mod["hp"] = float(mod["max_hp"])
+	push_notification("Repaired all deck walls & structures (-%d Scrap)." % int(cost_scrap), "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func weld_hull_field() -> bool:
+	var dist_rig: float = Vector2(float(player["x"]) - float(crawler["x"]), float(player["z"]) - float(crawler["z"])).length()
+	var max_d: float = float(maxi(int(crawler["cols"]), int(crawler["rows"]))) * 18.0 + 26.0
+	if not bool(player["on_crawler"]) and dist_rig > max_d:
+		push_notification("Move closer to the Crawler to weld the hull.", "warn")
+		return false
+	if float(crawler["scrap"]) < 12.0:
+		push_notification("Need 12 Scrap to weld hull plates.", "warn")
+		return false
+	crawler["scrap"] = float(crawler["scrap"]) - 12.0
+	crawler["hull"] = minf(float(crawler["max_hull"]), float(crawler["hull"]) + 40.0)
+	for mod in modules:
+		if bool(mod["completed"]):
+			mod["hp"] = minf(float(mod["max_hp"]), float(mod["hp"]) + 35.0)
+	push_notification("Welded hull & deck armor (+40 Hull, +35 Module HP).", "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func interact_with_module(mod: Dictionary) -> void:
+	match String(mod["type"]):
+		"house":
+			player["health"] = minf(float(player["max_health"]), float(player["health"]) + 50.0)
+			player["hydration"] = minf(100.0, float(player["hydration"]) + 35.0)
+			player["stamina"] = 100.0
+			player["sprint_exhausted"] = false
+			player["rested_timer"] = 180.0
+			push_notification("Rested in Crew House: +50 HP, +35% Hydration, 3m Well-Rested!", "good")
+			emit_event("ui_sound", {"kind": "loot"})
+		"medbay":
+			player["health"] = float(player["max_health"])
+			player["hydration"] = minf(100.0, float(player["hydration"]) + 25.0)
+			var msg: String = "Treated wounds at Medical Center (Full HP, +25% Water)."
+			if int(player["medkits"]) < 4 and float(crawler["cloth"]) >= 8.0 and float(crawler["scrap"]) >= 6.0:
+				crawler["cloth"] = float(crawler["cloth"]) - 8.0
+				crawler["scrap"] = float(crawler["scrap"]) - 6.0
+				player["medkits"] = int(player["medkits"]) + 1
+				msg += " Synthesized +1 Field Medkit!"
+			push_notification(msg, "good")
+			emit_event("ui_sound", {"kind": "loot"})
+		"condenser":
+			player["hydration"] = 100.0
+			crawler["water_reserve"] = minf(float(crawler["max_water_reserve"]), float(crawler["water_reserve"]) + 10.0)
+			push_notification("Drank from Moisture Condenser (100% Hydration, +10L Reserve).", "good")
+			emit_event("ui_sound", {"kind": "loot"})
+		"refinery":
+			craft_gasoline()
+		"solar":
+			set_fuel_mode("solar")
+
+func craft_gasoline() -> bool:
+	if not can_afford({"scrap": 14, "alloy": 4}):
+		push_notification("Need 14 Scrap + 4 Alloy to crack +24L Gasoline.", "warn")
+		return false
+	spend_cost({"scrap": 14, "alloy": 4})
+	crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + 24.0)
+	push_notification("Refined +24L Gasoline.", "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func unlock_or_brew_biofuel() -> bool:
+	if not bool(crawler["biofuel_unlocked"]):
+		var cost := {"scrap": 38, "alloy": 14, "timber": 10}
+		if not can_afford(cost):
+			push_notification("Need 38 Scrap, 14 Alloy, 10 Timber for Bio-Fuel Adapter.", "warn")
+			return false
+		spend_cost(cost)
+		crawler["biofuel_unlocked"] = true
+		crawler["biofuel"] = minf(float(crawler["max_biofuel"]), float(crawler["biofuel"]) + 25.0)
+		push_notification("Bio-Fuel Engine Adapter installed (+25L Bio-Fuel)!", "good")
+		emit_event("ui_sound", {"kind": "build"})
+		return true
+	var bcost := {"timber": 14, "water": 12}
+	if not can_afford(bcost):
+		push_notification("Need 14 Timber + 12L Water to brew +28L Bio-Fuel.", "warn")
+		return false
+	spend_cost(bcost)
+	crawler["biofuel"] = minf(float(crawler["max_biofuel"]), float(crawler["biofuel"]) + 28.0)
+	push_notification("Brewed +28L Desert Bio-Fuel.", "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func unlock_or_recharge_fusion() -> bool:
+	if not bool(crawler["fusion_unlocked"]):
+		var cost := {"scrap": 70, "alloy": 28, "relics": 2}
+		if not can_afford(cost):
+			push_notification("Need 70 Scrap, 28 Alloy, 2 Relics for Relic Fusion Core.", "warn")
+			return false
+		spend_cost(cost)
+		crawler["fusion_unlocked"] = true
+		crawler["fusion_charge"] = 100.0
+		push_notification("Relic Fusion Core online (100% Charge)!", "good")
+		emit_event("victory_fanfare", {})
+		return true
+	if int(crawler["relics"]) < 1:
+		push_notification("Need 1 Relic to recharge Fusion Core.", "warn")
+		return false
+	crawler["relics"] = int(crawler["relics"]) - 1
+	crawler["fusion_charge"] = 100.0
+	push_notification("Recharged Relic Fusion Core to 100%!", "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func set_fuel_mode(target: String) -> bool:
+	if target == "biofuel" and not bool(crawler["biofuel_unlocked"]):
+		push_notification("Bio-Fuel Adapter not yet installed (Engine Bay [TAB]).", "warn")
+		return false
+	if target == "solar" and count_completed_modules("solar") == 0:
+		push_notification("Build a Solar Panel Array first!", "warn")
+		return false
+	if target == "fusion" and not bool(crawler["fusion_unlocked"]):
+		push_notification("Relic Fusion Core not yet installed (Engine Bay [TAB]).", "warn")
+		return false
+	crawler["fuel_mode"] = target
+	crawler["throttle"] = mini(int(crawler["throttle"]), get_max_throttle_for_mode())
+	push_notification("Engine Drive switched to %s." % String(GameData.FUEL_MODE_SPECS[target]["name"]), "info")
+	emit_event("ui_sound", {"kind": "hit"})
+	return true
+
+func cycle_fuel_mode() -> void:
+	var avail: Array[String] = ["gasoline"]
+	if bool(crawler["biofuel_unlocked"]): avail.append("biofuel")
+	if count_completed_modules("solar") > 0: avail.append("solar")
+	if bool(crawler["fusion_unlocked"]): avail.append("fusion")
+	var idx: int = avail.find(String(crawler["fuel_mode"]))
+	var nxt: String = avail[(idx + 1) % avail.size()]
+	set_fuel_mode(nxt)
+
+func upgrade_chassis() -> bool:
+	var cur_tier: int = int(crawler["tier"])
+	if cur_tier >= GameData.CHASSIS_TIERS.size():
+		return false
+	var nxt: Dictionary = GameData.get_chassis(cur_tier + 1)
+	var cost := {"scrap": int(nxt["scrap"]), "credits": int(nxt["credits"]), "relics": int(nxt["relics"])}
+	if not can_afford(cost):
+		push_notification("Need %d Scrap, %d Cr, %d Relics for %s." % [int(nxt["scrap"]), int(nxt["credits"]), int(nxt["relics"]), String(nxt["name"])], "warn")
+		return false
+	spend_cost(cost)
+	crawler["tier"] = cur_tier + 1
+	recompute_crawler_caps()
+	crawler["hull"] = float(crawler["max_hull"])
+	banner_alert = {
+		"title": "CHASSIS EXPANDED: %s" % String(nxt["name"]).to_upper(),
+		"subtitle": "%dx%d Deck Grid · Full Hull Refit" % [int(nxt["cols"]), int(nxt["rows"])],
+		"color": Color(0.98, 0.72, 0.24),
+		"timer": 5.0,
+	}
+	push_notification("Upgraded Crawler to %s (%dx%d)!" % [String(nxt["name"]), int(nxt["cols"]), int(nxt["rows"])], "good")
+	emit_event("victory_fanfare", {})
+	emit_event("chassis_upgraded", {})
+	return true
+
+func craft_or_equip_weapon(wid: String) -> bool:
+	var unlocked: Array = player["unlocked_weapons"]
+	var spec: Dictionary = GameData.WEAPON_SPECS[wid]
+	if wid in unlocked:
+		player["weapon"] = wid
+		player["mag_ammo"] = mini(int(spec["mag_size"]), int(player["mag_ammo"]) + int(player["ammo"]))
+		push_notification("Equipped %s." % String(spec["name"]), "info")
+		emit_event("ui_sound", {"kind": "hit"})
+		return true
+	if not can_afford(spec["cost"]):
+		push_notification("Insufficient materials for %s." % String(spec["name"]), "warn")
+		return false
+	spend_cost(spec["cost"])
+	unlocked.append(wid)
+	player["weapon"] = wid
+	player["ammo"] = int(player["ammo"]) + int(spec["mag_size"]) * 2
+	player["mag_ammo"] = int(spec["mag_size"])
+	stats["items_crafted"] = int(stats["items_crafted"]) + 1
+	push_notification("Crafted & equipped %s (+%d bonus rounds)!" % [String(spec["name"]), int(spec["mag_size"]) * 2], "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func craft_ammo_batch() -> bool:
+	if not can_afford({"scrap": 10, "alloy": 4}):
+		push_notification("Need 10 Scrap + 4 Alloy to press 24 rounds.", "warn")
+		return false
+	spend_cost({"scrap": 10, "alloy": 4})
+	player["ammo"] = int(player["ammo"]) + 24
+	push_notification("Pressed +24 Brass Rounds.", "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func craft_or_equip_armor(aid: String) -> bool:
+	var unlocked: Array = player["unlocked_armors"]
+	var spec: Dictionary = GameData.ARMOR_SPECS[aid]
+	if aid in unlocked:
+		player["armor"] = aid
+		recompute_crawler_caps()
+		push_notification("Equipped %s." % String(spec["name"]), "info")
+		emit_event("ui_sound", {"kind": "hit"})
+		return true
+	if not can_afford(spec["cost"]):
+		push_notification("Insufficient materials for %s." % String(spec["name"]), "warn")
+		return false
+	spend_cost(spec["cost"])
+	unlocked.append(aid)
+	player["armor"] = aid
+	recompute_crawler_caps()
+	player["health"] = float(player["max_health"])
+	stats["items_crafted"] = int(stats["items_crafted"]) + 1
+	push_notification("Forged & equipped %s!" % String(spec["name"]), "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func forge_hull_plating() -> bool:
+	if not can_afford({"scrap": 14, "alloy": 5}):
+		push_notification("Need 14 Scrap + 5 Alloy for Reinforced Hull Plating.", "warn")
+		return false
+	spend_cost({"scrap": 14, "alloy": 5})
+	crawler["hull"] = minf(float(crawler["max_hull"]), float(crawler["hull"]) + 95.0)
+	push_notification("Bolted Reinforced Hull Plating (+95 Hull).", "good")
+	emit_event("ui_sound", {"kind": "build"})
+	return true
+
+func trade_buy(item_id: String) -> bool:
+	for ti in GameData.TRADE_ITEMS:
+		if ti["id"] != item_id:
+			continue
+		var price: int = int(ti["buy"])
+		if int(crawler["credits"]) < price:
+			push_notification("Not enough Credits.", "warn")
+			return false
+		crawler["credits"] = int(crawler["credits"]) - price
+		var b: float = float(ti["batch"])
+		match String(ti["resource"]):
+			"water": crawler["water_reserve"] = minf(float(crawler["max_water_reserve"]), float(crawler["water_reserve"]) + b)
+			"food": crawler["food_reserve"] = minf(float(crawler["max_food_reserve"]), float(crawler["food_reserve"]) + b)
+			"fuel": crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + b)
+			"biofuel": crawler["biofuel"] = minf(float(crawler["max_biofuel"]), float(crawler["biofuel"]) + b)
+			"scrap": crawler["scrap"] = minf(float(crawler["max_scrap"]), float(crawler["scrap"]) + b)
+			"timber": crawler["timber"] = float(crawler["timber"]) + b
+			"alloy": crawler["alloy"] = float(crawler["alloy"]) + b
+			"cloth": crawler["cloth"] = float(crawler["cloth"]) + b
+			"ammo": player["ammo"] = int(player["ammo"]) + int(b)
+			"medkit": player["medkits"] = int(player["medkits"]) + int(b)
+			"relic": crawler["relics"] = int(crawler["relics"]) + int(b)
+		stats["trades_completed"] = int(stats["trades_completed"]) + 1
+		push_notification("Bought %s (-%d Cr)." % [String(ti["name"]), price], "good")
+		emit_event("ui_sound", {"kind": "coin"})
+		return true
+	return false
+
+func trade_sell(item_id: String) -> bool:
+	for ti in GameData.TRADE_ITEMS:
+		if ti["id"] != item_id:
+			continue
+		var sell_price: int = int(ti["sell"])
+		if sell_price <= 0:
+			return false
+		var b: float = float(ti["batch"])
+		match String(ti["resource"]):
+			"water":
+				if float(crawler["water_reserve"]) < b: return false
+				crawler["water_reserve"] = float(crawler["water_reserve"]) - b
+			"food":
+				if float(crawler["food_reserve"]) < b: return false
+				crawler["food_reserve"] = float(crawler["food_reserve"]) - b
+			"fuel":
+				if float(crawler["fuel"]) < b: return false
+				crawler["fuel"] = float(crawler["fuel"]) - b
+			"biofuel":
+				if float(crawler["biofuel"]) < b: return false
+				crawler["biofuel"] = float(crawler["biofuel"]) - b
+			"scrap":
+				if float(crawler["scrap"]) < b: return false
+				crawler["scrap"] = float(crawler["scrap"]) - b
+			"timber":
+				if float(crawler["timber"]) < b: return false
+				crawler["timber"] = float(crawler["timber"]) - b
+			"alloy":
+				if float(crawler["alloy"]) < b: return false
+				crawler["alloy"] = float(crawler["alloy"]) - b
+			"cloth":
+				if float(crawler["cloth"]) < b: return false
+				crawler["cloth"] = float(crawler["cloth"]) - b
+			"relic":
+				if int(crawler["relics"]) < int(b): return false
+				crawler["relics"] = int(crawler["relics"]) - int(b)
+			_:
+				return false
+		crawler["credits"] = int(crawler["credits"]) + sell_price
+		stats["trades_completed"] = int(stats["trades_completed"]) + 1
+		push_notification("Sold %s (+%d Cr)." % [String(ti["name"]), sell_price], "good")
+		emit_event("ui_sound", {"kind": "coin"})
+		return true
+	return false
+
+func drink_water() -> bool:
+	# Check pocket canteen if far from Crawler or reserve empty
+	if float(crawler["water_reserve"]) < 6.0:
+		for it in pockets["items"]:
+			if it["kind"] == "canteen" or it["kind"] == "water":
+				return use_grid_item(pockets, it["id"])
+		push_notification("Water reserves depleted! Condense or buy water.", "warn")
+		return false
+	var drink: float = minf(28.0, 100.0 - float(player["hydration"]))
+	if drink < 1.0:
+		push_notification("Already fully hydrated.", "info")
+		return false
+	var cost: float = maxf(4.0, round(drink * 0.45))
+	crawler["water_reserve"] = maxf(0.0, float(crawler["water_reserve"]) - cost)
+	player["hydration"] = minf(100.0, float(player["hydration"]) + drink)
+	push_notification("Drank water (+%.0f%% Hydration)." % drink, "good")
+	emit_event("ui_sound", {"kind": "loot"})
+	return true
+
+func eat_food() -> bool:
+	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+	var d_rig: float = Vector2(float(player["x"]) - float(crawler["x"]), float(player["z"]) - float(crawler["z"])).length()
+	if (not bool(player["on_crawler"]) and d_rig > half_l + 24.0) or float(crawler["food_reserve"]) < 6.0:
+		for it in pockets["items"]:
+			if it["kind"] == "food":
+				return use_grid_item(pockets, it["id"])
+		push_notification("No rations available! Scavenge food or return to Crawler.", "warn")
+		return false
+	var eat: float = minf(34.0, 100.0 - float(player["nutrition"]))
+	if eat < 1.0:
+		push_notification("Already well fed.", "info")
+		return false
+	var cost: float = maxf(5.0, round(eat * 0.45))
+	crawler["food_reserve"] = maxf(0.0, float(crawler["food_reserve"]) - cost)
+	player["nutrition"] = minf(100.0, float(player["nutrition"]) + eat)
+	player["health"] = minf(float(player["max_health"]), float(player["health"]) + 6.0)
+	push_notification("Ate rations (+%.0f%% Food, +6 HP)." % eat, "good")
+	emit_event("ui_sound", {"kind": "loot"})
+	return true
+
+func use_medkit() -> bool:
+	if int(player["medkits"]) <= 0:
+		for it in pockets["items"]:
+			if it["kind"] == "medkit":
+				return use_grid_item(pockets, it["id"])
+		push_notification("No Field Medkits left!", "warn")
+		return false
+	if float(player["health"]) >= float(player["max_health"]) - 0.5:
+		push_notification("Health is already full.", "info")
+		return false
+	player["medkits"] = int(player["medkits"]) - 1
+	player["health"] = minf(float(player["max_health"]), float(player["health"]) + 45.0)
+	push_notification("Applied Field Medkit (+45 HP).", "good")
+	emit_event("ui_sound", {"kind": "loot"})
+	return true
+
+func use_grid_item(container: Dictionary, item_id: String) -> bool:
+	var target: Dictionary = {}
+	for it in container["items"]:
+		if it["id"] == item_id:
+			target = it
+			break
+	if target.is_empty():
+		return false
+	match String(target["kind"]):
+		"water":
+			var take: int = mini(10, int(target["qty"]))
+			target["qty"] = int(target["qty"]) - take
+			player["hydration"] = minf(100.0, float(player["hydration"]) + 40.0)
+			push_notification("Drank from Water Jug (+40% Hydration).", "good")
+		"food":
+			var take: int = mini(10, int(target["qty"]))
+			target["qty"] = int(target["qty"]) - take
+			player["nutrition"] = minf(100.0, float(player["nutrition"]) + 38.0)
+			player["health"] = minf(float(player["max_health"]), float(player["health"]) + 8.0)
+			push_notification("Ate Field Rations (+38% Food, +8 HP).", "good")
+		"canteen":
+			target["qty"] = int(target["qty"]) - 1
+			player["hydration"] = minf(100.0, float(player["hydration"]) + 32.0)
+			push_notification("Drank Pocket Flask (+32% Hydration).", "good")
+		"medkit":
+			target["qty"] = int(target["qty"]) - 1
+			player["health"] = minf(float(player["max_health"]), float(player["health"]) + 45.0)
+			push_notification("Used Field Trauma Kit (+45 HP).", "good")
+		"ammo":
+			player["ammo"] = int(player["ammo"]) + int(target["qty"])
+			push_notification("Loaded +%d rounds into reserve." % int(target["qty"]), "good")
+			target["qty"] = 0
+		_:
+			return false
+	if int(target["qty"]) <= 0:
+		GridInventory.remove_item_by_id(container, item_id)
+	emit_event("ui_sound", {"kind": "loot"})
+	return true
+
+func deploy_worn_backpack() -> bool:
+	if worn_backpack.is_empty():
+		push_notification("You aren't wearing a backpack.", "warn")
+		return false
+	var fwd_x: float = -sin(float(player["yaw"])) * 1.55
+	var fwd_z: float = -cos(float(player["yaw"])) * 1.55
+	var wx: float = float(player["x"]) + fwd_x
+	var wz: float = float(player["z"]) + fwd_z
+	var on_rig: bool = bool(player["on_crawler"])
+	var lx: float = 0.0
+	var ly: float = GameData.DECK_HEIGHT
+	var lz: float = 0.0
+	var wy: float = TerrainMath.get_height(wx, wz)
+
+	if on_rig:
+		var loc: Vector3 = world_to_local(wx, float(player["y"]), wz)
+		var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
+		var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
+		lx = clampf(loc.x, -(half_w - 0.8), half_w - 0.8)
+		lz = clampf(loc.z, -(half_l + GameData.BOW_APRON - 0.8), half_l - 0.8)
+		var wp: Vector3 = local_to_world(lx, GameData.DECK_HEIGHT, lz)
+		wx = wp.x; wy = wp.y; wz = wp.z
+
+	var pid: String = "dp_%d" % _next_pack_id
+	_next_pack_id += 1
+	deployed_backpacks.append({
+		"id": pid,
+		"container": worn_backpack,
+		"x": wx, "y": wy, "z": wz,
+		"yaw": float(player["yaw"]),
+		"on_crawler": on_rig,
+		"local_x": lx, "local_y": ly, "local_z": lz,
+		"local_yaw": float(player["yaw"]) - float(crawler["yaw"]),
+		"is_player_pack": true,
+	})
+	worn_backpack = {}
+	active_ground_pack_id = pid
+	push_notification("Deployed backpack! (+5% agility unencumbered. Press [E] to pack or wear.)", "info")
+	emit_event("ui_sound", {"kind": "hit"})
+	return true
+
+func equip_or_swap_backpack(dp_id: String) -> bool:
+	var idx: int = -1
+	for i in range(deployed_backpacks.size()):
+		if deployed_backpacks[i]["id"] == dp_id:
+			idx = i
+			break
+	if idx == -1:
+		return false
+	var dp: Dictionary = deployed_backpacks[idx]
+	var dist: float = Vector2(float(player["x"]) - float(dp["x"]), float(player["z"]) - float(dp["z"])).length()
+	if dist > 7.0:
+		push_notification("Move closer to equip that backpack.", "warn")
+		return false
+	if worn_backpack.is_empty():
+		worn_backpack = dp["container"]
+		deployed_backpacks.remove_at(idx)
+		if active_ground_pack_id == dp_id:
+			active_ground_pack_id = ""
+		push_notification("Strapped on %s." % String(worn_backpack["name"]), "good")
+	else:
+		var old_pack: Dictionary = worn_backpack
+		worn_backpack = dp["container"]
+		dp["container"] = old_pack
+		dp["is_player_pack"] = false
+		push_notification("Swapped into %s!" % String(worn_backpack["name"]), "good")
+	emit_event("ui_sound", {"kind": "loot"})
+	return true
+
+func open_cache_node(node: Dictionary) -> void:
+	if bool(node["harvested"]):
+		return
+	if node["cache_container"].is_empty():
+		node["cache_container"] = GridInventory.populate_cache_container(node, count_completed_modules("cargo"))
+	active_cache_node_id = node["id"]
+	cargo_locker_open = false
+	mode = "inventory"
+	emit_event("ui_sound", {"kind": "loot"})
+
+func check_cache_emptied(node_id: String) -> void:
+	for n in nodes:
+		if n["id"] == node_id and not bool(n["harvested"]):
+			if n["cache_container"].has("items") and n["cache_container"]["items"].is_empty():
+				n["harvested"] = true
+				n["respawn_timer"] = GameData.NODE_RESPAWN_SEC
+				stats["caches_harvested"] = int(stats["caches_harvested"]) + 1
+				push_notification("Supply cache fully scavenged!", "good")
+				_check_poi_all_nodes_looted(String(n["poi_id"]))
+			break
+
+func _check_poi_all_nodes_looted(poi_id: String) -> void:
+	if poi_id == "":
+		return
+	for n in nodes:
+		if n["poi_id"] == poi_id and not bool(n["harvested"]):
+			return
+	for poi in pois:
+		if poi["id"] == poi_id:
+			if poi["kind"] == "town" or poi["kind"] == "outpost":
+				if not bool(poi["cleared"]):
+					poi["cleared"] = true
+					var rew: Dictionary = poi["clear_reward"]
+					crawler["credits"] = int(crawler["credits"]) + int(rew["credits"])
+					crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + float(rew["fuel"]))
+					crawler["scrap"] = minf(float(crawler["max_scrap"]), float(crawler["scrap"]) + float(rew["scrap"]))
+					push_notification("All caches at %s collected! Bonus +%d Cr!" % [String(poi["name"]), int(rew["credits"])], "good")
+					emit_event("victory_fanfare", {})
+			else:
+				crawler["credits"] = int(crawler["credits"]) + 45
+				crawler["scrap"] = minf(float(crawler["max_scrap"]), float(crawler["scrap"]) + 25.0)
+				push_notification("Cleared every supply cache at %s (+45 Cr, +25 Scrap)!" % String(poi["name"]), "good")
+			break
+
+func offload_container_to_crawler(container: Dictionary) -> int:
+	if container.is_empty():
+		return 0
+	var moved_stacks: int = 0
+	var items: Array = container["items"]
+	for i in range(items.size() - 1, -1, -1):
+		var it: Dictionary = items[i]
+		var spec: Dictionary = GameData.GRID_ITEM_SPECS[it["kind"]]
+		if not bool(spec["depositable"]):
+			continue
+		var qty: int = int(it["qty"])
+		var taken: int = qty
+		match String(it["kind"]):
+			"scrap":
+				var sp: float = maxf(0.0, float(crawler["max_scrap"]) - float(crawler["scrap"]))
+				taken = mini(qty, int(floor(sp)))
+				crawler["scrap"] = float(crawler["scrap"]) + float(taken)
+			"timber": crawler["timber"] = float(crawler["timber"]) + float(taken)
+			"alloy": crawler["alloy"] = float(crawler["alloy"]) + float(taken)
+			"cloth": crawler["cloth"] = float(crawler["cloth"]) + float(taken)
+			"fuel":
+				var sp: float = maxf(0.0, float(crawler["max_fuel"]) - float(crawler["fuel"]))
+				taken = mini(qty, int(floor(sp)))
+				crawler["fuel"] = float(crawler["fuel"]) + float(taken)
+			"biofuel":
+				var sp: float = maxf(0.0, float(crawler["max_biofuel"]) - float(crawler["biofuel"]))
+				taken = mini(qty, int(floor(sp)))
+				crawler["biofuel"] = float(crawler["biofuel"]) + float(taken)
+			"water":
+				var sp: float = maxf(0.0, float(crawler["max_water_reserve"]) - float(crawler["water_reserve"]))
+				taken = mini(qty, int(floor(sp)))
+				crawler["water_reserve"] = float(crawler["water_reserve"]) + float(taken)
+			"food":
+				var sp: float = maxf(0.0, float(crawler["max_food_reserve"]) - float(crawler["food_reserve"]))
+				taken = mini(qty, int(floor(sp)))
+				crawler["food_reserve"] = float(crawler["food_reserve"]) + float(taken)
+			"relic":
+				crawler["relics"] = int(crawler["relics"]) + taken
+				crawler["credits"] = int(crawler["credits"]) + taken * 25
+		if taken > 0:
+			moved_stacks += 1
+			it["qty"] = qty - taken
+			if int(it["qty"]) <= 0:
+				items.remove_at(i)
+	if moved_stacks > 0:
+		push_notification("Offloaded %d cargo stacks into Crawler stores!" % moved_stacks, "good")
+		emit_event("ui_sound", {"kind": "loot"})
+	return moved_stacks
+
+func _sync_quests() -> void:
+	for q in quests:
+		match String(q["id"]):
+			"first_crawl": q["progress"] = int(stats["buildings_completed"])
+			"scavenge_wrecks": q["progress"] = int(stats["caches_harvested"])
+			"forge_gear": q["progress"] = int(stats["items_crafted"])
+			"outpost_trade": q["progress"] = int(stats["trades_completed"])
+			"hunt_threats": q["progress"] = int(stats["enemies_defeated"])
+			"expand_chassis": q["progress"] = int(crawler["tier"])
+			"colossus_tier": q["progress"] = int(crawler["tier"])
+
+func claim_quest(qid: String) -> bool:
+	for q in quests:
+		if q["id"] == qid and not bool(q["claimed"]) and int(q["progress"]) >= int(q["target"]):
+			q["claimed"] = true
+			var r: Dictionary = q["reward"]
+			crawler["credits"] = int(crawler["credits"]) + int(r["credits"])
+			crawler["scrap"] = minf(float(crawler["max_scrap"]), float(crawler["scrap"]) + float(r["scrap"]))
+			crawler["fuel"] = minf(float(crawler["max_fuel"]), float(crawler["fuel"]) + float(r["fuel"]))
+			crawler["relics"] = int(crawler["relics"]) + int(r["relics"])
+			push_notification("Contract Claimed: %s (+%d Cr, +%d Scrap, +%dL Gas)!" % [String(q["title"]), int(r["credits"]), int(r["scrap"]), int(r["fuel"])], "good")
+			emit_event("victory_fanfare", {})
+			return true
+	return false
+
+# ─── JSON Save / Load (Bonus Native Godot Persistence!) ───────────────────────
+
+func save_to_disk() -> bool:
+	var payload := {
+		"version": "1.0.0",
+		"time_of_day": time_of_day,
+		"days_elapsed": days_elapsed,
+		"crawler": crawler,
+		"player": player,
+		"weather": weather,
+		"stats": stats,
+		"modules": modules,
+		"pockets": pockets,
+		"worn_backpack": worn_backpack,
+		"deployed_backpacks": deployed_backpacks,
+		"quests": quests,
+	}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(payload, "  "))
+	f.close()
+	push_notification("Expedition progress saved.", "good")
+	return true
+
+func load_from_disk() -> bool:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return false
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return false
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	time_of_day = float(parsed.get("time_of_day", 0.28))
+	days_elapsed = int(parsed.get("days_elapsed", 1))
+	crawler.merge(parsed.get("crawler", {}), true)
+	player.merge(parsed.get("player", {}), true)
+	weather.merge(parsed.get("weather", {}), true)
+	stats.merge(parsed.get("stats", {}), true)
+	if parsed.has("modules"):
+		modules.clear()
+		for m in parsed["modules"]:
+			modules.append(m)
+	if parsed.has("pockets"):
+		pockets = parsed["pockets"]
+	if parsed.has("worn_backpack"):
+		worn_backpack = parsed["worn_backpack"]
+	if parsed.has("deployed_backpacks"):
+		deployed_backpacks.clear()
+		for dp in parsed["deployed_backpacks"]:
+			deployed_backpacks.append(dp)
+	recompute_crawler_caps()
+	emit_event("chassis_upgraded", {})
+	emit_event("modules_changed", {})
+	push_notification("Expedition save loaded (Day %d)." % days_elapsed, "good")
+	return true

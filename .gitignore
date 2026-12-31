@@ -1,5 +1,7 @@
-node_modules/
-dist/
+.godot/
+build/
+release/
+*.import
+blender_scripts/__pycache__/
+*.pyc
 .DS_Store
-*.log
-.vite/

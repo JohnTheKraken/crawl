@@ -15,8 +15,8 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 REPO_ROOT = "/home/antigravity/JohnTheKraken/crawl"
-MODELS_DIR = os.path.join(REPO_ROOT, "public", "models")
-VFX_DIR = os.path.join(REPO_ROOT, "public", "vfx")
+MODELS_DIR = os.path.join(REPO_ROOT, "assets", "models")
+VFX_DIR = os.path.join(REPO_ROOT, "assets", "vfx")
 PREVIEW_DIR = (
     "/home/antigravity/.gemini/jetski/brain/v1/default/"
     "jetski_remote_agents_3p_devbox/a5059039-a9dd-47e8-81a2-d864fdd6cdd0/scratch/previews"
@@ -85,6 +85,8 @@ def get_palette() -> dict[str, bpy.types.Material]:
         "copper": _make_pbr_mat("OxidizedCopper", (0.68, 0.34, 0.17), metallic=0.82, roughness=0.38),
         "hazard_yellow": _make_pbr_mat("HazardYellow", (0.82, 0.56, 0.09), metallic=0.25, roughness=0.55),
         "hazard_black": _make_pbr_mat("HazardBlack", (0.07, 0.075, 0.08), metallic=0.25, roughness=0.65),
+        "painted_hull": _make_pbr_mat("PaintedHull", (0.42, 0.34, 0.22), metallic=0.35, roughness=0.60),
+        "bunker_concrete": _make_pbr_mat("BunkerConcrete", (0.52, 0.47, 0.41), metallic=0.02, roughness=0.84),
         "charred": _make_pbr_mat("CharredSteel", (0.07, 0.06, 0.055), metallic=0.35, roughness=0.90),
         "rubber": _make_pbr_mat("TireRubber", (0.06, 0.06, 0.065), metallic=0.04, roughness=0.92),
         # Organic, Wood, Cloth, Leather & Bone
@@ -102,6 +104,8 @@ def get_palette() -> dict[str, bpy.types.Material]:
         "sandstone": _make_pbr_mat("RedSandstone", (0.54, 0.28, 0.16), metallic=0.02, roughness=0.93),
         "sandstone_dark": _make_pbr_mat("DarkSandstone", (0.37, 0.19, 0.11), metallic=0.02, roughness=0.95),
         "sandstone_light": _make_pbr_mat("OchreSandstone", (0.70, 0.46, 0.26), metallic=0.02, roughness=0.91),
+        "basalt": _make_pbr_mat("VolcanicBasalt", (0.16, 0.15, 0.155), metallic=0.05, roughness=0.84),
+        "salt_crust": _make_pbr_mat("SaltCrust", (0.78, 0.67, 0.51), metallic=0.0, roughness=0.86),
         "palm_bark": _make_pbr_mat("PalmBark", (0.32, 0.21, 0.12), metallic=0.0, roughness=0.94),
         "palm_leaf": _make_pbr_mat("PalmLeaf", (0.18, 0.36, 0.14), metallic=0.02, roughness=0.72),
         "palm_leaf_dry": _make_pbr_mat("PalmLeafDry", (0.38, 0.42, 0.17), metallic=0.02, roughness=0.78),
@@ -124,30 +128,30 @@ def get_palette() -> dict[str, bpy.types.Material]:
         "wurm_hide": _make_pbr_mat("WurmHide", (0.36, 0.20, 0.11), metallic=0.08, roughness=0.76),
         "wurm_armor": _make_pbr_mat("WurmArmor", (0.20, 0.12, 0.08), metallic=0.24, roughness=0.52),
         "wurm_fang": _make_pbr_mat("WurmFang", (0.86, 0.78, 0.62), metallic=0.05, roughness=0.36),
-        # Emissives (glow dramatically under ACES filmic tone mapping!)
+        # Emissives (glow dramatically under Godot 4 Forward+ ACES + Bloom!)
         "glow_amber": _make_pbr_mat(
             "GlowAmber", (1.0, 0.70, 0.18), metallic=0.0, roughness=0.2,
-            emission=(1.0, 0.66, 0.14), emission_strength=3.2,
+            emission=(1.0, 0.66, 0.14), emission_strength=3.4,
         ),
         "glow_ember": _make_pbr_mat(
             "GlowEmber", (1.0, 0.34, 0.06), metallic=0.0, roughness=0.25,
-            emission=(1.0, 0.30, 0.04), emission_strength=4.0,
+            emission=(1.0, 0.30, 0.04), emission_strength=4.2,
         ),
         "glow_cyan": _make_pbr_mat(
             "GlowCyan", (0.22, 0.92, 1.0), metallic=0.0, roughness=0.18,
-            emission=(0.18, 0.88, 1.0), emission_strength=3.6,
+            emission=(0.18, 0.88, 1.0), emission_strength=3.8,
         ),
         "glow_green": _make_pbr_mat(
             "GlowGreen", (0.18, 0.95, 0.56), metallic=0.0, roughness=0.2,
-            emission=(0.15, 0.92, 0.52), emission_strength=3.0,
+            emission=(0.15, 0.92, 0.52), emission_strength=3.2,
         ),
         "glow_red": _make_pbr_mat(
             "GlowRed", (1.0, 0.18, 0.10), metallic=0.0, roughness=0.2,
-            emission=(1.0, 0.16, 0.08), emission_strength=3.6,
+            emission=(1.0, 0.16, 0.08), emission_strength=3.8,
         ),
         "glow_gold": _make_pbr_mat(
             "GlowGold", (1.0, 0.82, 0.28), metallic=0.3, roughness=0.18,
-            emission=(1.0, 0.76, 0.20), emission_strength=4.2,
+            emission=(1.0, 0.76, 0.20), emission_strength=4.4,
         ),
     }
 
@@ -157,20 +161,19 @@ def apply_box_uvs(bm: bmesh.types.BMesh, uv_scale: float | None = None):
     bm.faces.ensure_lookup_table()
     if not bm.verts:
         return
-    # Auto-adapt UV density so tiny weapons (~0.5m) and colossal structures (~20m) both show crisp PBR micro-detail!
     if uv_scale is None:
         xs = [v.co.x for v in bm.verts]
         ys = [v.co.y for v in bm.verts]
         zs = [v.co.z for v in bm.verts]
         span = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs), 0.1)
         if span < 0.7:
-            uv_scale = 2.6  # Close-up weapon / handheld detail
+            uv_scale = 2.6
         elif span < 3.5:
-            uv_scale = 0.85  # Characters, crates, backpacks
+            uv_scale = 0.85
         elif span < 12.0:
-            uv_scale = 0.38  # Deck modules & vehicles
+            uv_scale = 0.38
         else:
-            uv_scale = 0.18  # Megastructures & landmarks
+            uv_scale = 0.18
 
     uv_layer = bm.loops.layers.uv.verify()
     for face in bm.faces:
@@ -194,9 +197,12 @@ def _link_obj(obj: bpy.types.Object, parent: bpy.types.Object | None = None):
     return obj
 
 
-def _apply_smooth(mesh: bpy.types.Mesh, smooth: bool = True):
+def _apply_smooth(mesh: bpy.types.Mesh, smooth: bool = True, auto_angle_deg: float = 42.0):
     if smooth:
         mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+        if hasattr(mesh, "use_auto_smooth"):
+            mesh.use_auto_smooth = True
+            mesh.auto_smooth_angle = math.radians(auto_angle_deg)
     mesh.update()
 
 
@@ -206,22 +212,24 @@ def add_box(
     pos_t: tuple[float, float, float] = (0, 0, 0),
     rot_b: tuple[float, float, float] = (0, 0, 0),
     mat: bpy.types.Material | None = None,
-    bevel: float = 0.0,
-    bevel_segments: int = 1,
+    bevel: float = -1.0,
+    bevel_segments: int = 2,
     parent: bpy.types.Object | None = None,
 ) -> bpy.types.Object:
-    """Create a box with Three.js dimensions (sx, sy_up, sz) at Three.js pos (tx, ty, tz)."""
+    """Create a beveled industrial box with Three.js/Godot dimensions (sx, sy_up, sz)."""
     sx, sy, sz = size
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=(sx, sz, sy), verts=bm.verts)
-    if bevel > 0.0:
-        max_b = min(sx, sy, sz) * 0.35
+    min_dim = min(sx, sy, sz)
+    eff_bevel = min(max(min_dim * 0.045, 0.004), 0.07) if bevel < 0.0 else bevel
+    if eff_bevel > 0.0:
+        max_b = min_dim * 0.34
         bmesh.ops.bevel(
             bm,
             geom=list(bm.edges),
-            offset=min(bevel, max_b),
-            segments=bevel_segments,
+            offset=min(eff_bevel, max_b),
+            segments=max(1, bevel_segments),
             affect="EDGES",
             clamp_overlap=True,
         )
@@ -230,7 +238,7 @@ def add_box(
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
-    _apply_smooth(mesh, smooth=(bevel > 0.0 and bevel_segments >= 2))
+    _apply_smooth(mesh, smooth=(eff_bevel > 0.0), auto_angle_deg=38.0)
     obj = bpy.data.objects.new(name, mesh)
     obj.location = to_b(*pos_t)
     obj.rotation_euler = Euler(rot_b, "XYZ")
@@ -246,31 +254,34 @@ def add_cylinder(
     height: float,
     pos_t: tuple[float, float, float] = (0, 0, 0),
     rot_b: tuple[float, float, float] = (0, 0, 0),
-    segments: int = 14,
+    segments: int = 20,
     mat: bpy.types.Material | None = None,
-    bevel: float = 0.0,
+    bevel: float = -1.0,
     smooth: bool = True,
     cap_ends: bool = True,
     parent: bpy.types.Object | None = None,
 ) -> bpy.types.Object:
-    """Create a vertical (along Blender Z / Three.js Y) cylinder/cone at Three.js pos."""
+    """Create a smooth high-detail vertical cylinder/cone at Three.js/Godot pos."""
     bm = bmesh.new()
+    segs = max(segments, 18) if smooth else max(segments, 10)
     bmesh.ops.create_cone(
         bm,
         cap_ends=cap_ends,
         cap_tris=False,
-        segments=segments,
+        segments=segs,
         radius1=r_bot,
         radius2=r_top,
         depth=height,
     )
-    if bevel > 0.0 and cap_ends:
+    max_r = max(r_top, r_bot)
+    eff_bevel = min(height * 0.05, max_r * 0.06, 0.05) if (bevel < 0.0 and cap_ends and max_r > 0.02) else max(0.0, bevel)
+    if eff_bevel > 0.0 and cap_ends:
         cap_edges = [e for e in bm.edges if len(e.link_faces) == 2 and abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-4]
         if cap_edges:
             bmesh.ops.bevel(
                 bm,
                 geom=cap_edges,
-                offset=min(bevel, height * 0.25, max(r_top, r_bot) * 0.3),
+                offset=min(eff_bevel, height * 0.25, max_r * 0.28),
                 segments=1,
                 affect="EDGES",
                 clamp_overlap=True,
@@ -280,7 +291,7 @@ def add_cylinder(
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
-    _apply_smooth(mesh, smooth=smooth)
+    _apply_smooth(mesh, smooth=smooth, auto_angle_deg=44.0)
     obj = bpy.data.objects.new(name, mesh)
     obj.location = to_b(*pos_t)
     obj.rotation_euler = Euler(rot_b, "XYZ")

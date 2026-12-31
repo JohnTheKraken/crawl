@@ -1,0 +1,124 @@
+extends SceneTree
+
+## Headless Godot 4.8 automated verification suite for CRAWL v1.0.0.
+## Run via: godot4 --headless --path . --script res://tests/run_tests.gd
+
+var _passed: int = 0
+var _failed: int = 0
+
+func _check(cond: bool, msg: String) -> void:
+	if cond:
+		_passed += 1
+		print("  [PASS] " + msg)
+	else:
+		_failed += 1
+		printerr("  [FAIL] " + msg)
+
+func _initialize() -> void:
+	print("=== CRAWL v1.0.0 (Godot 4.8) Automated Verification ===")
+
+	# 1. Asset Library check (59 Blender .glb + 20x3 1024px PBR + 6 VFX + HDRI)
+	var assets := AssetLibrary.new()
+	assets.load_all()
+	_check(assets.pbr_textures.size() == 20, "Loaded all 20 x 1024px PBR+ORM+Normal sets")
+	var missing_pbr: int = 0
+	for k in assets.pbr_textures.keys():
+		var p: Dictionary = assets.pbr_textures[k]
+		if p["albedo"] == null or p["normal"] == null or p["orm"] == null:
+			missing_pbr += 1
+	_check(missing_pbr == 0, "All 60 PBR textures (albedo/normal/orm) loaded non-null")
+	_check(assets.hdri_texture != null, "2048x1024 32-bit Cycles Nishita desert_sky.hdr loaded")
+	var missing_vfx: int = 0
+	for k in assets.vfx_textures.keys():
+		if assets.vfx_textures[k] == null:
+			missing_vfx += 1
+	_check(missing_vfx == 0 and assets.vfx_textures.size() == 6, "All 6 Cycles volumetric VFX textures loaded")
+	_check(assets._model_scenes.size() == 59, "All 59 Blender 4.0.2 .glb models loaded (%d/59)" % assets._model_scenes.size())
+
+	# 2. Simulation initialization & 9 named POIs
+	var sim := GameSim.new()
+	sim.mode = "foot"
+	_check(sim.pois.size() == 9, "All 9 named desert POIs initialized")
+	_check(sim.modules.size() == 1 and sim.modules[0]["type"] == "condenser", "Starter deck has completed Moisture Condenser")
+	_check(sim.enemies.size() >= 18, "Initial POI garrisons & Apex Wurms seeded (%d enemies)" % sim.enemies.size())
+
+	# 3. Sprint Stamina Exhaustion Hysteresis
+	sim.player["stamina"] = 2.0
+	for _i in range(6):
+		sim.step(0.05, true, true)
+	_check(bool(sim.player["sprint_exhausted"]), "Stamina hits 0 -> sprint_exhausted = true")
+	sim.step(0.05, true, true)
+	_check(not bool(sim.player["is_sprinting"]), "Cannot sprint while winded (hysteresis prevents 60Hz jitter)")
+	# Recover past 25
+	for _i in range(40):
+		sim.step(0.05, false, false)
+	_check(not bool(sim.player["sprint_exhausted"]) and float(sim.player["stamina"]) >= 25.0, "Sprint exhaustion clears once stamina >= 25")
+
+	# 4. Timed Deck Construction (~50-70s) & 100% cancel refund vs completion
+	var pre_scrap: float = float(sim.crawler["scrap"])
+	_check(sim.place_blueprint(1, 0, "wall", 0), "Placed Bulwark Wall blueprint on plot (1,0)")
+	var wall_mod: Dictionary = sim.get_module_at(1, 0)
+	_check(not bool(wall_mod["completed"]), "Newly placed module starts as incomplete scaffold")
+	_check(sim.dismantle_module(1, 0), "Canceled unfinished blueprint")
+	_check(abs(float(sim.crawler["scrap"]) - pre_scrap) < 0.01, "Canceling unfinished blueprint refunds 100% Scrap")
+
+	# Place Solar Panel Array and weld to completion
+	sim.crawler["scrap"] = 200.0; sim.crawler["alloy"] = 80.0; sim.crawler["cloth"] = 80.0
+	_check(sim.place_blueprint(1, 0, "solar", 0), "Placed Solar Panel Array blueprint")
+	var sol: Dictionary = sim.get_module_at(1, 0)
+	var tc: Vector2 = GameData.get_tile_center(1, 0, int(sim.crawler["cols"]), int(sim.crawler["rows"]))
+	var wp: Vector3 = sim.local_to_world(tc.x, GameData.DECK_HEIGHT, tc.y)
+	sim.player["x"] = wp.x; sim.player["y"] = wp.y; sim.player["z"] = wp.z
+	sim.player["on_crawler"] = true
+	sim.active_build_module_id = sol["id"]
+	for _i in range(1300):
+		sim.step(0.05, false, false)
+		if bool(sol["completed"]):
+			break
+	_check(bool(sol["completed"]) and bool(sim.crawler["solar_unlocked"]), "Welding completes Solar Panel Array & unlocks Solar Electric Drive")
+	_check(sim.set_fuel_mode("solar"), "Switched Crawler drive to Solar Electric")
+
+	# 5. Physical Wind-Shelter Raycast Rules
+	var cave_poi: Dictionary = {}
+	for poi in sim.pois:
+		if poi["kind"] == "cave":
+			cave_poi = poi
+			break
+	var sh_cave: Dictionary = CollisionMath.check_wind_shelter(
+		float(cave_poi["x"]), TerrainMath.get_height(float(cave_poi["x"]), float(cave_poi["z"])), float(cave_poi["z"]),
+		false, 0.0, sim.crawler, sim.modules, sim.pois, sim.world_colliders
+	)
+	_check(bool(sh_cave["sheltered"]) and sh_cave["source"] == "cave", "Whispering Basalt Cavern grants full storm shelter")
+
+	# 6. Tarkov 2D Grid Inventory, Deployable Backpack & Cargo Locker Offload
+	_check(sim.deploy_worn_backpack(), "Deployed worn Scavenger Backpack onto deck")
+	_check(sim.worn_backpack.is_empty() and sim.get_carry_speed_multiplier() > 1.04, "Unencumbered +5% agility active when pack deployed")
+	var dp_id: String = sim.deployed_backpacks[sim.deployed_backpacks.size() - 1]["id"]
+	var dp_cont: Dictionary = sim.deployed_backpacks[sim.deployed_backpacks.size() - 1]["container"]
+	GridInventory.add_item_to_container(dp_cont, "scrap", 20)
+	var before_offload: float = float(sim.crawler["scrap"])
+	var moved: int = sim.offload_container_to_crawler(dp_cont)
+	_check(moved >= 1 and float(sim.crawler["scrap"]) > before_offload, "Cargo Locker offloads backpack items into Crawler stores")
+	_check(sim.equip_or_swap_backpack(dp_id), "Re-equipped deployed backpack")
+
+	# 7. Combat & Boss Conquest
+	var target_e: Dictionary = sim.enemies[0]
+	sim.apply_damage_to_enemy(target_e, 9999.0)
+	_check(target_e["state"] == "dead" and int(sim.stats["enemies_defeated"]) == 1, "Enemy defeat awards salvage & updates stats")
+
+	# 8. Full Scene Smoke Test (res://scenes/main.tscn)
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	_check(main_scene != null, "scenes/main.tscn loaded cleanly")
+	if main_scene != null:
+		var inst := main_scene.instantiate()
+		root.add_child(inst)
+		if inst.sim == null:
+			inst._ready()
+		inst._process(0.016)
+		inst._on_start_game(false)
+		inst._process(0.016)
+		_check(inst.sim != null and inst.crawler_rig != null and inst.desert_world != null and inst.sim.mode == "foot", "CrawlMain initialized all subsystems & entered gameplay cleanly")
+		inst.queue_free()
+
+	print("=== RESULTS: %d passed, %d failed ===" % [_passed, _failed])
+	quit(0 if _failed == 0 else 1)

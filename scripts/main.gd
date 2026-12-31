@@ -1,0 +1,367 @@
+extends Node3D
+
+## Root orchestrator for CRAWL v1.0.0 (Blender 4.0.2 + Godot 4.8 Forward+).
+## Wires AssetLibrary, GameSim, DesertWorld, CrawlerRig, EntitiesManager, VfxManager,
+## PlayerFPS, SoundManager, and HudUI with exact Crawl keybindings & interact movement-halt.
+
+var assets: AssetLibrary
+var sim: GameSim
+var desert_world: DesertWorld
+var crawler_rig: CrawlerRig
+var entities_mgr: EntitiesManager
+var vfx_mgr: VfxManager
+var player_fps: PlayerFPS
+var sound_mgr: SoundManager
+var hud_ui: HudUI
+
+func _ready() -> void:
+	assets = AssetLibrary.new()
+	assets.load_all()
+
+	sim = GameSim.new()
+
+	desert_world = DesertWorld.new()
+	desert_world.name = "DesertWorld"
+	add_child(desert_world)
+	desert_world.setup(assets, sim)
+
+	crawler_rig = CrawlerRig.new()
+	crawler_rig.name = "CrawlerRig"
+	add_child(crawler_rig)
+	crawler_rig.setup(assets, sim)
+
+	entities_mgr = EntitiesManager.new()
+	entities_mgr.name = "EntitiesManager"
+	add_child(entities_mgr)
+	entities_mgr.setup(assets, sim)
+
+	vfx_mgr = VfxManager.new()
+	vfx_mgr.name = "VfxManager"
+	add_child(vfx_mgr)
+	vfx_mgr.setup(assets)
+
+	player_fps = PlayerFPS.new()
+	player_fps.name = "PlayerFPS"
+	add_child(player_fps)
+	player_fps.setup(sim, assets)
+
+	sound_mgr = SoundManager.new()
+	sound_mgr.name = "SoundManager"
+	add_child(sound_mgr)
+
+	hud_ui = HudUI.new()
+	hud_ui.name = "HudUI"
+	add_child(hud_ui)
+	hud_ui.setup(sim, player_fps)
+
+	hud_ui.request_start_game.connect(_on_start_game)
+	hud_ui.request_resume.connect(_on_resume)
+	hud_ui.request_new_expedition.connect(_on_new_expedition)
+	hud_ui.request_close_modal.connect(_close_modal_to_foot)
+	hud_ui.request_toggle_mute.connect(func(): sound_mgr.toggle_mute())
+	hud_ui.request_save_game.connect(func(): sim.save_to_disk())
+	hud_ui.request_quit_game.connect(func(): get_tree().quit())
+
+	crawler_rig.sync_from_sim(0.0)
+	entities_mgr.sync_all(0.0)
+	desert_world.update_atmosphere(Vector3(0.0, GameData.DECK_HEIGHT, 0.0))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if player_fps != null:
+			player_fps.halt_movement()
+
+func _on_start_game(load_save: bool) -> void:
+	if load_save:
+		sim.load_from_disk()
+		crawler_rig.rebuild_chassis()
+		crawler_rig.rebuild_modules()
+		entities_mgr.rebuild_all()
+	sim.mode = "foot"
+	player_fps.set_pointer_lock(true)
+	sound_mgr.play_sfx("horn", -5.0, 0.02)
+
+func _on_resume() -> void:
+	sim.mode = "foot"
+	player_fps.set_pointer_lock(true)
+
+func _on_new_expedition() -> void:
+	sim.reset_world()
+	sim.mode = "foot"
+	crawler_rig.rebuild_chassis()
+	crawler_rig.rebuild_modules()
+	entities_mgr.rebuild_all()
+	player_fps.halt_movement()
+	player_fps.set_pointer_lock(true)
+	sound_mgr.play_sfx("horn", -5.0, 0.02)
+
+func _open_modal(target_mode: String) -> void:
+	sim.mode = target_mode
+	sim.crawler["turn_input"] = 0.0
+	player_fps.set_pointer_lock(false)
+	hud_ui.force_refresh_modal()
+
+func _close_modal_to_foot() -> void:
+	sim.mode = "foot"
+	sim.active_cache_node_id = ""
+	sim.cargo_locker_open = false
+	hud_ui.held_item_id = ""
+	hud_ui.held_src_id = ""
+	player_fps.set_pointer_lock(true)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		player_fps.handle_mouse_motion((event as InputEventMouseMotion).relative)
+		return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed and (sim.mode in ["foot", "helm", "cannon"]) and not player_fps.pointer_locked:
+				player_fps.set_pointer_lock(true)
+				return
+			player_fps.firing_held = mb.pressed
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and sim.mode == "inventory":
+			hud_ui.held_item_id = ""
+			hud_ui.held_src_id = ""
+			hud_ui.force_refresh_modal()
+		return
+
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		var code: Key = ke.physical_keycode
+		if ke.echo:
+			return # Ignore OS key-repeat so held WASD never restarts movement after interact halt!
+
+		if not ke.pressed:
+			player_fps.keys_held.erase(code)
+			return
+
+		# ESC handling
+		if code == KEY_ESCAPE:
+			if sim.mode in ["build", "armory", "smithy", "inventory", "trade", "ledger"]:
+				_close_modal_to_foot()
+			elif sim.mode == "helm" or sim.mode == "cannon":
+				sim.mode = "foot"
+				sim.active_cannon_module_id = ""
+				player_fps.halt_movement()
+				player_fps.set_pointer_lock(true)
+			elif sim.mode == "foot":
+				_open_modal("paused")
+			elif sim.mode == "paused":
+				_on_resume()
+			return
+
+		if sim.mode == "title" or sim.mode == "gameover" or sim.mode == "paused":
+			return
+
+		# Modal toggle shortcuts
+		if code == KEY_TAB and sim.mode in ["foot", "helm", "ledger"]:
+			if sim.mode == "ledger":
+				_close_modal_to_foot()
+			else:
+				_open_modal("ledger")
+			get_viewport().set_input_as_handled()
+			return
+
+		if code == KEY_B and sim.mode in ["foot", "helm", "build"]:
+			if sim.mode == "build":
+				_close_modal_to_foot()
+			elif bool(sim.player["on_crawler"]):
+				var loc: Vector3 = sim.world_to_local(float(sim.player["x"]), float(sim.player["y"]), float(sim.player["z"]))
+				var tile: Vector2i = sim.get_tile_at_local(loc.x, loc.z)
+				if tile.x >= 0:
+					sim.selected_plot = tile
+				_open_modal("build")
+			else:
+				sim.push_notification("Board your Crawler deck to open the Deck Architect.", "warn")
+			return
+
+		if code == KEY_I and sim.mode in ["foot", "helm", "inventory"]:
+			if sim.mode == "inventory":
+				_close_modal_to_foot()
+			else:
+				sim.active_cache_node_id = ""
+				sim.cargo_locker_open = bool(sim.player["on_crawler"])
+				_open_modal("inventory")
+			return
+
+		if code == KEY_R and sim.mode == "inventory":
+			if hud_ui.held_item_id != "":
+				hud_ui.held_rotated = not hud_ui.held_rotated
+				sound_mgr.play_sfx("ui_hit", -6.0)
+				hud_ui.force_refresh_modal()
+			return
+
+		if code == KEY_G and sim.mode in ["foot", "inventory"]:
+			sim.deploy_worn_backpack()
+			if sim.mode == "inventory":
+				hud_ui.force_refresh_modal()
+			return
+
+		# Helm throttle step
+		if sim.mode == "helm":
+			if code == KEY_W or code == KEY_UP:
+				var mx: int = sim.get_max_throttle_for_mode()
+				sim.crawler["throttle"] = mini(mx, int(sim.crawler["throttle"]) + 1)
+				sound_mgr.play_sfx("ui_hit", -6.0)
+			elif code == KEY_S or code == KEY_DOWN:
+				sim.crawler["throttle"] = maxi(-1, int(sim.crawler["throttle"]) - 1)
+				sound_mgr.play_sfx("ui_hit", -6.0)
+			elif code == KEY_E:
+				sim.mode = "foot"
+				player_fps.halt_movement()
+			elif code == KEY_V:
+				sim.cycle_fuel_mode()
+			elif code == KEY_H:
+				sound_mgr.play_sfx("horn", -4.0, 0.02)
+			elif code in [KEY_A, KEY_D, KEY_LEFT, KEY_RIGHT]:
+				player_fps.keys_held[code] = true
+			return
+
+		if sim.mode == "cannon":
+			if code == KEY_E:
+				sim.mode = "foot"
+				sim.active_cannon_module_id = ""
+				player_fps.halt_movement()
+			return
+
+		if sim.mode != "foot":
+			return
+
+		# Foot mode actions
+		match code:
+			KEY_E:
+				_handle_interact()
+				return
+			KEY_F:
+				if player_fps.current_interact.get("kind") == "scaffold":
+					player_fps.halt_movement()
+					sim.active_build_module_id = String(player_fps.current_interact["id"])
+					sim.push_notification("Welding deck structure...", "info")
+				else:
+					sim.weld_hull_field()
+				return
+			KEY_V: sim.cycle_fuel_mode(); return
+			KEY_Q: sim.drink_water(); return
+			KEY_C: sim.eat_food(); return
+			KEY_X: sim.use_medkit(); return
+			KEY_H: sound_mgr.play_sfx("horn", -4.0, 0.02); return
+			KEY_R: sim.start_reload(); return
+			KEY_M: sound_mgr.toggle_mute(); return
+			KEY_1: _select_weapon_slot(0); return
+			KEY_2: _select_weapon_slot(1); return
+			KEY_3: _select_weapon_slot(2); return
+			KEY_4: _select_weapon_slot(3); return
+			KEY_F5: sim.save_to_disk(); return
+
+		player_fps.keys_held[code] = true
+
+func _select_weapon_slot(idx: int) -> void:
+	if idx < 0 or idx >= GameData.WEAPON_ORDER.size():
+		return
+	var wid: String = GameData.WEAPON_ORDER[idx]
+	if wid in sim.player["unlocked_weapons"]:
+		sim.craft_or_equip_weapon(wid)
+
+func _handle_interact() -> void:
+	var target: Dictionary = player_fps.current_interact
+	if target.is_empty():
+		return
+	# Always halt player movement immediately on interaction!
+	player_fps.halt_movement()
+
+	match String(target["kind"]):
+		"backpack":
+			sim.active_ground_pack_id = String(target["id"])
+			sim.active_cache_node_id = ""
+			sim.cargo_locker_open = bool(sim.player["on_crawler"])
+			_open_modal("inventory")
+		"helm":
+			sim.mode = "helm"
+			sim.push_notification("At the Helm. [W/S] Throttle · [A/D] Steer · [E] Step Off.", "info")
+		"cargo_locker":
+			sim.active_cache_node_id = ""
+			sim.cargo_locker_open = true
+			_open_modal("inventory")
+		"scaffold":
+			var mid: String = String(target["id"])
+			if sim.active_build_module_id == mid:
+				sim.active_build_module_id = ""
+				sim.push_notification("Paused construction (progress saved).", "info")
+			else:
+				sim.active_build_module_id = mid
+				sim.push_notification("Welding deck structure...", "info")
+		"module":
+			var mod: Dictionary = sim.get_module_by_id(String(target["id"]))
+			if mod.is_empty():
+				return
+			match String(mod["type"]):
+				"cannon":
+					sim.active_cannon_module_id = mod["id"]
+					player_fps.cannon_yaw = float(mod["turret_yaw"])
+					player_fps.cannon_pitch = float(mod["turret_pitch"])
+					sim.mode = "cannon"
+				"armory": _open_modal("armory")
+				"smithy": _open_modal("smithy")
+				"cargo":
+					sim.active_cache_node_id = ""
+					sim.cargo_locker_open = true
+					_open_modal("inventory")
+				_:
+					sim.interact_with_module(mod)
+		"empty_plot":
+			sim.selected_plot = target["plot"]
+			_open_modal("build")
+		"node":
+			for n in sim.nodes:
+				if n["id"] == String(target["id"]):
+					sim.open_cache_node(n)
+					player_fps.set_pointer_lock(false)
+					hud_ui.force_refresh_modal()
+					break
+		"trade":
+			_open_modal("trade")
+
+func _process(dt: float) -> void:
+	if sim == null or player_fps == null:
+		return
+	var delta_crawler: Dictionary = sim.step(dt, player_fps.is_wants_sprint(), player_fps.is_move_input_active())
+	player_fps.update_controller(dt, delta_crawler)
+
+	# Consume simulation events for VFX, audio & structural rebuilds
+	for evt in sim.frame_events:
+		match String(evt["type"]):
+			"modules_changed": crawler_rig.rebuild_modules()
+			"chassis_upgraded":
+				crawler_rig.rebuild_chassis()
+				crawler_rig.rebuild_modules()
+			"rifle_shot": sound_mgr.play_sfx("rifle", -4.0)
+			"enemy_shot": sound_mgr.play_sfx("rifle", -11.0, 0.12)
+			"cannon_shot":
+				sound_mgr.play_sfx("cannon", -2.0)
+				vfx_mgr.spawn_flash_light(evt["origin"], Color(1.0, 0.65, 0.2), 8.0, 22.0, 0.16)
+			"explosion":
+				sound_mgr.play_sfx("explosion", -3.0)
+				vfx_mgr.spawn_explosion(evt["pos"], float(evt.get("scale", 1.0)))
+			"spark_hit":
+				vfx_mgr.spawn_sparks(evt["pos"], 5, 0.8)
+			"weld_spark":
+				vfx_mgr.spawn_sparks(evt["pos"], 6, 0.7)
+			"construct_tick":
+				sound_mgr.play_sfx("construct_tick", -7.0, 0.12)
+			"footstep":
+				sound_mgr.play_sfx("step_metal" if bool(evt["on_metal"]) else "step_sand", -10.0, 0.1)
+			"victory_fanfare":
+				sound_mgr.play_sfx("victory", -3.0, 0.0)
+			"ui_sound":
+				sound_mgr.play_sfx("ui_" + String(evt["kind"]), -6.0, 0.04)
+	sim.frame_events.clear()
+
+	# Sync 3D world, Crawler, entities, VFX, audio & HUD
+	crawler_rig.sync_from_sim(dt)
+	entities_mgr.sync_all(dt)
+	vfx_mgr.update_vfx(dt, sim, crawler_rig)
+	desert_world.update_atmosphere(Vector3(float(sim.player["x"]), float(sim.player["y"]), float(sim.player["z"])))
+	sound_mgr.update_ambience(sim)
+	hud_ui.update_ui(dt)

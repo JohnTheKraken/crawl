@@ -16,7 +16,7 @@ import bpy
 from mathutils import Euler
 from common import PREVIEW_DIR, REPO_ROOT, reset_scene
 
-ENV_DIR = os.path.join(REPO_ROOT, "public", "env")
+ENV_DIR = os.path.join(REPO_ROOT, "assets", "env")
 os.makedirs(ENV_DIR, exist_ok=True)
 
 
@@ -26,9 +26,9 @@ def render_desert_hdri():
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.use_denoising = False
-    scene.cycles.samples = 16
-    scene.render.resolution_x = 1024
-    scene.render.resolution_y = 512
+    scene.cycles.samples = 24
+    scene.render.resolution_x = 2048
+    scene.render.resolution_y = 1024
     scene.render.film_transparent = False
 
     # 360-degree Equirectangular Panoramic Camera at origin

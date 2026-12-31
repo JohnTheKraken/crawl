@@ -7,12 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.1.0)'
+        description: 'Release tag (e.g. v1.0.0)'
         required: true
-        default: 'v0.1.0'
+        default: 'v1.0.0'
 
 permissions:
   contents: write
+
+env:
+  GODOT_VERSION: '4.8-stable'
+  GODOT_TEMPLATE_DIR: '4.8.stable'
 
 jobs:
   release:
@@ -21,24 +25,44 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Cache Godot 4.8 binary & export templates
+        id: godot-cache
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: npm
+          path: |
+            ~/.local/bin/godot4
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
 
-      - name: Install dependencies and build
+      - name: Install Godot 4.8 & Windows Export Templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
         run: |
-          npm ci
-          npm run typecheck
-          npx vite build --base=./
+          mkdir -p ~/.local/bin ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR} /tmp/godot_dl
+          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o /tmp/godot_dl/godot.zip
+          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o /tmp/godot_dl/templates.tpz
+          unzip -qo /tmp/godot_dl/godot.zip -d /tmp/godot_dl
+          mv /tmp/godot_dl/Godot_v${GODOT_VERSION}_linux.x86_64 ~/.local/bin/godot4
+          chmod +x ~/.local/bin/godot4
+          unzip -qo /tmp/godot_dl/templates.tpz -d /tmp/godot_dl/tpl
+          mv /tmp/godot_dl/tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/
+          rm -rf /tmp/godot_dl
+
+      - name: Import Godot assets, run tests & export Windows x86_64 build
+        run: |
+          ~/.local/bin/godot4 --version
+          ~/.local/bin/godot4 --headless --path . --import
+          ~/.local/bin/godot4 --headless --path . --script res://tests/run_tests.gd
+          mkdir -p build
+          ~/.local/bin/godot4 --headless --path . --export-release "Windows Desktop" build/Crawl.exe
+          ls -lh build/
 
       - name: Package Crawl-Portable.zip and update.json
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           mkdir -p release/_stage/Game
-          cp -r dist/* release/_stage/Game/
+          cp build/Crawl.exe release/_stage/Game/Crawl.exe
+          cp build/Crawl.pck release/_stage/Game/Crawl.pck
 
           (cd release/_stage && zip -rq ../Crawl-Portable.zip .)
           if [ -f crawl.jpg ]; then
@@ -56,11 +80,15 @@ jobs:
             "id": "crawl",
             "name": "Crawl",
             "version": "${VERSION}",
+            "runtime": "native",
+            "entry": "Crawl.exe",
+            "engine": "Godot 4.8 Forward+",
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "First-person desert mobile-base survival & modular tracked-platform game built with Three.js, Vite, and TypeScript",
-              "Command a slow-moving 2x2 to 4x4 tracked Crawler, build 7 deck modules, scavenge wrecks on foot, trade at outposts, and survive haboob sandstorms"
+              "Full native Windows rebuild of CRAWL in Blender 4.0.2 + Godot 4.8 Forward+ (Vulkan/D3D12)",
+              "SDFGI global illumination, Volumetric Fog haboobs, SSAO/SSIL/SSR, 4-cascade soft PCF shadows, and 2048px Cycles Nishita desert HDRI",
+              "59 beveled Blender 3D models, 20 seamless 1024x1024 PBR + OpenGL Normal + ORM material sets, Cycles volumetric VFX, and JSON save/load"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -83,7 +111,8 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Initial Kraken Games Studio release of Crawl
-          - Installable and playable directly inside Kraken Launcher" \
+              --notes "- Full native Windows rebuild of CRAWL in Blender 4.0.2 + Godot 4.8 Forward+ (Vulkan/D3D12)
+          - SDFGI, Volumetric Fog haboobs, SSAO/SSIL/SSR, 4-cascade soft shadows, 2048px Nishita HDRI, 20x 1024px PBR+ORM+Normal sets, and 59 beveled Blender models
+          - Packaged as Game/Crawl.exe + Game/Crawl.pck inside Crawl-Portable.zip for Kraken Launcher" \
               "${ASSETS[@]}"
           fi
