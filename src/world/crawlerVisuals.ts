@@ -14,7 +14,9 @@ import {
   RAMP_LENGTH,
   TILE_SIZE,
 } from '../game/types';
+import { GameAssets, ModelKey } from './assetLoader';
 import { ProceduralTextureSet } from './textures';
+import { VfxSystem } from './vfxSystem';
 
 export interface CannonVisualRef {
   moduleId: string;
@@ -43,7 +45,23 @@ export interface CrawlerVisuals {
   setCannonAim(moduleId: string, localYaw: number, pitch: number): void;
 }
 
-export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTextureSet): CrawlerVisuals {
+const SIMPLE_MODULE_KEY: Partial<Record<ModuleType, ModelKey>> = {
+  wall: 'mod_wall',
+  house: 'mod_house',
+  armory: 'mod_armory',
+  smithy: 'mod_smithy',
+  medbay: 'mod_medbay',
+  refinery: 'mod_refinery',
+  cargo: 'mod_cargo',
+  solar: 'mod_solar',
+};
+
+export function createCrawlerVisuals(
+  scene: THREE.Scene,
+  textures: ProceduralTextureSet,
+  assets: GameAssets,
+  vfx: VfxSystem,
+): CrawlerVisuals {
   const root = new THREE.Group();
   scene.add(root);
 
@@ -51,56 +69,29 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
   const plotPadsGroup = new THREE.Group();
   const modulesGroup = new THREE.Group();
   const gridOverlayGroup = new THREE.Group();
-  const exhaustGroup = new THREE.Group();
-  root.add(chassisGroup, plotPadsGroup, modulesGroup, gridOverlayGroup, exhaustGroup);
+  root.add(chassisGroup, plotPadsGroup, modulesGroup, gridOverlayGroup);
 
-  // Materials
-  const rustMat = new THREE.MeshStandardMaterial({ map: textures.rustPlate, roughness: 0.78, metalness: 0.52 });
-  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.7, metalness: 0.65 });
-  const streetMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.85, metalness: 0.42 });
-  const streetStripeMat = new THREE.MeshBasicMaterial({ color: 0xd99b38, transparent: true, opacity: 0.6 });
-  const hazardMat = new THREE.MeshStandardMaterial({ map: textures.hazard, roughness: 0.68, metalness: 0.35 });
-  const corrugatedMat = new THREE.MeshStandardMaterial({ map: textures.corrugated, roughness: 0.75, metalness: 0.5 });
-  const tarpMat = new THREE.MeshStandardMaterial({ map: textures.canvasTarp, roughness: 0.9, side: THREE.DoubleSide });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x875c36, roughness: 0.88, metalness: 0.05 });
-  const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x593a21, roughness: 0.9, metalness: 0.05 });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xc89b3c, roughness: 0.45, metalness: 0.75 });
-  const alloyMat = new THREE.MeshStandardMaterial({ color: 0x8fa3b0, roughness: 0.38, metalness: 0.82 });
-  const redCrossMat = new THREE.MeshBasicMaterial({ color: 0xee3b2b });
-  const blueTankMat = new THREE.MeshStandardMaterial({ color: 0x2f7eb8, roughness: 0.5, metalness: 0.35 });
-  const yellowTankMat = new THREE.MeshStandardMaterial({ color: 0xd9a226, roughness: 0.5, metalness: 0.4 });
-  const treadMat = new THREE.MeshStandardMaterial({ map: textures.tread, roughness: 0.88, metalness: 0.35 });
-  const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
-  const hearthMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a });
-  const armoryGlowMat = new THREE.MeshBasicMaterial({ color: 0xff7043 });
-  const solarCellMat = new THREE.MeshStandardMaterial({
-    color: 0x152b4f,
-    emissive: 0x091a36,
-    roughness: 0.22,
-    metalness: 0.78,
-  });
-  const solarGlowMat = new THREE.MeshBasicMaterial({ color: 0x38e2ff });
+  // Full 512px PBR Materials (Albedo + Roughness + Tangent-Space Normal Maps) for Crawler Hull, Deck & Roads
+  const rustMat = assets.makePbrMaterial('metal_rust', { repeatX: 3, repeatY: 3, color: 0xebd0ba, metalness: 0.56, normalScale: 1.2 });
+  const darkSteelMat = assets.makePbrMaterial('metal_gunmetal', { repeatX: 2, repeatY: 2, color: 0x6e757e, metalness: 0.76, normalScale: 0.95 });
+  const streetMat = assets.makePbrMaterial('metal_gunmetal', { repeatX: 4, repeatY: 16, color: 0x5c626a, metalness: 0.52, normalScale: 0.85 });
+  const streetStripeMat = new THREE.MeshBasicMaterial({ color: 0xd99b38, transparent: true, opacity: 0.72 });
+  const hazardMat = assets.makePbrMaterial('metal_hazard', { repeatX: 4, repeatY: 1, metalness: 0.42, normalScale: 0.95 });
+  const brassMat = assets.makePbrMaterial('metal_brass', { repeatX: 2, repeatY: 2, color: 0xf0d8a8, metalness: 0.84, normalScale: 0.75 });
+  const treadMat = assets.makePbrMaterial('metal_tread', { repeatX: 1, repeatY: 5, metalness: 0.48, normalScale: 1.45 });
 
   const helmLocalPos = new THREE.Vector3(0, DECK_HEIGHT, -50);
   const cargoLockerLocalPos = new THREE.Vector3(10.5, DECK_HEIGHT, 40);
   const cannonRefs = new Map<string, CannonVisualRef>();
-  const wheelMeshes: THREE.Mesh[] = [];
+  const wheelMeshes: THREE.Object3D[] = [];
   const exhaustStacks: THREE.Vector3[] = [];
-  const sailMeshes: THREE.Mesh[] = [];
-  const hearthMeshes: THREE.Mesh[] = [];
+  const trackDustAnchors: THREE.Vector3[] = [];
+  const sailMeshes: THREE.Object3D[] = [];
+  const smithyForgeLocals: THREE.Vector3[] = [];
 
-  interface SmokePuff {
-    mesh: THREE.Mesh;
-    vx: number;
-    vy: number;
-    vz: number;
-    life: number;
-    maxLife: number;
-  }
-  const smokePuffs: SmokePuff[] = [];
-  const smokeGeo = new THREE.DodecahedronGeometry(2.1, 0);
   let smokeTimer = 0;
-
+  let treadDustTimer = 0;
+  let emberTimer = 0;
   let builtCols = -1;
   let builtRows = -1;
   let builtModuleSignature = '';
@@ -117,6 +108,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     clearGroup(chassisGroup);
     wheelMeshes.length = 0;
     exhaustStacks.length = 0;
+    trackDustAnchors.length = 0;
 
     const halfW = getDeckHalfWidth(cols);
     const halfL = getDeckHalfLength(rows);
@@ -126,11 +118,14 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     const gridL = rows * TILE_SIZE;
     const bowApron = BOW_APRON;
 
-    // 1. MEGALITHIC STEEL MAIN DECK PLATE (300% scale: 86m x 86m Mk I up to 158m x 158m Mk V!)
-    const deckTex = textures.deckSteel.clone();
-    deckTex.needsUpdate = true;
-    deckTex.repeat.set(Math.round(deckW / 6), Math.round(deckL / 6));
-    const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.72, metalness: 0.55 });
+    // 1. MEGALITHIC STEEL MAIN DECK PLATE (512px PBR Diamond-Plate Grating + Normal & Roughness Maps!)
+    const deckMat = assets.makePbrMaterial('metal_deck', {
+      repeatX: Math.round(deckW / 6),
+      repeatY: Math.round(deckL / 6),
+      color: 0xd0d6dc,
+      metalness: 0.62,
+      normalScale: 1.35,
+    });
 
     const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 2.4, deckL), deckMat);
     mainDeck.position.set(0, DECK_HEIGHT - 1.2, 0);
@@ -138,7 +133,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     mainDeck.receiveShadow = true;
     chassisGroup.add(mainDeck);
 
-    // 1b. Broad City-Carrier Deck Avenues (10m-wide interior streets + 9.5m outer perimeter boulevards!)
+    // 1b. Broad City-Carrier Deck Avenues
     const streetW = 10.0;
     for (let c = 1; c < cols; c++) {
       const sx = -gridW / 2 + c * TILE_SIZE;
@@ -175,15 +170,17 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       const sideProm = new THREE.Mesh(new THREE.PlaneGeometry(promW, deckL - 1.6), streetMat);
       sideProm.rotation.x = -Math.PI / 2;
       sideProm.position.set(side * (halfW - promW / 2 - 0.5), DECK_HEIGHT + 0.018, 0);
+      sideProm.receiveShadow = true;
       chassisGroup.add(sideProm);
 
       const fbProm = new THREE.Mesh(new THREE.PlaneGeometry(deckW - 1.6, promW), streetMat);
       fbProm.rotation.x = -Math.PI / 2;
       fbProm.position.set(0, DECK_HEIGHT + 0.018, side * (halfL - promW / 2 - 0.5));
+      fbProm.receiveShadow = true;
       chassisGroup.add(fbProm);
     }
 
-    // Forward Command Bridge Apron (16m deep, 44m wide!)
+    // Forward Command Bridge Apron
     const apronW = Math.min(deckW, 44);
     const apron = new THREE.Mesh(new THREE.BoxGeometry(apronW, 2.4, bowApron), rustMat);
     apron.position.set(0, DECK_HEIGHT - 1.2, -halfL - bowApron / 2);
@@ -203,7 +200,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     underbelly.castShadow = true;
     chassisGroup.add(underbelly);
 
-    // 2. TITANIC TWIN CATERPILLAR TRACK PODS (13m tall, 11.5m wide!)
+    // 2. TITANIC TWIN CATERPILLAR TRACK PODS WITH BLENDER BOGIE ROAD-WHEELS
     const trackWidth = 11.5;
     const trackHeight = 13.0;
     const trackLength = deckL + bowApron + 11.0;
@@ -219,7 +216,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       pod.add(core);
 
       const frontDrum = new THREE.Mesh(
-        new THREE.CylinderGeometry(trackHeight * 0.5, trackHeight * 0.5, trackWidth + 0.4, 16),
+        new THREE.CylinderGeometry(trackHeight * 0.5, trackHeight * 0.5, trackWidth + 0.4, 18),
         treadMat,
       );
       frontDrum.rotation.z = Math.PI / 2;
@@ -229,7 +226,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       wheelMeshes.push(frontDrum);
 
       const rearDrum = new THREE.Mesh(
-        new THREE.CylinderGeometry(trackHeight * 0.5, trackHeight * 0.5, trackWidth + 0.4, 16),
+        new THREE.CylinderGeometry(trackHeight * 0.5, trackHeight * 0.5, trackWidth + 0.4, 18),
         treadMat,
       );
       rearDrum.rotation.z = Math.PI / 2;
@@ -243,109 +240,92 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       fender.castShadow = true;
       pod.add(fender);
 
+      // Detailed Blender Armored Track Bogie Road-Wheels
       const wheelCount = Math.max(6, rows * 3 + 2);
       for (let w = 0; w < wheelCount; w++) {
         const wz = -trackLength * 0.38 + (w / (wheelCount - 1)) * trackLength * 0.76;
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, trackWidth + 1.0, 12), darkSteelMat);
-        wheel.rotation.z = Math.PI / 2;
-        wheel.position.set(0, -trackHeight * 0.24, wz);
-        pod.add(wheel);
-        wheelMeshes.push(wheel);
+        const bogie = assets.cloneModel('crawler_track_bogie');
+        if (bogie) {
+          bogie.position.set(0, -trackHeight * 0.24, wz);
+          pod.add(bogie);
+          wheelMeshes.push(bogie);
+        } else {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, trackWidth + 1.0, 12), darkSteelMat);
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(0, -trackHeight * 0.24, wz);
+          pod.add(wheel);
+          wheelMeshes.push(wheel);
+        }
       }
 
       for (let st = -1; st <= 1; st++) {
-        const strut = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, 6.2, 8), brassMat);
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, 6.2, 10), brassMat);
         strut.position.set(-side * 2.1, trackHeight * 0.68, st * (deckL * 0.34));
         pod.add(strut);
       }
 
       chassisGroup.add(pod);
+      // Track dust emission anchors behind & along outer treads
+      trackDustAnchors.push(
+        new THREE.Vector3(side * (trackOffsetX + 2.5), 1.4, halfL + 4.5),
+        new THREE.Vector3(side * (trackOffsetX + 3.5), 1.4, 0),
+      );
     }
 
-    // 3. TWIN COLOSSAL INDUSTRIAL EXHAUST STACKS (22m tall!)
+    // 3. TWIN COLOSSAL BLENDER INDUSTRIAL EXHAUST STACKS (22m tall!)
     for (const side of [-1, 1]) {
       const exX = side * (halfW - 2.6);
       const exZ = halfL - 2.4;
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.55, 22, 10), darkSteelMat);
-      pipe.position.set(exX, DECK_HEIGHT + 9.5, exZ);
-      pipe.castShadow = true;
-      chassisGroup.add(pipe);
-      exhaustStacks.push(new THREE.Vector3(exX, DECK_HEIGHT + 21.0, exZ));
+      const stack = assets.cloneModel('crawler_exhaust_stack');
+      if (stack) {
+        stack.position.set(exX, DECK_HEIGHT, exZ);
+        chassisGroup.add(stack);
+      } else {
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.55, 22, 10), darkSteelMat);
+        pipe.position.set(exX, DECK_HEIGHT + 9.5, exZ);
+        chassisGroup.add(pipe);
+      }
+      exhaustStacks.push(new THREE.Vector3(exX, DECK_HEIGHT + 21.6, exZ));
     }
 
-    // 4. SOARING 42m CRAWLER BEACON MAST & BANNER (spotted miles across rolling dunes!)
+    // 4. SOARING 42m BLENDER CRAWLER LATTICE BEACON MAST & FLUTTERING BANNER
     const mastX = -Math.min(halfW - 4.0, 17.5);
     const mastZ = -halfL - bowApron + 3.2;
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, 42, 8), rustMat);
-    mast.position.set(mastX, DECK_HEIGHT + 21, mastZ);
-    mast.castShadow = true;
-    chassisGroup.add(mast);
-    const mastLamp = new THREE.Mesh(
-      new THREE.SphereGeometry(1.85, 12, 12),
-      new THREE.MeshBasicMaterial({ color: 0xffb338 }),
-    );
-    mastLamp.position.set(mastX, DECK_HEIGHT + 42.8, mastZ);
-    chassisGroup.add(mastLamp);
+    const mast = assets.cloneModel('crawler_beacon_mast');
+    if (mast) {
+      mast.position.set(mastX, DECK_HEIGHT, mastZ);
+      chassisGroup.add(mast);
+    }
     const flag = new THREE.Mesh(
-      new THREE.PlaneGeometry(11.0, 4.4),
-      new THREE.MeshBasicMaterial({ color: 0xd9532f, side: THREE.DoubleSide }),
+      new THREE.PlaneGeometry(11.5, 4.4),
+      new THREE.MeshStandardMaterial({ color: 0xd94525, roughness: 0.85, side: THREE.DoubleSide }),
     );
-    flag.position.set(mastX + 5.6, DECK_HEIGHT + 38.2, mastZ);
+    flag.position.set(mastX + 6.0, DECK_HEIGHT + 37.8, mastZ);
     chassisGroup.add(flag);
     sailMeshes.push(flag);
 
-    // 5. HUMAN-SCALED HELM COMMAND CONSOLE INSIDE A GRAND BRIDGE PAVILION
+    // 5. BLENDER COMMAND BRIDGE PAVILION & HELM CONSOLE
     const helmZ = -halfL - bowApron * 0.56;
     helmLocalPos.set(0, DECK_HEIGHT, helmZ);
-    const helmGroup = new THREE.Group();
-    helmGroup.position.set(0, DECK_HEIGHT, helmZ);
-
-    const consoleBase = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.3, 1.5), darkSteelMat);
-    consoleBase.position.y = 0.65;
-    consoleBase.castShadow = true;
-    helmGroup.add(consoleBase);
-
-    const canopyTop = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.42, 4.8), rustMat);
-    canopyTop.position.set(0, 4.2, -0.3);
-    canopyTop.castShadow = true;
-    helmGroup.add(canopyTop);
-    for (const [sx, sz] of [[-3.2, -2.2], [3.2, -2.2], [-3.2, 1.6], [3.2, 1.6]]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 4.2, 6), darkSteelMat);
-      post.position.set(sx, 2.1, sz);
-      helmGroup.add(post);
+    const helmModel = assets.cloneModel('crawler_helm_bridge');
+    if (helmModel) {
+      helmModel.position.set(0, DECK_HEIGHT, helmZ);
+      chassisGroup.add(helmModel);
     }
 
-    const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.07, 8, 16), brassMat);
-    wheelRing.position.set(0, 1.44, 0.5);
-    wheelRing.rotation.x = 0.45;
-    helmGroup.add(wheelRing);
-
-    const dashGlow = new THREE.Mesh(
-      new THREE.BoxGeometry(1.3, 0.34, 0.12),
-      new THREE.MeshBasicMaterial({ color: 0xffa733 }),
-    );
-    dashGlow.position.set(-0.82, 1.34, 0.24);
-    dashGlow.rotation.x = -0.6;
-    helmGroup.add(dashGlow);
-
-    const throttleLever = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.58, 0.14),
-      new THREE.MeshStandardMaterial({ color: 0xd93b2b }),
-    );
-    throttleLever.position.set(0.98, 1.45, 0.12);
-    helmGroup.add(throttleLever);
-
-    chassisGroup.add(helmGroup);
-
-    // 6. PERIMETER SAFETY RAILINGS (human-height 1.25m railings bounding the 86m-158m outer promenade!)
+    // 6. PERIMETER SAFETY RAILINGS
     const railH = 1.25;
     for (const side of [-1, 1]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, deckL), darkSteelMat);
       rail.position.set(side * (halfW - 0.22), DECK_HEIGHT + railH, 0);
+      rail.castShadow = true;
+      rail.receiveShadow = true;
       chassisGroup.add(rail);
       for (let z = -halfL; z <= halfL; z += 7.5) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, railH, 0.22), darkSteelMat);
         post.position.set(side * (halfW - 0.22), DECK_HEIGHT + railH / 2, z);
+        post.castShadow = true;
+        post.receiveShadow = true;
         chassisGroup.add(post);
       }
     }
@@ -353,6 +333,8 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     for (const side of [-1, 1]) {
       const rRail = new THREE.Mesh(new THREE.BoxGeometry(rearSideLen, 0.15, 0.22), darkSteelMat);
       rRail.position.set(side * (RAMP_HALF_WIDTH + rearSideLen / 2), DECK_HEIGHT + railH, halfL - 0.22);
+      rRail.castShadow = true;
+      rRail.receiveShadow = true;
       chassisGroup.add(rRail);
     }
 
@@ -372,33 +354,20 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       const curb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, rampSlopeLen), darkSteelMat);
       curb.position.set(side * (RAMP_HALF_WIDTH - 0.3), DECK_HEIGHT / 2 + 0.35, halfL + rampHorizLen / 2);
       curb.rotation.x = rampAngle;
+      curb.castShadow = true;
+      curb.receiveShadow = true;
       chassisGroup.add(curb);
     }
 
-    // 8. DECK CARGO INTAKE LOCKER (Positioned beside the grand rear boarding ramp!)
+    // 8. BLENDER DECK CARGO INTAKE LOCKER TERMINAL
     const lockerX = RAMP_HALF_WIDTH + 3.0;
     const lockerZ = halfL - 2.4;
     cargoLockerLocalPos.set(lockerX, DECK_HEIGHT, lockerZ);
-    const lockerGroup = new THREE.Group();
-    lockerGroup.position.set(lockerX, DECK_HEIGHT, lockerZ);
-
-    const lockerBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.85, 1.5), darkSteelMat);
-    lockerBody.position.y = 0.925;
-    lockerBody.castShadow = true;
-    lockerGroup.add(lockerBody);
-
-    const lockerTrim = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.28, 1.58), hazardMat);
-    lockerTrim.position.y = 1.88;
-    lockerGroup.add(lockerTrim);
-
-    const lockerScreen = new THREE.Mesh(
-      new THREE.BoxGeometry(1.25, 0.56, 0.1),
-      new THREE.MeshBasicMaterial({ color: 0x38e2b5 }),
-    );
-    lockerScreen.position.set(0, 1.25, -0.78);
-    lockerGroup.add(lockerScreen);
-
-    chassisGroup.add(lockerGroup);
+    const lockerModel = assets.cloneModel('crawler_cargo_locker');
+    if (lockerModel) {
+      lockerModel.position.set(lockerX, DECK_HEIGHT, lockerZ);
+      chassisGroup.add(lockerModel);
+    }
 
     builtCols = cols;
     builtRows = rows;
@@ -416,13 +385,11 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
         const lx = -gridW / 2 + (c + 0.5) * TILE_SIZE;
         const lz = -gridL / 2 + (r + 0.5) * TILE_SIZE;
 
-        // Visible corner build-plot anchor bollards framing each 23m building pad inside the 36m city block!
         for (const [cx, cz] of [[-11.2, -11.2], [11.2, -11.2], [-11.2, 11.2], [11.2, 11.2]]) {
           const peg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.95), hazardMat);
           peg.position.set(lx + cx, DECK_HEIGHT + 0.32, lz + cz);
           plotPadsGroup.add(peg);
         }
-        // Center blueprint ring on empty plot
         const ring = new THREE.Mesh(new THREE.RingGeometry(3.4, 4.1, 24), anchorMat);
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(lx, DECK_HEIGHT + 0.05, lz);
@@ -433,47 +400,24 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
 
   function createModuleMesh(mod: PlacedModule, preview = false): THREE.Group {
     const g = new THREE.Group();
-    const wrapMat = <T extends THREE.Material>(m: T): THREE.Material => {
-      if (!preview) return m;
-      return new THREE.MeshBasicMaterial({
-        color: 0x4df0c0,
-        transparent: true,
-        opacity: 0.44,
-      });
-    };
+    const cloneOpts = { previewHologram: preview, castShadow: !preview, receiveShadow: !preview };
 
     if (mod.type === 'cannon') {
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.8, 1.8, 10), wrapMat(rustMat));
-      base.position.y = 0.9;
-      base.castShadow = !preview;
-      g.add(base);
+      const base = assets.cloneModel('mod_cannon_base', cloneOpts);
+      if (base) g.add(base);
 
       const yawGroup = new THREE.Group();
       yawGroup.position.y = 1.85;
-
-      const turretHousing = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.9, 4.4), wrapMat(corrugatedMat));
-      turretHousing.position.set(0, 0.95, 0.4);
-      turretHousing.castShadow = !preview;
-      yawGroup.add(turretHousing);
+      const turret = assets.cloneModel('mod_cannon_turret', cloneOpts);
+      if (turret) yawGroup.add(turret);
 
       const pitchGroup = new THREE.Group();
       pitchGroup.position.set(0, 1.15, -1.5);
-
-      for (const bx of [-0.65, 0.65]) {
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 5.8, 10), wrapMat(darkSteelMat));
-        barrel.rotation.x = Math.PI / 2;
-        barrel.position.set(bx, 0, -2.6);
-        barrel.castShadow = !preview;
-        pitchGroup.add(barrel);
-
-        const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.7, 8), wrapMat(brassMat));
-        muzzleBrake.rotation.x = Math.PI / 2;
-        muzzleBrake.position.set(bx, 0, -5.5);
-        pitchGroup.add(muzzleBrake);
-      }
+      const barrels = assets.cloneModel('mod_cannon_barrels', cloneOpts);
+      if (barrels) pitchGroup.add(barrels);
 
       const muzzlePoint = new THREE.Object3D();
-      muzzlePoint.position.set(0, 0, -6.0);
+      muzzlePoint.position.set(0, 0, -6.15);
       pitchGroup.add(muzzlePoint);
       yawGroup.add(pitchGroup);
 
@@ -492,337 +436,37 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
           seatPoint,
         });
       }
-    } else if (mod.type === 'wall') {
-      // Heavy Armored Bulwark Rampart along the -Z facing edge (rotatable to shield any side!)
-      const mainWall = new THREE.Mesh(new THREE.BoxGeometry(9.4, 3.8, 1.75), wrapMat(corrugatedMat));
-      mainWall.position.set(0, 1.9, -3.55);
-      mainWall.castShadow = !preview;
-      mainWall.receiveShadow = !preview;
-      g.add(mainWall);
-
-      // Timber & Steel Reinforcement Ribbing
-      for (const sx of [-3.6, -1.2, 1.2, 3.6]) {
-        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.75, 3.3, 2.4), wrapMat(rustMat));
-        strut.position.set(sx, 1.65, -2.25);
-        strut.castShadow = !preview;
-        g.add(strut);
-      }
-
-      // Elevated Firing Catwalk behind the rampart
-      const catwalk = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.35, 2.6), wrapMat(woodDarkMat));
-      catwalk.position.set(0, 1.35, -1.25);
-      g.add(catwalk);
-
-      // Slanted Overhead Blast & Sandstorm Visor
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.28, 4.4), wrapMat(rustMat));
-      visor.position.set(0, 3.95, -1.8);
-      visor.rotation.x = 0.14;
-      visor.castShadow = !preview;
-      g.add(visor);
-    } else if (mod.type === 'house') {
-      // Building-Scale Desert Crew Quarters / Recovery House
-      const floor = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.25, 8.2), wrapMat(woodDarkMat));
-      floor.position.set(0, 0.125, 0);
-      g.add(floor);
-
-      // Slanted Corrugated Roof + Shaded Front Porch Overhang
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.35, 9.0), wrapMat(corrugatedMat));
-      roof.position.set(0, 4.05, 0.2);
-      roof.rotation.x = -0.1;
-      roof.castShadow = !preview;
-      g.add(roof);
-
-      // Timber Cabin Walls (Back, Left, Right, Front framing around wide open doorway)
-      const backW = new THREE.Mesh(new THREE.BoxGeometry(8.0, 3.7, 0.4), wrapMat(woodMat));
-      backW.position.set(0, 1.95, -3.7);
-      backW.castShadow = !preview;
-      g.add(backW);
-
-      for (const sx of [-3.8, 3.8]) {
-        const sideW = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.7, 7.6), wrapMat(woodMat));
-        sideW.position.set(sx, 1.95, 0);
-        sideW.castShadow = !preview;
-        g.add(sideW);
-      }
-
-      // Front door flanking walls + doorway header lintel framing the 2.5m walk-in doorway
-      for (const fx of [-2.55, 2.55]) {
-        const frontW = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.7, 0.4), wrapMat(woodMat));
-        frontW.position.set(fx, 1.95, 3.6);
-        frontW.castShadow = !preview;
-        g.add(frontW);
-      }
-      const doorLintel = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.85, 0.48), wrapMat(woodDarkMat));
-      doorLintel.position.set(0, 3.4, 3.6);
-      g.add(doorLintel);
-
-      // Warm Glowing Porch Lantern
-      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), wrapMat(lanternMat));
-      lantern.position.set(1.6, 3.1, 4.05);
-      g.add(lantern);
-
-      // Cozy Interior Bunk Bed + Desert Blanket + Supply Table
-      const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 4.2), wrapMat(woodDarkMat));
-      bedFrame.position.set(-2.2, 0.5, -1.2);
-      g.add(bedFrame);
-      const blanket = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.25, 3.6), wrapMat(tarpMat));
-      blanket.position.set(-2.2, 0.95, -1.2);
-      g.add(blanket);
-
-      const table = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.0, 1.4), wrapMat(woodDarkMat));
-      table.position.set(2.1, 0.6, -2.1);
-      g.add(table);
-
-      // Small Roof Vent Chimney
-      const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.35, 2.1, 8), wrapMat(darkSteelMat));
-      chimney.position.set(-2.5, 4.9, -2.4);
-      g.add(chimney);
-    } else if (mod.type === 'armory') {
-      // Reinforced Weaponsmithing Armory with Rifle Racks, Ammo Crates & Ordnance Bench
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.4, 8.2), wrapMat(rustMat));
-      roof.position.set(0, 4.15, 0);
-      roof.castShadow = !preview;
-      g.add(roof);
-
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(8.4, 3.9, 0.5), wrapMat(corrugatedMat));
-      backWall.position.set(0, 1.95, -3.8);
-      backWall.castShadow = !preview;
-      g.add(backWall);
-
-      for (const sx of [-4.0, 4.0]) {
-        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.9, 7.6), wrapMat(rustMat));
-        sideWall.position.set(sx, 1.95, 0);
-        sideWall.castShadow = !preview;
-        g.add(sideWall);
-      }
-
-      // Heavy Steel Weapons Workbench
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.15, 1.6), wrapMat(darkSteelMat));
-      bench.position.set(0, 0.6, -2.3);
-      g.add(bench);
-
-      // Mounted Rifle Rack on Back Wall (4 visible rifles/lances!)
-      const rack = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.8, 0.25), wrapMat(woodDarkMat));
-      rack.position.set(0, 2.35, -3.45);
-      g.add(rack);
-      for (const rx of [-1.6, -0.55, 0.55, 1.6]) {
-        const gun = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.4, 0.18), wrapMat(alloyMat));
-        gun.position.set(rx, 2.35, -3.25);
-        g.add(gun);
-      }
-
-      // Stacked Ordnance Ammo Crates
-      for (const [cx, cz] of [[-2.6, 1.5], [2.6, 1.2], [2.6, 2.6]]) {
-        const crate = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 1.2), wrapMat(hazardMat));
-        crate.position.set(cx, 0.5, cz);
-        g.add(crate);
-      }
-
-      // Orange Armory Roof Sign Light
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.55, 0.3), wrapMat(armoryGlowMat));
-      sign.position.set(0, 4.6, 3.9);
-      g.add(sign);
-    } else if (mod.type === 'smithy') {
-      // Open-Sided Blazing Desert Smithy Forge, Iron Anvil, Chimney & Armor Stand
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.35, 8.2), wrapMat(corrugatedMat));
-      canopy.position.set(0, 4.35, 0);
-      canopy.castShadow = !preview;
-      g.add(canopy);
-
-      for (const [px, pz] of [[-3.9, -3.7], [3.9, -3.7], [-3.9, 3.7], [3.9, 3.7]]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.35, 0.45), wrapMat(darkSteelMat));
-        post.position.set(px, 2.18, pz);
-        g.add(post);
-      }
-
-      // Blazing Coal Forge Hearth + Towering Chimney Hood
-      const hearthBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 2.6), wrapMat(rustMat));
-      hearthBase.position.set(-1.8, 0.7, -2.0);
-      hearthBase.castShadow = !preview;
-      g.add(hearthBase);
-
-      const coals = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.4, 1.6), wrapMat(hearthMat));
-      coals.position.set(-1.8, 1.5, -2.0);
-      g.add(coals);
-      if (!preview) hearthMeshes.push(coals);
-
-      const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.75, 4.6, 4), wrapMat(darkSteelMat));
-      hood.position.set(-1.8, 4.5, -2.0);
-      hood.rotation.y = Math.PI / 4;
-      hood.castShadow = !preview;
-      g.add(hood);
-
-      // Heavy Forging Anvil on Timber Stump + Forging Hammer
-      const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.72, 0.85, 8), wrapMat(woodDarkMat));
-      stump.position.set(0.6, 0.42, 0.6);
-      g.add(stump);
-      const anvil = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 0.7), wrapMat(alloyMat));
-      anvil.position.set(0.6, 1.1, 0.6);
-      g.add(anvil);
-      const hammerHandle = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 0.08), wrapMat(woodMat));
-      hammerHandle.position.set(0.7, 1.42, 0.58);
-      hammerHandle.rotation.y = 0.4;
-      g.add(hammerHandle);
-      const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.32), wrapMat(darkSteelMat));
-      hammerHead.position.set(0.45, 1.44, 0.48);
-      hammerHead.rotation.y = 0.4;
-      g.add(hammerHead);
-
-      // Quenching Water Barrel
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.25, 10), wrapMat(blueTankMat));
-      barrel.position.set(-1.9, 0.62, 1.5);
-      g.add(barrel);
-
-      // Armor Mannequin Stand with Forged Cuirass
-      const standPost = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.2, 6), wrapMat(woodMat));
-      standPost.position.set(2.5, 1.1, -1.6);
-      g.add(standPost);
-      const cuirass = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 0.65), wrapMat(alloyMat));
-      cuirass.position.set(2.5, 1.65, -1.6);
-      g.add(cuirass);
-    } else if (mod.type === 'medbay') {
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.4, 8.4), wrapMat(tarpMat));
-      roof.position.set(0, 3.9, 0);
-      roof.castShadow = !preview;
-      g.add(roof);
-
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(8.2, 3.7, 0.4), wrapMat(tarpMat));
-      backWall.position.set(0, 1.85, -3.9);
-      backWall.castShadow = !preview;
-      g.add(backWall);
-
-      for (const sx of [-3.9, 3.9]) {
-        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.7, 8.0), wrapMat(corrugatedMat));
-        sideWall.position.set(sx, 1.85, 0);
-        sideWall.castShadow = !preview;
-        g.add(sideWall);
-      }
-
-      const crossH = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.65, 0.3), wrapMat(redCrossMat));
-      crossH.position.set(0, 4.6, 4.1);
-      g.add(crossH);
-      const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.4, 0.3), wrapMat(redCrossMat));
-      crossV.position.set(0, 4.6, 4.1);
-      g.add(crossV);
-
-      const cot = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.75, 4.0), wrapMat(tarpMat));
-      cot.position.set(-1.8, 0.45, -1.0);
-      g.add(cot);
-      const medCabinet = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.1, 1.0), wrapMat(darkSteelMat));
-      medCabinet.position.set(2.2, 1.05, -2.5);
-      g.add(medCabinet);
-    } else if (mod.type === 'condenser') {
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, 9.2, 8), wrapMat(darkSteelMat));
-      mast.position.set(0, 4.6, 0);
-      mast.castShadow = !preview;
-      g.add(mast);
-
-      for (let i = 0; i < 2; i++) {
-        const sail = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 4.6), wrapMat(tarpMat));
-        sail.position.set(0, 6.2, 0);
-        sail.rotation.y = (i * Math.PI) / 2 + 0.4;
-        sail.castShadow = !preview;
-        g.add(sail);
-        if (!preview) sailMeshes.push(sail);
-      }
-
-      for (const tx of [-2.3, 2.3]) {
-        const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 3.2, 12), wrapMat(blueTankMat));
-        tank.position.set(tx, 1.6, 1.6);
-        tank.castShadow = !preview;
-        g.add(tank);
-      }
-    } else if (mod.type === 'refinery') {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.7, 7.6, 10), wrapMat(rustMat));
-      tower.position.set(-1.6, 3.8, -1.2);
-      tower.castShadow = !preview;
-      g.add(tower);
-
-      const fuelDrum1 = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 3.6, 12), wrapMat(yellowTankMat));
-      fuelDrum1.position.set(2.1, 1.8, -1.2);
-      fuelDrum1.castShadow = !preview;
-      g.add(fuelDrum1);
-
-      const fuelDrum2 = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 3.6, 12), wrapMat(yellowTankMat));
-      fuelDrum2.position.set(2.1, 1.8, 2.3);
-      fuelDrum2.castShadow = !preview;
-      g.add(fuelDrum2);
-
-      const furnace = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.4, 2.0), wrapMat(hearthMat));
-      furnace.position.set(-1.6, 1.1, 2.1);
-      g.add(furnace);
-    } else if (mod.type === 'cargo') {
-      const c1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.9, 7.2), wrapMat(rustMat));
-      c1.position.set(-2.2, 1.45, 0);
-      c1.castShadow = !preview;
-      g.add(c1);
-
-      const c2 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.6, 5.4), wrapMat(corrugatedMat));
-      c2.position.set(2.2, 1.3, -0.6);
-      c2.castShadow = !preview;
-      g.add(c2);
-
-      for (const gx of [-4.1, 4.1]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.6, 0.45), wrapMat(hazardMat));
-        leg.position.set(gx, 2.8, 0);
-        g.add(leg);
-      }
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.6, 0.7), wrapMat(hazardMat));
-      beam.position.set(0, 5.6, 0);
-      g.add(beam);
-    } else if (mod.type === 'solar') {
-      // Central Battery Capacitor Bank matching [-2.8..2.8, -2.6..2.6] solid collider
-      const batteryBank = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.5, 4.0), wrapMat(darkSteelMat));
-      batteryBank.position.set(0, 0.75, 0);
-      batteryBank.castShadow = !preview;
-      batteryBank.receiveShadow = !preview;
-      g.add(batteryBank);
-
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.22, 4.2), wrapMat(hazardMat));
-      trim.position.set(0, 1.55, 0);
-      g.add(trim);
-
-      // Glowing Cyan Charge Indicator Strips on Front & Back of Battery Core
-      for (const sz of [-2.04, 2.04]) {
-        const gauge = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.34, 0.08), wrapMat(solarGlowMat));
-        gauge.position.set(0, 1.0, sz);
-        g.add(gauge);
-      }
-
-      // 4 Steel Support Stanchions holding the angled Solar Rack overhead
-      for (const [px, pz] of [[-2.1, -1.8], [2.1, -1.8], [-2.1, 1.8], [2.1, 1.8]]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.8, 8), wrapMat(rustMat));
-        post.position.set(px, 1.4, pz);
-        post.castShadow = !preview;
-        g.add(post);
-      }
-
-      // Elevated 2x2 Tilted Photovoltaic Mirror Panel Array
-      const rack = new THREE.Group();
-      rack.position.set(0, 3.1, 0);
-      rack.rotation.x = 0.24;
-
-      const rackFrame = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.16, 7.2), wrapMat(alloyMat));
-      rackFrame.castShadow = !preview;
-      rack.add(rackFrame);
-
-      for (const px of [-2.0, 2.0]) {
-        for (const pz of [-1.75, 1.75]) {
-          const panel = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 3.15), wrapMat(solarCellMat));
-          panel.position.set(px, 0.12, pz);
-          panel.castShadow = !preview;
-          rack.add(panel);
-
-          // Metallic busbar grid lines across each photovoltaic cell
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.04, 0.08), wrapMat(alloyMat));
-          bar.position.set(px, 0.19, pz);
-          rack.add(bar);
-        }
-      }
-
-      g.add(rack);
+      return g;
     }
 
+    if (mod.type === 'condenser') {
+      const base = assets.cloneModel('mod_condenser', cloneOpts);
+      if (base) g.add(base);
+      const sails = assets.cloneModel('mod_condenser_sails', cloneOpts);
+      if (sails) {
+        sails.position.set(0, 6.4, 0);
+        g.add(sails);
+        if (!preview) sailMeshes.push(sails);
+      }
+      return g;
+    }
+
+    const key = SIMPLE_MODULE_KEY[mod.type];
+    if (key) {
+      const model = assets.cloneModel(key, cloneOpts);
+      if (model) {
+        g.add(model);
+        return g;
+      }
+    }
+
+    // Fallback box if an asset failed to load
+    const fb = new THREE.Mesh(
+      new THREE.BoxGeometry(6, 4, 6),
+      new THREE.MeshStandardMaterial({ color: 0x6f5540, roughness: 0.75 }),
+    );
+    fb.position.y = 2;
+    g.add(fb);
     return g;
   }
 
@@ -844,7 +488,6 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     const strobeGeo = new THREE.SphereGeometry(0.55, 8, 8);
     const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffb703 });
 
-    // 4 Corner Industrial Scaffolding Towers
     for (const sx of [-9.6, 9.6]) {
       for (const sz of [-9.6, 9.6]) {
         const post = new THREE.Mesh(postGeo, hazardMat);
@@ -859,7 +502,6 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       }
     }
 
-    // Perimeter Steel Crossbeams at mid & top levels
     for (const hy of [3.2, 8.8]) {
       for (const sz of [-9.6, 9.6]) {
         const b = new THREE.Mesh(beamHGeo, darkSteelMat);
@@ -873,7 +515,6 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       }
     }
 
-    // Overhead World-Space Construction Progress Bar floating above the scaffold
     const barBg = new THREE.Mesh(
       new THREE.BoxGeometry(14.0, 1.05, 0.35),
       new THREE.MeshBasicMaterial({ color: 0x111318 }),
@@ -894,8 +535,10 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
   function rebuildModules(crawler: CrawlerState) {
     clearGroup(modulesGroup);
     cannonRefs.clear();
-    hearthMeshes.length = 0;
+    smithyForgeLocals.length = 0;
     constructionRefs.clear();
+    // Preserve only the mast flag in sailMeshes
+    while (sailMeshes.length > 1) sailMeshes.pop();
 
     const deckW = crawler.cols * TILE_SIZE;
     const deckL = crawler.rows * TILE_SIZE;
@@ -911,8 +554,16 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
         mesh.rotation.y = (mod.rotation * Math.PI) / 2;
         mesh.scale.setScalar(MODULE_SCALE);
         modulesGroup.add(mesh);
+
+        if (mod.type === 'smithy') {
+          const rot = (mod.rotation * Math.PI) / 2;
+          const fx = -1.8 * MODULE_SCALE;
+          const fz = -2.0 * MODULE_SCALE;
+          const rx = fx * Math.cos(rot) + fz * Math.sin(rot);
+          const rz = -fx * Math.sin(rot) + fz * Math.cos(rot);
+          smithyForgeLocals.push(new THREE.Vector3(lx + rx, DECK_HEIGHT + 1.8 * MODULE_SCALE, lz + rz));
+        }
       } else {
-        // Under-Construction Site: Industrial Scaffolding + Progressively Rising Structure!
         const siteGroup = new THREE.Group();
         siteGroup.position.set(lx, DECK_HEIGHT, lz);
 
@@ -952,7 +603,7 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
     for (let r = 0; r < crawler.rows; r++) {
       for (let c = 0; c < crawler.cols; c++) {
         const lx = -deckW / 2 + (c + 0.5) * TILE_SIZE;
-        const lz = -deckL / 2 + (r + 0.5) * TILE_SIZE;
+        const lz = -gridL_helper(crawler.rows) / 2 + (r + 0.5) * TILE_SIZE;
         const existingMod = crawler.modules.find((m) => m.col === c && m.row === r);
         const occupied = Boolean(existingMod);
         const isUnderBuild = existingMod ? !isModuleComplete(existingMod) : false;
@@ -1005,9 +656,15 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
         }
       }
     }
+    void deckL;
+  }
+
+  function gridL_helper(rows: number): number {
+    return rows * TILE_SIZE;
   }
 
   let windPhase = 0;
+  const tmpWorld = new THREE.Vector3();
 
   return {
     root,
@@ -1039,7 +696,6 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
         lastSelKey = '';
       }
 
-      // Smoothly animate rising structures, world-space progress bars & amber strobes on active construction sites
       const strobePulse = 0.65 + 0.35 * Math.sin(windPhase * 7.5);
       for (const mod of crawler.modules) {
         if (isModuleComplete(mod)) continue;
@@ -1065,71 +721,105 @@ export function createCrawlerVisuals(scene: THREE.Scene, textures: ProceduralTex
       root.position.set(crawler.x, crawler.y, crawler.z);
       root.rotation.order = 'YXZ';
       root.rotation.set(crawler.pitch, crawler.yaw, crawler.roll);
+      root.updateMatrixWorld();
 
-      textures.tread.offset.y = -(crawler.treadOffset * 0.22) % 1;
+      const treadOffY = -(crawler.treadOffset * 0.22) % 1;
+      textures.tread.offset.y = treadOffY;
+      if (treadMat.map) treadMat.map.offset.y = treadOffY;
+      if (treadMat.normalMap) treadMat.normalMap.offset.y = treadOffY;
+      if (treadMat.roughnessMap) treadMat.roughnessMap.offset.y = treadOffY;
       const wheelRotDelta = crawler.speed * dt * 0.65;
       for (const w of wheelMeshes) {
         w.rotation.x -= wheelRotDelta;
       }
 
+      // Spin condenser turbine vanes & flutter mast banner
       for (let i = 0; i < sailMeshes.length; i++) {
-        sailMeshes[i].rotation.z = Math.sin(windPhase * 2.6 + i) * 0.06;
+        if (i === 0) {
+          sailMeshes[i].rotation.y = Math.sin(windPhase * 3.1) * 0.14;
+        } else {
+          sailMeshes[i].rotation.y += dt * 0.95;
+        }
       }
 
-      // Subtle glowing forge pulse on Smithy hearths
-      const emberScale = 1 + Math.sin(windPhase * 6.5) * 0.06;
-      for (const h of hearthMeshes) {
-        h.scale.set(1, emberScale, 1);
-      }
-
-      // Fuel-Mode-Aware Exhaust Smoke Plumes (zero smoke on Solar Electric or Fusion Drive!)
+      // 1. Cycles Volumetric Diesel Exhaust Plumes (world-space so plumes trail behind moving Crawler!)
       const hasCombustionFuel =
         (crawler.fuelMode === 'gasoline' && crawler.fuel > 0.1) ||
         (crawler.fuelMode === 'biofuel' && crawler.biofuel > 0.1);
-      const rate = crawler.throttle === 0 ? 0.48 : 0.12 / Math.max(1, Math.abs(crawler.throttle));
+      const rate = crawler.throttle === 0 ? 0.34 : 0.11 / Math.max(1, Math.abs(crawler.throttle));
       smokeTimer += dt;
       if (smokeTimer >= rate && exhaustStacks.length > 0 && hasCombustionFuel) {
         smokeTimer = 0;
+        const puffColor =
+          crawler.fuelMode === 'biofuel'
+            ? 0x9e9882
+            : crawler.throttle === 3
+              ? 0x2a2623
+              : 0x5c5349;
         for (const stack of exhaustStacks) {
-          const puffMat = new THREE.MeshBasicMaterial({
-            color:
-              crawler.fuelMode === 'biofuel'
-                ? 0x7a7664
-                : crawler.throttle === 3
-                  ? 0x262423
-                  : 0x5c554c,
-            transparent: true,
-            opacity: 0.46,
-          });
-          const puff = new THREE.Mesh(smokeGeo, puffMat);
-          puff.position.copy(stack);
-          exhaustGroup.add(puff);
-          smokePuffs.push({
-            mesh: puff,
-            vx: (Math.random() - 0.5) * 1.2,
-            vy: 2.6 + Math.abs(crawler.throttle) * 1.1,
-            vz: 1.5 + Math.abs(crawler.speed) * 0.5,
-            life: 0,
-            maxLife: 2.2,
-          });
+          tmpWorld.copy(stack).applyMatrix4(root.matrixWorld);
+          vfx.spawnSmoke(
+            tmpWorld.x,
+            tmpWorld.y,
+            tmpWorld.z,
+            (Math.random() - 0.5) * 1.8,
+            4.2 + Math.abs(crawler.throttle) * 1.6,
+            (Math.random() - 0.5) * 1.8,
+            {
+              color: puffColor,
+              startScale: 4.2,
+              endScale: 14.5,
+              life: 2.8,
+              opacity: 0.44,
+            },
+          );
         }
       }
 
-      for (let i = smokePuffs.length - 1; i >= 0; i--) {
-        const p = smokePuffs[i];
-        p.life += dt;
-        if (p.life >= p.maxLife) {
-          exhaustGroup.remove(p.mesh);
-          (p.mesh.material as THREE.Material).dispose();
-          smokePuffs.splice(i, 1);
-          continue;
+      // 2. Colossal Track Tread Dust Plumes as Crawler grinds across sand dunes!
+      if (Math.abs(crawler.speed) > 0.65 && trackDustAnchors.length > 0) {
+        treadDustTimer += dt;
+        const dustInterval = Math.max(0.14, 0.42 - Math.abs(crawler.speed) * 0.015);
+        if (treadDustTimer >= dustInterval) {
+          treadDustTimer = 0;
+          for (const anchor of trackDustAnchors) {
+            tmpWorld.copy(anchor).applyMatrix4(root.matrixWorld);
+            vfx.spawnSmoke(
+              tmpWorld.x + (Math.random() - 0.5) * 3.5,
+              tmpWorld.y + 0.5,
+              tmpWorld.z + (Math.random() - 0.5) * 3.5,
+              (Math.random() - 0.5) * 2.5,
+              2.2 + Math.random() * 1.8,
+              (Math.random() - 0.5) * 2.5,
+              {
+                color: 0xdba972,
+                startScale: 5.5,
+                endScale: 17.0,
+                life: 2.4,
+                opacity: 0.34,
+              },
+            );
+          }
         }
-        p.mesh.position.x += p.vx * dt;
-        p.mesh.position.y += p.vy * dt;
-        p.mesh.position.z += p.vz * dt;
-        const frac = p.life / p.maxLife;
-        p.mesh.scale.setScalar(0.8 + frac * 2.8);
-        (p.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - frac) * 0.42;
+      }
+
+      // 3. Rising Glowing Forge Embers from active Smithy hearths!
+      if (smithyForgeLocals.length > 0) {
+        emberTimer += dt;
+        if (emberTimer >= 0.28) {
+          emberTimer = 0;
+          for (const loc of smithyForgeLocals) {
+            tmpWorld.copy(loc).applyMatrix4(root.matrixWorld);
+            vfx.spawnSparks(tmpWorld.x, tmpWorld.y, tmpWorld.z, {
+              count: 2,
+              color: 0xff7b24,
+              speed: 2.4,
+              size: 0.38,
+              life: 0.85,
+              upwardBias: 1.2,
+            });
+          }
+        }
       }
     },
 
