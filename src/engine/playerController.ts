@@ -24,6 +24,7 @@ import {
   WeaponId,
   WORLD_RADIUS,
 } from '../game/types';
+import { GameAssets, ModelKey } from '../world/assetLoader';
 import { CrawlerVisuals } from '../world/crawlerVisuals';
 
 export type InteractTarget =
@@ -53,7 +54,9 @@ export class PlayerController {
   firing = false;
 
   weaponGroup = new THREE.Group();
-  muzzleFlash: THREE.Mesh;
+  muzzleFlash: THREE.Sprite;
+  muzzleLight: THREE.PointLight;
+  private assets: GameAssets | null = null;
   private builtWeaponId: WeaponId | null = null;
   private recoil = 0;
   private flashTimer = 0;
@@ -65,13 +68,32 @@ export class PlayerController {
 
   onFootstep?: (onMetal: boolean) => void;
 
-  constructor(private camera: THREE.PerspectiveCamera) {
-    this.muzzleFlash = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.09, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffd266 }),
+  constructor(private camera: THREE.PerspectiveCamera, assets?: GameAssets) {
+    this.assets = assets ?? null;
+    this.muzzleFlash = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.assets?.vfx.muzzleFlash ?? undefined,
+        color: 0xffd266,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
     );
+    this.muzzleFlash.scale.setScalar(0.32);
+    this.muzzleLight = new THREE.PointLight(0xffcb52, 0, 12, 1.8);
     this.rebuildWeaponViewmodel('carbine');
     this.camera.add(this.weaponGroup);
+  }
+
+  setAssets(assets: GameAssets): void {
+    this.assets = assets;
+    const mat = this.muzzleFlash.material as THREE.SpriteMaterial;
+    if (assets.vfx.muzzleFlash) {
+      mat.map = assets.vfx.muzzleFlash;
+      mat.needsUpdate = true;
+    }
+    this.rebuildWeaponViewmodel(this.builtWeaponId ?? 'carbine');
   }
 
   private rebuildWeaponViewmodel(weaponId: WeaponId): void {
@@ -80,84 +102,39 @@ export class PlayerController {
     }
     this.builtWeaponId = weaponId;
 
-    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: 0.55, metalness: 0.78 });
-    const alloy = new THREE.MeshStandardMaterial({ color: 0x8ea9ba, roughness: 0.35, metalness: 0.85 });
-    const brass = new THREE.MeshStandardMaterial({ color: 0xc48f36, roughness: 0.4, metalness: 0.75 });
-    const gripWood = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.85 });
+    const modelKeyMap: Record<WeaponId, ModelKey> = {
+      carbine: 'weapon_carbine',
+      scattergun: 'weapon_scattergun',
+      rail_lance: 'weapon_rail_lance',
+      plasma_repeater: 'weapon_plasma_repeater',
+    };
+    const flashConfig: Record<WeaponId, { color: number; pos: [number, number, number]; scale: number }> = {
+      carbine: { color: 0xffd266, pos: [0, 0.028, -0.84], scale: 0.34 },
+      scattergun: { color: 0xffa838, pos: [0, 0.034, -0.74], scale: 0.44 },
+      rail_lance: { color: 0x4df0ff, pos: [0, 0.032, -1.04], scale: 0.38 },
+      plasma_repeater: { color: 0xff5a26, pos: [0, 0.028, -0.76], scale: 0.40 },
+    };
 
-    if (weaponId === 'scattergun') {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.38), gunMetal);
-      body.position.set(0, 0, -0.08);
-      this.weaponGroup.add(body);
-      for (const bx of [-0.032, 0.032]) {
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.03, 0.42, 8), gunMetal);
-        barrel.rotation.x = Math.PI / 2;
-        barrel.position.set(bx, 0.03, -0.44);
-        this.weaponGroup.add(barrel);
-      }
-      const pump = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.2), gripWood);
-      pump.position.set(0, -0.04, -0.36);
-      this.weaponGroup.add(pump);
-      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.24), gripWood);
-      stock.position.set(0, -0.05, 0.18);
-      this.weaponGroup.add(stock);
-      (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0xffa838);
-      this.muzzleFlash.position.set(0, 0.03, -0.68);
-    } else if (weaponId === 'rail_lance') {
-      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.52), alloy);
-      receiver.position.set(0, 0, -0.14);
-      this.weaponGroup.add(receiver);
-      for (const rx of [-0.032, 0.032]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 0.64), gunMetal);
-        rail.position.set(rx, 0.03, -0.64);
-        this.weaponGroup.add(rail);
-      }
-      const coreGlow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.028, 0.028, 0.56),
-        new THREE.MeshBasicMaterial({ color: 0x4df0ff }),
-      );
-      coreGlow.position.set(0, 0.03, -0.58);
-      this.weaponGroup.add(coreGlow);
-      (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0x4df0ff);
-      this.muzzleFlash.position.set(0, 0.03, -0.98);
-    } else if (weaponId === 'plasma_repeater') {
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.14, 0.5), gunMetal);
-      chassis.position.set(0, 0, -0.14);
-      this.weaponGroup.add(chassis);
-      const cell = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.048, 0.048, 0.24, 10),
-        new THREE.MeshBasicMaterial({ color: 0xff5a26 }),
-      );
-      cell.rotation.x = Math.PI / 2;
-      cell.position.set(0, 0.03, -0.44);
-      this.weaponGroup.add(cell);
-      const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.34), brass);
-      shroud.position.set(0, 0.075, -0.42);
-      this.weaponGroup.add(shroud);
-      (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0xff5a26);
-      this.muzzleFlash.position.set(0, 0.03, -0.68);
+    const glb = this.assets?.cloneModel(modelKeyMap[weaponId], { castShadow: false, receiveShadow: false });
+    if (glb) {
+      this.weaponGroup.add(glb);
     } else {
-      // Classic Scrap Carbine
-      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.44), gunMetal);
-      receiver.position.set(0, 0, -0.1);
-      this.weaponGroup.add(receiver);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.48, 8), gunMetal);
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, 0.025, -0.5);
-      this.weaponGroup.add(barrel);
-      const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.14, 8), brass);
-      coil.rotation.x = Math.PI / 2;
-      coil.position.set(0, 0.025, -0.34);
-      this.weaponGroup.add(coil);
-      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.24), gripWood);
-      stock.position.set(0, -0.04, 0.18);
-      this.weaponGroup.add(stock);
-      (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0xffd266);
-      this.muzzleFlash.position.set(0, 0.025, -0.78);
+      const gunMetal = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: 0.55, metalness: 0.78 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.5), gunMetal);
+      body.position.set(0, 0, -0.15);
+      this.weaponGroup.add(body);
     }
 
+    const fc = flashConfig[weaponId];
+    (this.muzzleFlash.material as THREE.SpriteMaterial).color.setHex(fc.color);
+    this.muzzleFlash.position.set(fc.pos[0], fc.pos[1], fc.pos[2]);
+    this.muzzleFlash.scale.setScalar(fc.scale);
     this.muzzleFlash.visible = false;
-    this.weaponGroup.add(this.muzzleFlash);
+    this.muzzleLight.color.setHex(fc.color);
+    this.muzzleLight.position.set(fc.pos[0], fc.pos[1], fc.pos[2]);
+    this.muzzleLight.intensity = 0;
+
+    this.weaponGroup.add(this.muzzleFlash, this.muzzleLight);
     this.weaponGroup.position.set(0.28, -0.25, -0.38);
   }
 
@@ -177,6 +154,15 @@ export class PlayerController {
     sim.player.isSprinting = false;
     sim.player.sprintExhausted = false;
     this.rebuildWeaponViewmodel(sim.player.equippedWeapon);
+  }
+
+  haltMovement(): void {
+    this.keys.clear();
+    this.vel.x = 0;
+    this.vel.z = 0;
+    this.bobAmp = 0;
+    this.sprintBlend = 0;
+    this.firing = false;
   }
 
   triggerShotRecoil(): void {
@@ -393,6 +379,13 @@ export class PlayerController {
       return { isSprinting: false };
     }
 
+    if (mode !== 'foot') {
+      this.vel.x = 0;
+      this.vel.z = 0;
+      this.bobAmp = 0;
+      this.sprintBlend = 0;
+    }
+
     if (mode === 'foot') {
       this.weaponGroup.visible = true;
 
@@ -525,9 +518,11 @@ export class PlayerController {
       if (this.flashTimer > 0) {
         this.flashTimer -= safeDt;
         this.muzzleFlash.visible = true;
-        this.muzzleFlash.rotation.z += safeDt * 25;
+        (this.muzzleFlash.material as THREE.SpriteMaterial).rotation = Math.random() * Math.PI * 2;
+        this.muzzleLight.intensity = 6.5 * Math.max(0, this.flashTimer / 0.06);
       } else {
         this.muzzleFlash.visible = false;
+        this.muzzleLight.intensity = 0;
       }
 
       const reloadDip = this.reloadTimer > 0 ? Math.sin((this.reloadTimer / 1.15) * Math.PI) * -0.18 : 0;

@@ -7,10 +7,12 @@ import { GridContainer, moveItemToPosition, quickTransferItem } from './game/inv
 import { GameSimulation } from './game/simulation';
 import { ArmorId, ControlMode, FuelMode, ModuleType, POI, QuestId, WEAPON_ORDER, WeaponId } from './game/types';
 import { GameHUD, HeldInventoryItem } from './ui/hud';
+import { GameAssets, loadDesertHDRI, loadGameAssets } from './world/assetLoader';
 import { createCrawlerVisuals } from './world/crawlerVisuals';
 import { createDesertWorld } from './world/desertWorld';
 import { createEntitiesVisuals } from './world/entitiesVisuals';
 import { createProceduralTextures } from './world/textures';
+import { createVfxSystem } from './world/vfxSystem';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -19,9 +21,9 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 0.92;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.15, 4200);
@@ -30,13 +32,20 @@ scene.add(camera);
 const textures = createProceduralTextures();
 const sound = new SoundEngine();
 
-let sim = new GameSimulation();
-let desertWorld = createDesertWorld(scene, textures, sim.pois);
-let crawlerVisuals = createCrawlerVisuals(scene, textures);
-let entitiesVisuals = createEntitiesVisuals(scene, textures);
-let combatAI = new CombatAISystem(sim);
-const player = new PlayerController(camera);
-player.resetOnDeck(sim);
+async function bootstrap(): Promise<void> {
+  const [assets, desertEnvMap]: [GameAssets, THREE.Texture] = await Promise.all([
+    loadGameAssets(),
+    loadDesertHDRI(renderer, scene),
+  ]);
+
+  let sim = new GameSimulation();
+  let vfx = createVfxSystem(scene, assets.vfx);
+  let desertWorld = createDesertWorld(scene, textures, sim.pois, assets);
+  let crawlerVisuals = createCrawlerVisuals(scene, textures, assets, vfx);
+  let entitiesVisuals = createEntitiesVisuals(scene, textures, assets, vfx);
+  let combatAI = new CombatAISystem(sim);
+  const player = new PlayerController(camera, assets);
+  player.resetOnDeck(sim);
 
 let mode: ControlMode = 'title';
 let activeOutpost: POI | null = null;
@@ -59,6 +68,7 @@ function requestLock(): void {
 }
 
 function exitLock(): void {
+  player.haltMovement();
   if (document.pointerLockElement) {
     document.exitPointerLock?.();
   }
@@ -115,11 +125,13 @@ function pickQuickTransferDestination(srcId: string): GridContainer | null {
 function resetWholeGame(): void {
   scene.clear();
   scene.add(camera);
+  scene.environment = desertEnvMap;
 
   sim = new GameSimulation();
-  desertWorld = createDesertWorld(scene, textures, sim.pois);
-  crawlerVisuals = createCrawlerVisuals(scene, textures);
-  entitiesVisuals = createEntitiesVisuals(scene, textures);
+  vfx = createVfxSystem(scene, assets.vfx);
+  desertWorld = createDesertWorld(scene, textures, sim.pois, assets);
+  crawlerVisuals = createCrawlerVisuals(scene, textures, assets, vfx);
+  entitiesVisuals = createEntitiesVisuals(scene, textures, assets, vfx);
   combatAI = new CombatAISystem(sim);
   player.resetOnDeck(sim);
   activeOutpost = null;
@@ -372,6 +384,9 @@ player.onFootstep = (onMetal) => {
 
 document.addEventListener('pointerlockchange', () => {
   player.pointerLocked = document.pointerLockElement === canvas;
+  if (!player.pointerLocked) {
+    player.haltMovement();
+  }
 });
 
 canvas.addEventListener('click', () => {
@@ -405,10 +420,12 @@ window.addEventListener('mouseup', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  player.keys.add(e.code);
-
   if (mode === 'title' || mode === 'gameover') return;
   if (e.repeat) return;
+
+  if (mode === 'foot' || mode === 'helm') {
+    player.keys.add(e.code);
+  }
 
   if (e.code === 'Tab') {
     e.preventDefault();
@@ -438,6 +455,7 @@ window.addEventListener('keydown', (e) => {
     } else if (mode === 'helm' || mode === 'cannon') {
       mode = 'foot';
       player.mountedCannonId = null;
+      player.haltMovement();
     } else if (mode === 'paused') {
       mode = 'foot';
       requestLock();
@@ -515,6 +533,7 @@ window.addEventListener('keydown', (e) => {
       sound.playUI(res.ok ? 'build' : 'warn');
     } else if (e.code === 'KeyE') {
       mode = 'foot';
+      player.haltMovement();
       sim.pushNotification(
         sim.crawler.throttle !== 0
           ? 'Left Helm — Crawler continues rolling on set heading!'
@@ -532,6 +551,7 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyE') {
       mode = 'foot';
       player.mountedCannonId = null;
+      player.haltMovement();
     }
     return;
   }
@@ -568,6 +588,7 @@ window.addEventListener('keydown', (e) => {
     sound.playUI(res.ok ? 'loot' : 'warn');
   } else if (e.code === 'KeyF') {
     if (currentInteractTarget?.kind === 'construct') {
+      player.haltMovement();
       sim.activeBuildModuleId = currentInteractTarget.module.id;
       sound.playConstructTick();
       return;
@@ -596,13 +617,14 @@ window.addEventListener('keyup', (e) => {
 });
 
 window.addEventListener('blur', () => {
-  player.keys.clear();
-  player.firing = false;
+  player.haltMovement();
 });
 
 function handleInteract(): void {
   const target = currentInteractTarget;
   if (!target) return;
+
+  player.haltMovement();
 
   if (target.kind === 'backpack') {
     closeInventoryContext();
@@ -849,3 +871,6 @@ function tick(now: number): void {
 }
 
 requestAnimationFrame(tick);
+}
+
+void bootstrap();
