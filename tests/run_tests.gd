@@ -29,7 +29,7 @@ func _has_ph_textured_mesh(node: Node) -> bool:
 	return false
 
 func _initialize() -> void:
-	print("=== CRAWL v2.4.0 (Godot 4.8 Forward+ · 4-Row Articulated Tracks & Precision 3D Physics) Automated Verification ===")
+	print("=== CRAWL v2.4.1 (Godot 4.8 Forward+ · Open Helm-to-Belly Stairwell & 4-Row Articulated Tracks) Automated Verification ===")
 
 	# 1. Asset Library check (79 Blender/Poly Haven .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
 	var assets := AssetLibrary.new()
@@ -813,6 +813,7 @@ func _physics_process(_delta: float) -> bool:
 
 		# 2c. Verify 3D Capsule can pass cleanly through the open Bow Helm Side Door on a steep hill!
 		var helm_node: Node3D = _live_main.crawler_rig.get_bow_helm_node()
+		var belly_node: Node3D = _live_main.crawler_rig.get_belly_root()
 		var door_mid: Vector3 = helm_node.global_transform * Vector3(-7.5, 0.05, 2.9)
 		var door_in: Vector3 = helm_node.global_transform * Vector3(-3.0, 0.05, 2.9)
 		var resolved_door: Vector3 = _live_main.player_fps._resolve_3d_capsule_move(space, door_mid, door_in - door_mid, true)
@@ -820,6 +821,57 @@ func _physics_process(_delta: float) -> bool:
 		_check(
 			moved_thru_door,
 			"3D tight capsule walks smoothly through open Yellow Bow Helm Side Door on steeply tilted terrain (err=%.2fm)" % resolved_door.distance_to(door_in)
+		)
+
+		# 2d. Verify ZERO floor/seam/rib covers the Companionway Stairwell hatchway across all 15 grid rays!
+		var stair_rays_clear: int = 0
+		var stair_rays_total: int = 0
+		for sx in [-1.8, 0.0, 1.8]:
+			for sz in [8.5, 11.0, 13.5, 16.0, 18.5]:
+				stair_rays_total += 1
+				var r_from: Vector3 = belly_node.global_transform * Vector3(sx, 2.2, sz)
+				var r_to: Vector3 = belly_node.global_transform * Vector3(sx, -10.0, sz)
+				var rq := PhysicsRayQueryParameters3D.create(r_from, r_to, AssetLibrary.LAYER_CRAWLER)
+				rq.hit_back_faces = true
+				var rh := space.intersect_ray(rq)
+				if not rh.is_empty():
+					var co: Object = rh.get("collider", null)
+					if co is CollisionObject3D and String((co as CollisionObject3D).get_meta("crawler_part", "")) == "stairs":
+						stair_rays_clear += 1
+		_check(
+			stair_rays_clear == stair_rays_total,
+			"Companionway Stairwell hatchway 100%% open from Rear Helm Door to Belly Engine Room (%d/%d rays hit stairs directly, 0 floor obstruction)" % [stair_rays_clear, stair_rays_total]
+		)
+
+		# 2e. Live 3D Physics Walkthrough: stand inside Helm gallery, walk aft through Rear Helm Door & DOWN stairs into Belly Engine Room!
+		var helm_start: Vector3 = helm_node.global_transform * Vector3(0.0, 0.06, 4.5)
+		_live_main.sim.player["x"] = helm_start.x
+		_live_main.sim.player["y"] = helm_start.y
+		_live_main.sim.player["z"] = helm_start.z
+		_live_main.sim.player["vx"] = 0.0
+		_live_main.sim.player["vy"] = 0.0
+		_live_main.sim.player["vz"] = 0.0
+		_live_main.sim.player["on_crawler"] = true
+		_live_main.sim.player["in_belly"] = false
+		_live_main.sim.player["grounded"] = true
+		_live_main.sim.player["yaw"] = float(_live_main.sim.crawler["yaw"]) + PI # Face aft (+Z in Crawler local)
+		_live_main.player_fps.reset_riding_anchor()
+		_live_main.player_fps.keys_held.clear()
+		_live_main.player_fps.keys_held[KEY_W] = true
+		var walked_into_belly: bool = false
+		var min_belly_z: float = 0.0
+		for _step in range(75):
+			_live_main._physics_process(0.05)
+			if bool(_live_main.sim.player["in_belly"]):
+				walked_into_belly = true
+			var b_loc: Vector3 = belly_node.global_transform.affine_inverse() * Vector3(
+				float(_live_main.sim.player["x"]), float(_live_main.sim.player["y"]), float(_live_main.sim.player["z"])
+			)
+			min_belly_z = maxf(min_belly_z, b_loc.z)
+		_live_main.player_fps.halt_movement()
+		_check(
+			walked_into_belly and min_belly_z >= 21.0 and bool(_live_main.sim.player["on_crawler"]),
+			"Live 3D physics player walks cleanly from Helm -> Rear Door -> Down Open Stairs -> Belly Engine Room (reached z=+%.1fm)" % min_belly_z
 		)
 
 		_live_main.queue_free()

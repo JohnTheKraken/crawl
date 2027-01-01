@@ -133,8 +133,20 @@ func rebuild_chassis() -> void:
 			bay.name = "Bay_%d_%d" % [c, r]
 			chassis_root.add_child(bay)
 
-			# Upper diamond-plate steel deck slab (y = -1.9 .. 0.0); exact trimesh attached in collider pass
-			_add_box(bay, Vector3(slab_w, 1.9, slab_l), Vector3(off_x, -0.95, off_z), deck_mat)
+			# Companionway Stairwell hatchway bounds in this bay's local coordinates (open from Rear Helm Door z=+7.45 to Belly landing z=+19.75!)
+			var bay_cx: float = float(pose["cx"])
+			var bay_cz: float = float(pose["cz"])
+			var cut_x0: float = -2.62 - bay_cx
+			var cut_x1: float = 2.62 - bay_cx
+			var cut_z0: float = (-half_l + 7.45) - bay_cz
+			var cut_z1: float = (-half_l + 19.75) - bay_cz
+
+			# Upper diamond-plate steel deck slab (y = -1.9 .. 0.0) with clean stairwell hatch cutout!
+			_add_box_with_cutout(
+				bay, off_x - slab_w * 0.5, off_x + slab_w * 0.5,
+				off_z - slab_l * 0.5, off_z + slab_l * 0.5,
+				-0.95, 1.9, cut_x0, cut_x1, cut_z0, cut_z1, deck_mat
+			)
 
 			# Crisp upper side hull girder (2.3m deep -> bottom sits 10.3m above sand, exposing full track pods!)
 			var fascia_h: float = 2.3
@@ -150,26 +162,42 @@ func rebuild_chassis() -> void:
 			# High-clearance under-deck steel suspension cross-girders (y = -2.6m -> 11.9m above sand!)
 			# Leaves 5m+ of open hydraulic suspension daylight above the 2 inner track rows while keeping
 			# the central Belly Engine Room's 6.0m armored keel wide open and unobstructed!
-			var x_min_bay: float = float(pose["cx"]) - bw * 0.5
-			var x_max_bay: float = float(pose["cx"]) + bw * 0.5
+			var x_min_bay: float = bay_cx - bw * 0.5
+			var x_max_bay: float = bay_cx + bw * 0.5
 			for row_spec in GameData.get_track_row_specs(cols):
 				if bool(row_spec["is_inner"]):
 					var rlx: float = float(row_spec["lx"])
 					if rlx >= x_min_bay - 2.0 and rlx <= x_max_bay + 2.0:
-						var rel_beam_x: float = rlx - float(pose["cx"])
+						var rel_beam_x: float = rlx - bay_cx
 						_add_box(bay, Vector3(6.2, 1.25, slab_l - 6.0), Vector3(rel_beam_x, -2.55, off_z), rust_mat)
 						_add_box(bay, Vector3(7.4, 0.38, slab_l - 6.0), Vector3(rel_beam_x, -3.20, off_z), hull_mat)
 			for rib_z in [-slab_l * 0.30, 0.0, slab_l * 0.30]:
-				_add_box(bay, Vector3(slab_w - 4.0, 0.95, 1.85), Vector3(off_x, -2.35, off_z + rib_z), rust_mat)
+				_add_box_with_cutout(
+					bay, off_x - (slab_w - 4.0) * 0.5, off_x + (slab_w - 4.0) * 0.5,
+					off_z + rib_z - 0.925, off_z + rib_z + 0.925,
+					-2.35, 0.95, cut_x0, cut_x1, cut_z0, cut_z1, rust_mat
+				)
 
-			# Centered 42m x 42m Buildable Node Pad
+			# Centered 42m x 42m Buildable Node Pad (also notched cleanly around stairwell on odd-column Mk II/III!)
 			var tc: Vector2 = GameData.get_tile_center(c, r, cols, rows)
-			var pad_x: float = tc.x - float(pose["cx"])
-			var pad_z: float = tc.y - float(pose["cz"])
+			var pad_x: float = tc.x - bay_cx
+			var pad_z: float = tc.y - bay_cz
 			var pad_sz: float = GameData.PLOT_PAD_HALF * 2.0
-			_add_box(bay, Vector3(pad_sz, 0.14, pad_sz), Vector3(pad_x, 0.07, pad_z), pad_mat)
-			_add_box(bay, Vector3(pad_sz + 1.2, 0.10, 0.55), Vector3(pad_x, 0.08, pad_z - GameData.PLOT_PAD_HALF - 0.25), hazard_mat)
-			_add_box(bay, Vector3(pad_sz + 1.2, 0.10, 0.55), Vector3(pad_x, 0.08, pad_z + GameData.PLOT_PAD_HALF + 0.25), hazard_mat)
+			_add_box_with_cutout(
+				bay, pad_x - GameData.PLOT_PAD_HALF, pad_x + GameData.PLOT_PAD_HALF,
+				pad_z - GameData.PLOT_PAD_HALF, pad_z + GameData.PLOT_PAD_HALF,
+				0.07, 0.14, cut_x0, cut_x1, cut_z0, cut_z1, pad_mat
+			)
+			_add_box_with_cutout(
+				bay, pad_x - (pad_sz + 1.2) * 0.5, pad_x + (pad_sz + 1.2) * 0.5,
+				pad_z - GameData.PLOT_PAD_HALF - 0.525, pad_z - GameData.PLOT_PAD_HALF + 0.025,
+				0.08, 0.10, cut_x0, cut_x1, cut_z0, cut_z1, hazard_mat
+			)
+			_add_box_with_cutout(
+				bay, pad_x - (pad_sz + 1.2) * 0.5, pad_x + (pad_sz + 1.2) * 0.5,
+				pad_z + GameData.PLOT_PAD_HALF - 0.025, pad_z + GameData.PLOT_PAD_HALF + 0.525,
+				0.08, 0.10, cut_x0, cut_x1, cut_z0, cut_z1, hazard_mat
+			)
 
 			# Exterior perimeter railings & hazard bumpers (with clean openings at Bow Helm & 4 Ladders!)
 			var x_min: float = float(pose["cx"]) - bw * 0.5
@@ -286,7 +314,18 @@ func rebuild_chassis() -> void:
 		for r in range(rows):
 			var z0: float = sim.flex_lattice_z[r + 1]
 			var z1: float = sim.flex_lattice_z[r + 2]
-			_create_flex_seam(x_seam, (z0 + z1) * 0.5, (z1 - z0) - 1.2, SEAM_GAP + 1.1, true, false, c, r, c + 1, r, deck_mat)
+			var seg_z0: float = z0 + 0.6
+			var seg_z1: float = z1 - 0.6
+			if r == 0 and abs(x_seam) < 3.0:
+				# Keep the Companionway Stairwell hatchway (z = -half_l+7.45 .. -half_l+19.75) 100% OPEN!
+				var hatch_z0: float = -half_l + 7.45
+				var hatch_z1: float = -half_l + 19.75
+				if hatch_z0 - seg_z0 > 1.0:
+					_create_flex_seam(x_seam, (seg_z0 + hatch_z0) * 0.5, hatch_z0 - seg_z0, SEAM_GAP + 1.1, true, false, c, r, c + 1, r, deck_mat)
+				if seg_z1 - hatch_z1 > 1.0:
+					_create_flex_seam(x_seam, (hatch_z1 + seg_z1) * 0.5, seg_z1 - hatch_z1, SEAM_GAP + 1.1, true, false, c, r, c + 1, r, deck_mat)
+			else:
+				_create_flex_seam(x_seam, (seg_z0 + seg_z1) * 0.5, seg_z1 - seg_z0, SEAM_GAP + 1.1, true, false, c, r, c + 1, r, deck_mat)
 
 	for c in range(cols - 1):
 		var hx: float = sim.flex_lattice_x[c + 1]
@@ -1434,6 +1473,32 @@ func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> Mes
 	mi.position = pos
 	parent.add_child(mi)
 	return mi
+
+func _add_box_with_cutout(
+	parent: Node3D,
+	x0: float, x1: float, z0: float, z1: float,
+	y_center: float, height: float,
+	cut_x0: float, cut_x1: float, cut_z0: float, cut_z1: float,
+	mat: Material
+) -> void:
+	if x1 <= x0 + 0.02 or z1 <= z0 + 0.02:
+		return
+	var ix0: float = maxf(x0, cut_x0)
+	var ix1: float = minf(x1, cut_x1)
+	var iz0: float = maxf(z0, cut_z0)
+	var iz1: float = minf(z1, cut_z1)
+	if ix1 <= ix0 + 0.02 or iz1 <= iz0 + 0.02:
+		_add_box(parent, Vector3(x1 - x0, height, z1 - z0), Vector3((x0 + x1) * 0.5, y_center, (z0 + z1) * 0.5), mat)
+		return
+	# Emit up to 4 exact non-overlapping rectangular strips framing the open cutout!
+	if ix0 - x0 > 0.05:
+		_add_box(parent, Vector3(ix0 - x0, height, z1 - z0), Vector3((x0 + ix0) * 0.5, y_center, (z0 + z1) * 0.5), mat)
+	if x1 - ix1 > 0.05:
+		_add_box(parent, Vector3(x1 - ix1, height, z1 - z0), Vector3((ix1 + x1) * 0.5, y_center, (z0 + z1) * 0.5), mat)
+	if iz0 - z0 > 0.05:
+		_add_box(parent, Vector3(ix1 - ix0, height, iz0 - z0), Vector3((ix0 + ix1) * 0.5, y_center, (z0 + iz0) * 0.5), mat)
+	if z1 - iz1 > 0.05:
+		_add_box(parent, Vector3(ix1 - ix0, height, z1 - iz1), Vector3((ix0 + ix1) * 0.5, y_center, (iz1 + z1) * 0.5), mat)
 
 func _add_cyl(parent: Node3D, r_top: float, r_bot: float, height: float, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
