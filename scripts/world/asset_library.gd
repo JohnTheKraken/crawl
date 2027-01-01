@@ -155,11 +155,17 @@ const BLENDER_MAT_RULES: Dictionary = {
 	"ArcPurple": {"set": "metal_painted_hull", "use_albedo": false, "tint": Color(0.58, 0.28, 0.94), "normal_scale": 0.75},
 }
 
+const LAYER_WORLD: int = 1
+const LAYER_CRAWLER: int = 2
+const LAYER_ENTITIES: int = 4
+const LAYER_ALL_SOLID: int = 7
+
 var pbr_textures: Dictionary = {} # set_name -> {"albedo", "normal", "orm"}
 var vfx_textures: Dictionary = {}
 var hdri_texture: Texture2D = null
 var _model_scenes: Dictionary = {}
 var _material_cache: Dictionary = {}
+var _trimesh_shape_cache: Dictionary = {} # Mesh -> ConcavePolygonShape3D (exact triangle-tight border)
 var scaffold_material: StandardMaterial3D = null
 
 func load_all() -> void:
@@ -323,3 +329,77 @@ func _get_cached_blender_pbr(mname: String, orig_mat: Material) -> StandardMater
 
 	_material_cache[mname] = mat
 	return mat
+
+func get_or_create_trimesh_shape(mesh: Mesh, backface_collision: bool = true) -> ConcavePolygonShape3D:
+	if mesh == null:
+		return null
+	if _trimesh_shape_cache.has(mesh):
+		return _trimesh_shape_cache[mesh] as ConcavePolygonShape3D
+	var shape: ConcavePolygonShape3D = mesh.create_trimesh_shape()
+	if shape == null or shape.get_faces().size() < 3:
+		_trimesh_shape_cache[mesh] = null
+		return null
+	shape.backface_collision = backface_collision
+	_trimesh_shape_cache[mesh] = shape
+	return shape
+
+func attach_tight_colliders(
+	root: Node3D,
+	collision_layer: int,
+	use_animatable: bool = false,
+	meta: Dictionary = {},
+	exclude_substrings: PackedStringArray = PackedStringArray(),
+	backface_collision: bool = true
+) -> Array[CollisionObject3D]:
+	var created: Array[CollisionObject3D] = []
+	if root == null:
+		return created
+	var lower_excludes: PackedStringArray = PackedStringArray()
+	for ex in exclude_substrings:
+		lower_excludes.append(ex.to_lower())
+	_attach_tight_colliders_recursive(root, collision_layer, use_animatable, meta, lower_excludes, backface_collision, created)
+	return created
+
+func _attach_tight_colliders_recursive(
+	node: Node,
+	collision_layer: int,
+	use_animatable: bool,
+	meta: Dictionary,
+	lower_excludes: PackedStringArray,
+	backface_collision: bool,
+	created: Array[CollisionObject3D]
+) -> void:
+	var nlow: String = node.name.to_lower()
+	for ex in lower_excludes:
+		if ex != "" and nlow.contains(ex):
+			return
+
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null and mi.get_node_or_null("TightMeshCollider") == null:
+			var shape: ConcavePolygonShape3D = get_or_create_trimesh_shape(mi.mesh, backface_collision)
+			if shape != null:
+				var body: CollisionObject3D
+				if use_animatable:
+					var ab := AnimatableBody3D.new()
+					ab.sync_to_physics = false
+					body = ab
+				else:
+					body = StaticBody3D.new()
+				body.name = "TightMeshCollider"
+				body.collision_layer = collision_layer
+				body.collision_mask = 0
+				for k in meta.keys():
+					body.set_meta(k, meta[k])
+				var col := CollisionShape3D.new()
+				col.name = "Shape"
+				col.shape = shape
+				body.add_child(col)
+				mi.add_child(body)
+				created.append(body)
+
+	for ch in node.get_children():
+		if ch is CollisionObject3D:
+			continue
+		_attach_tight_colliders_recursive(ch, collision_layer, use_animatable, meta, lower_excludes, backface_collision, created)
+

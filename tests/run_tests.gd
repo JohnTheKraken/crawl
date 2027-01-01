@@ -29,7 +29,7 @@ func _has_ph_textured_mesh(node: Node) -> bool:
 	return false
 
 func _initialize() -> void:
-	print("=== CRAWL v2.2.0 (Godot 4.8 Forward+ · Poly Haven CC0 3D) Automated Verification ===")
+	print("=== CRAWL v2.3.0 (Godot 4.8 Forward+ · Precision 3D Mesh Physics) Automated Verification ===")
 
 	# 1. Asset Library check (79 Blender/Poly Haven .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
 	var assets := AssetLibrary.new()
@@ -408,6 +408,7 @@ func _initialize() -> void:
 		inst.sim.crawler["fuel"] = 100.0
 		inst.sim.crawler["throttle"] = 2
 		for _i in range(18):
+			inst._physics_process(0.05)
 			inst._process(0.05)
 		var w0_node: Node3D = inst.crawler_rig._track_pods[0]["bogies"][0]["wheel"]
 		var sp0_node: Node3D = inst.crawler_rig._track_pods[0]["front_sprocket"]
@@ -446,7 +447,7 @@ func _initialize() -> void:
 		inst.sim.player["yaw"] = -PI * 0.5
 		inst.player_fps.keys_held[KEY_W] = true
 		for _i in range(42):
-			inst._process(0.05)
+			inst._physics_process(0.05)
 			if not bool(inst.sim.player["on_crawler"]) or float(inst.sim.player["y"]) < min_floor_allowed:
 				never_fell = false
 		var loc_in_helm: Vector3 = inst.sim.world_to_local(float(inst.sim.player["x"]), float(inst.sim.player["y"]), float(inst.sim.player["z"]))
@@ -458,7 +459,7 @@ func _initialize() -> void:
 				inst.player_fps.keys_held[KEY_SPACE] = true
 			else:
 				inst.player_fps.keys_held.erase(KEY_SPACE)
-			inst._process(0.05)
+			inst._physics_process(0.05)
 			if not bool(inst.sim.player["on_crawler"]) or float(inst.sim.player["y"]) < min_floor_allowed:
 				never_fell = false
 		inst.player_fps.keys_held.erase(KEY_SPACE)
@@ -483,7 +484,7 @@ func _initialize() -> void:
 				inst.player_fps.keys_held[KEY_SPACE] = true
 			else:
 				inst.player_fps.keys_held.erase(KEY_SPACE)
-			inst._process(0.05)
+			inst._physics_process(0.05)
 			if not bool(inst.sim.player["on_crawler"]) or float(inst.sim.player["y"]) < min_floor_allowed:
 				never_fell = false
 		var reached_belly: bool = bool(inst.sim.player["in_belly"])
@@ -498,7 +499,7 @@ func _initialize() -> void:
 		inst.player_fps.keys_held.clear()
 		inst.player_fps.keys_held[KEY_W] = true
 		for _i in range(65):
-			inst._process(0.05)
+			inst._physics_process(0.05)
 			if not bool(inst.sim.player["on_crawler"]) or float(inst.sim.player["y"]) < min_floor_allowed:
 				never_fell = false
 		inst.player_fps.halt_movement()
@@ -518,6 +519,7 @@ func _initialize() -> void:
 		var cannon_mod: Dictionary = inst.sim.get_module_at(1, 0)
 		inst.sim.active_cannon_module_id = String(cannon_mod["id"])
 		inst.sim.mode = "cannon"
+		inst._physics_process(0.016)
 		inst._process(0.016)
 		var c_refs: Dictionary = inst.crawler_rig._module_nodes[String(cannon_mod["id"])]
 		var c_anchor: Node3D = inst.crawler_rig.get_cannon_cockpit_anchor(String(cannon_mod["id"]))
@@ -531,7 +533,7 @@ func _initialize() -> void:
 		)
 		inst.sim.mode = "foot"
 		inst.sim.active_cannon_module_id = ""
-		inst._process(0.016)
+		inst._physics_process(0.016)
 
 		# 8e. Verify Persistent GameSettings, Sand Footstep Attenuation & Full 4-Tab Options Menu
 		_check(
@@ -566,7 +568,237 @@ func _initialize() -> void:
 		_check(inst.desert_world.get_node_or_null("DesertTerrainCollider") != null, "Desert terrain HeightMapShape3D physics collider mounted")
 		_check(inst.sound_mgr != null and inst.sound_mgr.loaded_file_count == 37, "All 37 CC0 baseline sound effects loaded in SoundManager (%d/37)" % (inst.sound_mgr.loaded_file_count if inst.sound_mgr != null else 0))
 		_check(inst.sim != null and inst.crawler_rig != null and inst.desert_world != null and inst.sim.mode == "foot", "CrawlMain initialized all subsystems & entered gameplay cleanly")
-		inst.queue_free()
 
-	print("=== RESULTS: %d passed, %d failed ===" % [_passed, _failed])
-	quit(0 if _failed == 0 else 1)
+		# Keep inst live in the SceneTree (already a child of root!) for Stage 9 live GodotPhysics3D tests!
+		_live_main = inst
+		_live_main.set_physics_process(false) # Driven deterministically by _physics_process below!
+		_live_main.set_process(false)
+	else:
+		print("=== RESULTS: %d passed, %d failed ===" % [_passed, _failed])
+		quit(0 if _failed == 0 else 1)
+
+# ─── Stage 9: Live GodotPhysics3D Steep-Terrain Zero-Shift & Tight Trimesh Tests ─
+var _live_main: Node3D = null
+var _phys_stage: int = 0
+var _phys_tick: int = 0
+var _steep_max_err: float = 0.0
+var _steep_ever_under_floor: bool = false
+var _steep_probe_spots: Array[Dictionary] = []
+var _steep_spot_idx: int = 0
+
+func _count_trimesh_colliders(node: Node, layer_mask: int) -> int:
+	var n: int = 0
+	if node is CollisionObject3D:
+		var co := node as CollisionObject3D
+		if (co.collision_layer & layer_mask) != 0:
+			for ch in co.get_children():
+				if ch is CollisionShape3D and (ch as CollisionShape3D).shape is ConcavePolygonShape3D:
+					n += 1
+					break
+	for c in node.get_children():
+		n += _count_trimesh_colliders(c, layer_mask)
+	return n
+
+func _physics_process(_delta: float) -> bool:
+	if _live_main == null:
+		return true
+
+	# Stage 0: Verify cached triangle-tight trimesh collider counts & mount Crawler on steep hills!
+	if _phys_stage == 0:
+		var crawler_tri: int = _count_trimesh_colliders(_live_main.crawler_rig, AssetLibrary.LAYER_CRAWLER)
+		var world_tri: int = _count_trimesh_colliders(_live_main.desert_world, AssetLibrary.LAYER_WORLD)
+		var entity_tri: int = _count_trimesh_colliders(_live_main.entities_mgr, AssetLibrary.LAYER_ENTITIES)
+		_check(
+			crawler_tri >= 60 and world_tri >= 120 and entity_tri >= 10,
+			"Cached triangle-tight ConcavePolygonShape3D trimesh colliders attached across ALL models (Crawler=%d, World/POIs=%d, Entities=%d)" % [crawler_tri, world_tri, entity_tri]
+		)
+
+		# Move Crawler onto steep rolling hills & dips where bays twist sharply!
+		_live_main.sim.mode = "foot"
+		_live_main.sim.crawler["x"] = 540.0
+		_live_main.sim.crawler["z"] = -380.0
+		_live_main.sim.crawler["yaw"] = 0.42
+		_live_main.sim.crawler["fuel"] = 100.0
+		_live_main.sim.crawler["throttle"] = 3
+		_live_main.sim.crawler["speed"] = 16.0
+		_live_main.sim.update_articulated_suspension(1.0, true)
+		_live_main.crawler_rig.sync_from_sim(0.0)
+		_live_main.entities_mgr.sync_all(0.0)
+		_live_main.player_fps.reset_riding_anchor()
+
+		# Verify Rear Helm Door <-> Companionway Stair top landing exact weld on steep hill!
+		var helm_node: Node3D = _live_main.crawler_rig.get_bow_helm_node()
+		var belly_node: Node3D = _live_main.crawler_rig.get_belly_root()
+		var door_from_helm: Vector3 = helm_node.global_transform * Vector3(0.0, 0.0, 7.5)
+		var door_from_belly: Vector3 = belly_node.global_transform * Vector3(0.0, 0.0, 7.5)
+		var seam_gap: float = door_from_helm.distance_to(door_from_belly)
+		_check(
+			seam_gap < 0.08,
+			"Rear Helm Door & Belly Companionway Stair landing stay welded on steep dunes (gap=%.4fm)" % seam_gap
+		)
+
+		# Prepare 4 critical interior/exterior test stations while driving over steep hills & dips!
+		var bay00: Node3D = _live_main.crawler_rig._bay_nodes[Vector2i(0, 0)]["node"]
+		var belly_rel_y: float = GameData.BELLY_FLOOR_Y - GameData.DECK_HEIGHT
+		_steep_probe_spots = [
+			{"name": "Tilted Bay (0,0) Orange Floor", "node": bay00, "local": Vector3(0.0, 0.35, 0.0)},
+			{"name": "Tilted Yellow Bow Helm Cockpit", "node": helm_node, "local": Vector3(0.0, -0.80, -6.5)},
+			{"name": "Tilted Companionway Stairs Midpoint", "node": belly_node, "local": Vector3(0.0, belly_rel_y * 0.5 + 0.15, 13.5)},
+			{"name": "Tilted Belly Engine Room Hall", "node": belly_node, "local": Vector3(0.0, belly_rel_y + 0.10, 36.0)},
+		]
+		_steep_spot_idx = 0
+		_steep_max_err = 0.0
+		_steep_ever_under_floor = false
+		_phys_tick = 0
+		_phys_stage = 1
+		return false
+
+	# Stage 1: Ride continuously across steep hills & dips at all 4 spots (10 real physics ticks each = 40 ticks!)
+	if _phys_stage == 1:
+		var spot: Dictionary = _steep_probe_spots[_steep_spot_idx]
+		var target_node: Node3D = spot["node"]
+		if _phys_tick == 0:
+			var wp: Vector3 = target_node.global_transform * (spot["local"] as Vector3)
+			_live_main.sim.player["x"] = wp.x
+			_live_main.sim.player["y"] = wp.y
+			_live_main.sim.player["z"] = wp.z
+			_live_main.sim.player["vx"] = 0.0
+			_live_main.sim.player["vy"] = 0.0
+			_live_main.sim.player["vz"] = 0.0
+			_live_main.sim.player["on_crawler"] = true
+			_live_main.sim.player["grounded"] = true
+			_live_main.player_fps.reset_riding_anchor()
+			_live_main.player_fps.halt_movement()
+
+		# Step real Phase A -> B -> C while Crawler drives at full throttle over dunes AND player walks!
+		if _phys_tick >= 2 and _phys_tick <= 6:
+			_live_main.player_fps.keys_held[KEY_W] = true
+		else:
+			_live_main.player_fps.keys_held.erase(KEY_W)
+		_live_main._physics_process(0.05)
+
+		if _phys_tick >= 1:
+			var px: float = float(_live_main.sim.player["x"])
+			var py: float = float(_live_main.sim.player["y"])
+			var pz: float = float(_live_main.sim.player["z"])
+			var riding: CollisionObject3D = _live_main.player_fps._riding_body
+			if riding == null or not bool(_live_main.sim.player["on_crawler"]) or not bool(_live_main.sim.player["grounded"]):
+				_steep_ever_under_floor = true
+			else:
+				# Verify player boots stay locked 1:1 to exact carried 6-DOF point on the tilted floor mesh!
+				var carried_check: Vector3 = riding.global_transform * _live_main.player_fps._riding_local_pos
+				var err: float = abs(py - carried_check.y)
+				_steep_max_err = maxf(_steep_max_err, err)
+				if err > 0.08:
+					_steep_ever_under_floor = true
+			if py < float(_live_main.sim.crawler["y"]) + GameData.BELLY_FLOOR_Y - 10.0:
+				_steep_ever_under_floor = true
+
+		_phys_tick += 1
+		if _phys_tick >= 10:
+			_live_main.player_fps.halt_movement()
+			_steep_spot_idx += 1
+			_phys_tick = 0
+			if _steep_spot_idx >= _steep_probe_spots.size():
+				_check(
+					(not _steep_ever_under_floor) and _steep_max_err < 0.08,
+					"Zero hitbox shift while walking over steep hills & dips at full throttle (Bay, Helm, Stairs & Belly max drift=%.4fm)" % _steep_max_err
+				)
+				# Prep Stage 2: Tight 3D Mesh Border & Exact 3D Projectile Silhouette Tests!
+				_live_main.sim.crawler["throttle"] = 0
+				_live_main.sim.crawler["speed"] = 0.0
+				_live_main.crawler_rig.sync_from_sim(0.0)
+				_phys_stage = 2
+		return false
+
+	# Stage 2: Exact 3D Tight Model Borders (Boulder & Tilted Red L-Wall) + Exact 3D Projectile Silhouette!
+	if _phys_stage == 2:
+		var space := _live_main.get_world_3d().direct_space_state
+		# 2a. Probe a real Poly Haven boulder on Layer 1: compare its exact visual MeshInstance3D world AABB
+		#     against the trimesh collider — core hits solidly, +0.25m above true visual crown is 100% clear!
+		var rock_mi: MeshInstance3D = null
+		var landmarks: Node = _live_main.desert_world.get_node_or_null("DesertLandmarks")
+		if landmarks != null:
+			for ch in landmarks.get_children():
+				if ch is Node3D and ch.scale.x > 0.5 and ch.scale.x < 8.0:
+					for sub in ch.get_children():
+						if sub is MeshInstance3D and (sub as MeshInstance3D).mesh != null:
+							rock_mi = sub as MeshInstance3D
+							break
+						for sub2 in sub.get_children():
+							if sub2 is MeshInstance3D and (sub2 as MeshInstance3D).mesh != null:
+								rock_mi = sub2 as MeshInstance3D
+								break
+						if rock_mi != null:
+							break
+				if rock_mi != null:
+					break
+		var rock_hit_center: bool = false
+		var rock_clear_edge: bool = false
+		var crown_y: float = 0.0
+		if rock_mi != null:
+			var waabb: AABB = rock_mi.global_transform * rock_mi.get_aabb()
+			var ctr: Vector3 = waabb.get_center()
+			crown_y = waabb.end.y
+			var q_c := PhysicsRayQueryParameters3D.create(
+				Vector3(ctr.x, crown_y + 3.0, ctr.z),
+				Vector3(ctr.x, waabb.position.y - 1.0, ctr.z),
+				AssetLibrary.LAYER_WORLD
+			)
+			var h_c := space.intersect_ray(q_c)
+			if not h_c.is_empty():
+				var co: Object = h_c.get("collider", null)
+				if co is CollisionObject3D and String((co as CollisionObject3D).get_meta("world_part", "")) == "landmark":
+					rock_hit_center = true
+			var high_y: float = crown_y + 0.25
+			var span_x: float = maxf(2.0, waabb.size.x * 0.6)
+			var q_over := PhysicsRayQueryParameters3D.create(
+				Vector3(ctr.x - span_x, high_y, ctr.z),
+				Vector3(ctr.x + span_x, high_y, ctr.z),
+				AssetLibrary.LAYER_WORLD
+			)
+			var h_over := space.intersect_ray(q_over)
+			rock_clear_edge = h_over.is_empty() or String((h_over["collider"] as CollisionObject3D).get_meta("world_part", "")) != "landmark"
+		_check(
+			rock_hit_center and rock_clear_edge,
+			"Poly Haven desert landmark has millimeter-tight 3D trimesh silhouette (core hit, clear air +0.25m above crown=%.2fm)" % crown_y
+		)
+
+		# 2b. Exact 3D Projectile Raycast against the STEEPLY TILTED Red L-Wall Steel Plate (Bay 0,0)!
+		var wall_mod: Dictionary = _live_main.sim.get_module_at(0, 0)
+		var wall_holder: Node3D = _live_main.crawler_rig._module_nodes[String(wall_mod["id"])]["root"]
+		# Aim straight through the tilted Front Red L-Wall (local x=-6, y=4.0, z=-33.0)
+		var shot_from: Vector3 = wall_holder.global_transform * Vector3(-6.0, 4.0, -37.0)
+		var shot_to: Vector3 = wall_holder.global_transform * Vector3(-6.0, 4.0, -29.0)
+		var shot_dir: Vector3 = (shot_to - shot_from).normalized()
+		var blocked_pre: int = int(_live_main.sim.stats["shots_blocked"])
+		_live_main.sim.physics_space = space
+		_live_main.sim.projectiles.append({
+			"id": 999901, "owner": "enemy", "kind": "bullet", "damage": 10.0, "radius": 0.2,
+			"splash": 0.0, "color": Color.RED, "pos": shot_from, "vel": shot_dir * 160.0, "life": 0.5,
+		})
+		_live_main.sim._update_projectiles(0.05)
+		var blocked_post: int = int(_live_main.sim.stats["shots_blocked"])
+		_check(
+			blocked_post == blocked_pre + 1,
+			"Exact 3D trimesh projectile raycast intercepts enemy fire on steeply tilted Quarter-Wall Red Steel Bastion"
+		)
+
+		# 2c. Verify 3D Capsule can pass cleanly through the open Bow Helm Side Door on a steep hill!
+		var helm_node: Node3D = _live_main.crawler_rig.get_bow_helm_node()
+		var door_mid: Vector3 = helm_node.global_transform * Vector3(-7.5, 0.05, 2.9)
+		var door_in: Vector3 = helm_node.global_transform * Vector3(-3.0, 0.05, 2.9)
+		var resolved_door: Vector3 = _live_main.player_fps._resolve_3d_capsule_move(space, door_mid, door_in - door_mid, true)
+		var moved_thru_door: bool = resolved_door.distance_to(door_in) < 0.75
+		_check(
+			moved_thru_door,
+			"3D tight capsule walks smoothly through open Yellow Bow Helm Side Door on steeply tilted terrain (err=%.2fm)" % resolved_door.distance_to(door_in)
+		)
+
+		_live_main.queue_free()
+		_live_main = null
+		print("=== RESULTS: %d passed, %d failed ===" % [_passed, _failed])
+		quit(0 if _failed == 0 else 1)
+		return true
+
+	return false

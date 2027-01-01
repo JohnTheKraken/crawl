@@ -133,9 +133,8 @@ func rebuild_chassis() -> void:
 			bay.name = "Bay_%d_%d" % [c, r]
 			chassis_root.add_child(bay)
 
-			# Upper diamond-plate steel deck slab (y = -1.9 .. 0.0) + collider
+			# Upper diamond-plate steel deck slab (y = -1.9 .. 0.0); exact trimesh attached in collider pass
 			_add_box(bay, Vector3(slab_w, 1.9, slab_l), Vector3(off_x, -0.95, off_z), deck_mat)
-			_add_body_collider(bay, Vector3(slab_w, 1.9, slab_l), Vector3(off_x, -0.95, off_z))
 
 			# Crisp upper side hull girder (2.3m deep -> bottom sits 10.3m above sand, exposing full track pods!)
 			var fascia_h: float = 2.3
@@ -233,9 +232,8 @@ func rebuild_chassis() -> void:
 	chassis_root.add_child(_bow_helm_node)
 
 	var helm_mdl: Node3D = assets.instantiate_model("crawler_helm_cockpit", Vector3.ONE)
+	helm_mdl.name = "HelmCockpitModel"
 	_bow_helm_node.add_child(helm_mdl)
-	_add_body_collider(_bow_helm_node, Vector3(15.8, 0.4, 10.4), Vector3(0.0, -0.2, 2.5))
-	_add_body_collider(_bow_helm_node, Vector3(11.0, 0.4, 8.0), Vector3(0.0, -1.05, -8.5))
 
 	# Poly Haven industrial searchlight mounted on the Bow Helm roof looking forward over the desert!
 	var roof_sl: Node3D = assets.instantiate_model("prop_searchlight", Vector3.ONE * 1.45)
@@ -381,6 +379,62 @@ func rebuild_chassis() -> void:
 			if pod_i == 0:
 				_track_sides.append(pod_dict)
 
+	# ── 7. ATTACH EXACT TRIANGLE-TIGHT 3D TRIMESH COLLIDERS TO EVERY CHASSIS STRUCTURE ─
+	var chassis_excludes := PackedStringArray([
+		"BayModules", "CurvedTrackBelt", "MarchingTrackCleats3D", "BoardingLadder_",
+		"StairStepVisual", "BreachGlowVisual", "HangingCagedLight", "WorklampBulb",
+		"DiegeticHelmRadarScreen", "Label",
+	])
+	for bay_info in _bay_nodes.values():
+		assets.attach_tight_colliders(
+			bay_info["node"] as Node3D,
+			AssetLibrary.LAYER_CRAWLER,
+			true,
+			{"crawler_part": "deck"},
+			chassis_excludes
+		)
+	if _bow_helm_node != null:
+		assets.attach_tight_colliders(
+			_bow_helm_node,
+			AssetLibrary.LAYER_CRAWLER,
+			true,
+			{"crawler_part": "helm"},
+			chassis_excludes
+		)
+	if _belly_root != null:
+		assets.attach_tight_colliders(
+			_belly_root,
+			AssetLibrary.LAYER_CRAWLER,
+			true,
+			{"crawler_part": "belly"},
+			chassis_excludes
+		)
+	for seam in _flex_seams:
+		assets.attach_tight_colliders(
+			seam["node"] as Node3D,
+			AssetLibrary.LAYER_CRAWLER,
+			true,
+			{"crawler_part": "deck"},
+			chassis_excludes
+		)
+	for hub in _flex_hubs:
+		assets.attach_tight_colliders(
+			hub["node"] as Node3D,
+			AssetLibrary.LAYER_CRAWLER,
+			true,
+			{"crawler_part": "deck"},
+			chassis_excludes
+		)
+	for pod in _track_pods:
+		assets.attach_tight_colliders(
+			pod["root"] as Node3D,
+			AssetLibrary.LAYER_CRAWLER,
+			true,
+			{"crawler_part": "track"},
+			chassis_excludes
+		)
+
+
 func _mount_stern_exhaust(bay: Node3D, local_x: float, local_z: float) -> void:
 	var ex: Node3D = assets.instantiate_model("crawler_massive_rear_exhaust", Vector3.ONE * 1.45)
 	ex.position = Vector3(local_x, -2.0, local_z)
@@ -450,16 +504,23 @@ func _build_belly_engine_room(
 	for side in [-1.0, 1.0]:
 		_add_box(_belly_root, Vector3(0.42, 3.85, 12.5), Vector3(side * 2.68, 1.85, 13.65), wall_mat)
 		_add_box(_belly_root, Vector3(0.42, room_h + 2.0, 12.5), Vector3(side * 2.68, belly_rel_y + (room_h + 2.0) * 0.5, 13.65), wall_mat)
-	# Sloped continuous steel stair stringer collider + 20 crisp steps + warm stairwell lights
-	var ramp_col := _add_body_collider(_belly_root, Vector3(4.9, 0.40, 13.8), Vector3(0.0, belly_rel_y * 0.5 - 0.25, 13.5))
-	ramp_col.rotation.x = atan2(belly_rel_y, 12.0)
+	# Sloped continuous steel stair stringer collider (exact top-surface flush from z=7.5,y=0 to z=19.5,y=belly_rel_y!)
+	var stair_angle: float = atan2(-belly_rel_y, 12.0)
+	var ramp_len: float = sqrt(12.0 * 12.0 + belly_rel_y * belly_rel_y) + 0.35
+	var ramp_center := Vector3(0.0, belly_rel_y * 0.5 - 0.20 * cos(stair_angle), 13.5 - 0.20 * sin(stair_angle))
+	var ramp_col := _add_body_collider(_belly_root, Vector3(4.9, 0.40, ramp_len), ramp_center)
+	ramp_col.name = "CompanionwayStairRampCollider"
+	ramp_col.rotation.x = stair_angle
+	ramp_col.set_meta("crawler_part", "stairs")
 	for si in range(20):
 		var t: float = float(si) / 19.0
 		var sy: float = lerpf(-0.18, belly_rel_y, t)
 		var sz: float = lerpf(7.65, 19.35, t)
-		_add_box(_belly_root, Vector3(4.8, 0.24, 0.72), Vector3(0.0, sy, sz), deck_mat)
+		var step_mi := _add_box(_belly_root, Vector3(4.8, 0.24, 0.72), Vector3(0.0, sy, sz), deck_mat)
+		step_mi.name = "StairStepVisual_%d" % si
 		if si % 4 == 0:
-			_add_box(_belly_root, Vector3(4.8, 0.05, 0.12), Vector3(0.0, sy + 0.13, sz - 0.30), hazard_mat)
+			var nos_mi := _add_box(_belly_root, Vector3(4.8, 0.05, 0.12), Vector3(0.0, sy + 0.13, sz - 0.30), hazard_mat)
+			nos_mi.name = "StairStepVisualNose_%d" % si
 	for st_lz in [10.0, 15.5]:
 		var sl := OmniLight3D.new()
 		sl.light_color = Color(1.0, 0.78, 0.42)
@@ -473,11 +534,9 @@ func _build_belly_engine_room(
 	var hall_cz: float = 36.8
 	for side in [-1.0, 1.0]:
 		_add_box(_belly_root, Vector3(15.2, 0.45, hall_len), Vector3(side * 10.4, belly_rel_y - 0.22, hall_cz), deck_mat)
-		_add_body_collider(_belly_root, Vector3(15.2, 0.50, hall_len), Vector3(side * 10.4, belly_rel_y - 0.25, hall_cz))
 		_add_box(_belly_root, Vector3(0.55, room_h, hall_len), Vector3(side * 18.0, belly_rel_y + room_h * 0.5, hall_cz), wall_mat)
 	# Center walkway with armored glass floor strip letting you see rushing dunes 6.0m below!
 	_add_box(_belly_root, Vector3(5.8, 0.14, hall_len), Vector3(0.0, belly_rel_y - 0.08, hall_cz), assets._get_armored_glass_mat())
-	_add_body_collider(_belly_root, Vector3(5.8, 0.35, hall_len), Vector3(0.0, belly_rel_y - 0.20, hall_cz))
 	for gi in range(8):
 		_add_box(_belly_root, Vector3(5.8, 0.24, 0.35), Vector3(0.0, belly_rel_y - 0.14, 21.5 + float(gi) * 4.4), rail_mat)
 
@@ -490,6 +549,7 @@ func _build_belly_engine_room(
 	# Bright Overhead Engine Room Sodium Lights + Poly Haven Caged Hanging Industrial Fixtures!
 	for lz in [24.5, 37.0, 49.0]:
 		var cl_fix: Node3D = assets.instantiate_model("prop_caged_light", Vector3.ONE * 1.35)
+		cl_fix.name = "HangingCagedLight_%d" % int(lz)
 		cl_fix.position = Vector3(0.0, ceil_rel_y - 0.35, lz)
 		_belly_root.add_child(cl_fix)
 		var l := OmniLight3D.new()
@@ -526,6 +586,7 @@ func _build_belly_engine_room(
 		st_root.add_child(mdl)
 
 		var breach_mi := MeshInstance3D.new()
+		breach_mi.name = "BreachGlowVisual"
 		var bm := BoxMesh.new()
 		bm.size = Vector3(3.2, 0.28, 3.0)
 		breach_mi.mesh = bm
@@ -639,7 +700,6 @@ func _create_flex_seam(
 
 	var plate_sz: Vector3 = Vector3(gap_w + 0.45, 0.46, span_len) if longitudinal else Vector3(span_len, 0.46, gap_w + 0.45)
 	_add_box(seam, plate_sz, Vector3(0.0, -0.24, 0.0), deck_mat)
-	_add_body_collider(seam, plate_sz, Vector3(0.0, -0.24, 0.0))
 
 	var seg_count: int = maxi(4, int(round(span_len / 9.5)))
 	var seg_w: float = span_len / float(seg_count)
@@ -668,7 +728,6 @@ func _create_flex_hub(
 
 	var hub_sz: float = SEAM_GAP + 3.2
 	_add_box(hub, Vector3(hub_sz, 0.85, hub_sz), Vector3(0.0, -0.425, 0.0), deck_mat)
-	_add_body_collider(hub, Vector3(hub_sz, 1.25, hub_sz), Vector3(0.0, -0.625, 0.0))
 
 	var ring := _add_cyl(hub, 2.25, 2.45, 0.14, rail_mat)
 	ring.position = Vector3(0.0, 0.04, 0.0)
@@ -697,6 +756,10 @@ func rebuild_modules() -> void:
 	arc_mat.emission_enabled = true
 	arc_mat.emission = Color(0.52, 0.20, 0.92)
 	arc_mat.emission_energy_multiplier = 1.6
+
+	var mod_excludes := PackedStringArray([
+		"TankGunnerCockpit", "CondenserSailsVisual", "ArcLineVisual", "Label",
+	])
 
 	for mod in sim.modules:
 		var mid: String = mod["id"]
@@ -765,10 +828,12 @@ func rebuild_modules() -> void:
 			for side in [-1.0, 1.0]:
 				var ang: float = side * GameData.CANNON_MAX_YAW_RAD
 				var line := _add_box(root, Vector3(0.42, 0.08, arc_len), Vector3(sin(ang) * arc_len * 0.5, 0.16, -cos(ang) * arc_len * 0.5), arc_mat)
+				line.name = "ArcLineVisual"
 				line.rotation.y = -ang
 		elif mtype == "condenser":
 			holder.add_child(assets.instantiate_model("mod_condenser", Vector3.ONE * s))
 			var sails := Node3D.new()
+			sails.name = "CondenserSailsVisual"
 			sails.position = Vector3(0.0, 7.6 * s, 0.0)
 			sails.add_child(assets.instantiate_model("mod_condenser_sails", Vector3.ONE * s))
 			holder.add_child(sails)
@@ -806,6 +871,21 @@ func rebuild_modules() -> void:
 			refs["scaffold"] = scaf
 			refs["progress_lbl"] = lbl
 			_apply_holo_override(holder, assets.scaffold_material)
+			assets.attach_tight_colliders(
+				scaf,
+				AssetLibrary.LAYER_CRAWLER,
+				true,
+				{"crawler_part": "scaffold", "module_id": mid, "module_type": mtype},
+				mod_excludes
+			)
+		else:
+			assets.attach_tight_colliders(
+				holder,
+				AssetLibrary.LAYER_CRAWLER,
+				true,
+				{"crawler_part": "module", "module_id": mid, "module_type": mtype},
+				mod_excludes
+			)
 
 		_module_nodes[mid] = refs
 
@@ -813,6 +893,30 @@ func get_cannon_cockpit_anchor(mod_id: String) -> Node3D:
 	if _module_nodes.has(mod_id):
 		return _module_nodes[mod_id].get("cockpit_pivot", null) as Node3D
 	return null
+
+func get_bow_helm_node() -> Node3D:
+	return _bow_helm_node
+
+func get_belly_root() -> Node3D:
+	return _belly_root
+
+func get_helm_seat_world_pos() -> Vector3:
+	if _bow_helm_node != null and _bow_helm_node.is_inside_tree():
+		return _bow_helm_node.global_transform * Vector3(0.0, -0.85, -7.8)
+	var seat_loc: Vector3 = sim.get_helm_seat_local_pos()
+	return sim.get_deck_world_pos(seat_loc.x, seat_loc.y - GameData.DECK_HEIGHT, seat_loc.z)
+
+func get_helm_lower_view_world_pos() -> Vector3:
+	if _bow_helm_node != null and _bow_helm_node.is_inside_tree():
+		return _bow_helm_node.global_transform * Vector3(0.0, -2.55, -10.8)
+	var low_loc: Vector3 = sim.get_helm_lower_view_local_pos()
+	return sim.get_deck_world_pos(low_loc.x, low_loc.y - GameData.DECK_HEIGHT, low_loc.z)
+
+func get_helm_exit_world_pos() -> Vector3:
+	if _bow_helm_node != null and _bow_helm_node.is_inside_tree():
+		return _bow_helm_node.global_transform * Vector3(0.0, -0.85, -5.6)
+	var half_l: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
+	return sim.get_deck_world_pos(0.0, -0.85, -half_l - 5.6)
 
 func _apply_holo_override(node: Node, mat: Material) -> void:
 	if node is MeshInstance3D:
@@ -850,20 +954,32 @@ func sync_from_sim(dt: float) -> void:
 			bnode.position = Vector3(float(pose["cx"]), float(pose["deck_y"]) - base_y, float(pose["cz"]))
 			bnode.rotation = Vector3(float(pose["pitch"]), 0.0, float(pose["roll"]))
 
-	# 2. Pose pushed-forward Yellow Panoramic Split-Level Bow Helm & Belly Engine Room!
+	# 2. Pose Yellow Panoramic Bow Helm (1:1 terrain flex) & Rear-Door-Welded Belly Engine Room!
 	var bow_deck_y: float = sim.sample_flex_ground_y(0.0, -half_l) + GameData.DECK_HEIGHT
-	var bpose: Dictionary = sim.get_bow_pose()
+	var h_helm_f: float = sim.sample_flex_ground_y(0.0, -half_l - 12.0)
+	var h_helm_b: float = sim.sample_flex_ground_y(0.0, -half_l + 7.5)
+	var h_helm_l: float = sim.sample_flex_ground_y(-8.0, -half_l)
+	var h_helm_r: float = sim.sample_flex_ground_y(8.0, -half_l)
+	var helm_pitch: float = clampf(atan2(h_helm_f - h_helm_b, 19.5), -0.40, 0.40)
+	var helm_roll: float = clampf(atan2(h_helm_r - h_helm_l, 16.0), -0.35, 0.35)
 	if _bow_helm_node != null:
 		_bow_helm_node.position = Vector3(0.0, bow_deck_y - base_y, -half_l)
-		_bow_helm_node.rotation = Vector3(float(bpose["pitch"]) * 0.65, 0.0, float(bpose["roll"]) * 0.65)
+		_bow_helm_node.rotation = Vector3(helm_pitch, 0.0, helm_roll)
 
 	if _helm_radar_canvas != null:
 		_helm_radar_canvas.queue_redraw()
 
 	if _belly_root != null:
-		var belly_deck_y: float = sim.sample_flex_ground_y(0.0, -half_l + 30.0) + GameData.DECK_HEIGHT
-		_belly_root.position = Vector3(0.0, belly_deck_y - base_y, -half_l)
-		_belly_root.rotation = Vector3(float(sim.crawler["pitch"]) * 0.55, 0.0, float(sim.crawler["roll"]) * 0.55)
+		# Weld Companionway Stair top landing (z_local = +7.5) flush to Rear Helm Door on EVERY hill & dip!
+		var door_y: float = bow_deck_y - 7.5 * sin(helm_pitch)
+		var rear_y: float = sim.sample_flex_ground_y(0.0, -half_l + 54.4) + GameData.DECK_HEIGHT
+		var belly_pitch: float = clampf(atan2(door_y - rear_y, 46.9), -0.38, 0.38)
+		var bl_l: float = sim.sample_flex_ground_y(-18.0, -half_l + 32.0)
+		var bl_r: float = sim.sample_flex_ground_y(18.0, -half_l + 32.0)
+		var belly_roll: float = clampf(atan2(bl_r - bl_l, 36.0), -0.35, 0.35)
+		var belly_origin_y: float = (door_y - base_y) + 7.5 * sin(belly_pitch)
+		_belly_root.position = Vector3(0.0, belly_origin_y, -half_l)
+		_belly_root.rotation = Vector3(belly_pitch, 0.0, belly_roll)
 		_sync_engine_room_visuals()
 
 	# 3. Pose Flex Seams & Sealed Center Flex-Hub Patches!
@@ -1277,6 +1393,8 @@ func _make_label3d(txt: String, fsize: int, col: Color) -> Label3D:
 func _add_body_collider(parent: Node3D, size: Vector3, pos: Vector3) -> AnimatableBody3D:
 	var body := AnimatableBody3D.new()
 	body.sync_to_physics = false
+	body.collision_layer = AssetLibrary.LAYER_CRAWLER
+	body.collision_mask = 0
 	body.position = pos
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -1322,6 +1440,7 @@ func _add_sodium_worklamp(parent: Node3D, pos: Vector3, energy: float = 2.6, lig
 	post.position = Vector3(0.0, -post_h * 0.5, 0.0)
 
 	var bulb := MeshInstance3D.new()
+	bulb.name = "WorklampBulb"
 	var sm := SphereMesh.new()
 	sm.radius = 0.24
 	sm.height = 0.38

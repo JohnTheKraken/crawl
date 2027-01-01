@@ -22,6 +22,7 @@ var stats: Dictionary = {}
 var pois: Array[Dictionary] = []
 var scenic_props: Array[Dictionary] = []
 var world_colliders: Array[Dictionary] = []
+var physics_space: PhysicsDirectSpaceState3D = null
 var nodes: Array[Dictionary] = []
 var modules: Array[Dictionary] = []
 var enemies: Array[Dictionary] = []
@@ -2010,82 +2011,144 @@ func _update_projectiles(dt: float) -> void:
 			projectiles.remove_at(i)
 			continue
 
-		var pos: Vector3 = p["pos"]
+		var prev_pos: Vector3 = p["pos"]
 		var vel: Vector3 = p["vel"]
 		if float(p["splash"]) > 2.5:
 			vel.y -= 14.5 * dt
-		pos += vel * dt
+		var pos: Vector3 = prev_pos + vel * dt
 		p["pos"] = pos
 		p["vel"] = vel
 
 		var hit: bool = false
 		var ground_y: float = TerrainMath.get_height(pos.x, pos.z)
-		if pos.y <= ground_y or CollisionMath.point_hits_static_collider(pos.x, pos.y, pos.z, world_colliders):
-			hit = true
 
-		if not hit and p["owner"] == "player":
-			for e in enemies:
-				if e["state"] == "dead":
-					continue
-				var base_r: float = float(GameData.ENEMY_SPECS[e["kind"]]["radius"])
-				var hit_r: float = base_r * (1.3 if bool(e["is_boss"]) else 1.0) + 0.55
-				var e_center := Vector3(float(e["x"]), float(e["y"]) + 1.35, float(e["z"]))
-				if pos.distance_to(e_center) <= hit_r:
-					hit = true
-					if float(p["splash"]) <= 0.0:
-						apply_damage_to_enemy(e, float(p["damage"]))
-					break
+		# Exact 3D triangle-tight trimesh segment raycast when live 3D physics world is active!
+		if physics_space != null and prev_pos.distance_squared_to(pos) > 1e-6:
+			var mask: int = AssetLibrary.LAYER_ALL_SOLID if p["owner"] == "player" else (AssetLibrary.LAYER_WORLD | AssetLibrary.LAYER_CRAWLER)
+			var rq := PhysicsRayQueryParameters3D.create(prev_pos, pos, mask)
+			rq.hit_from_inside = false
+			rq.hit_back_faces = true
+			var rhit: Dictionary = physics_space.intersect_ray(rq)
+			var hit_t: float = 2.0
+			var seg_len: float = maxf(0.001, prev_pos.distance_to(pos))
+			if not rhit.is_empty():
+				hit_t = prev_pos.distance_to(rhit["position"] as Vector3) / seg_len
 
-		elif not hit and p["owner"] == "enemy":
-			# 1. Two-pass deck module hit test (Bulwark Walls first!)
-			var loc: Vector3 = world_to_local(pos.x, pos.y, pos.z)
-			var rel_y: float = loc.y - GameData.DECK_HEIGHT
-			if rel_y >= -0.4 and rel_y <= 12.5:
-				for pass_idx in [0, 1]:
-					if hit:
-						break
-					for mod in modules:
-						if not bool(mod["completed"]):
-							continue
-						if pass_idx == 0 and mod["type"] != "wall":
-							continue
-						if pass_idx == 1 and mod["type"] == "wall":
-							continue
-						var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
-						var rot: float = float(int(mod["rotation"])) * PI * 0.5
-						var c: float = cos(rot)
-						var s: float = sin(rot)
-						var rx: float = (loc.x - tc.x) * c - (loc.z - tc.y) * s
-						var rz: float = (loc.x - tc.x) * s + (loc.z - tc.y) * c
-						for box in CollisionMath.get_module_local_boxes(mod["type"], true):
-							if rx >= float(box["min_x"]) - 0.2 and rx <= float(box["max_x"]) + 0.2 \
-								and rz >= float(box["min_z"]) - 0.2 and rz <= float(box["max_z"]) + 0.2 \
-								and rel_y >= float(box["min_y"]) - 0.2 and rel_y <= float(box["max_y"]) + 0.35:
-								mod["hp"] = maxf(0.0, float(mod["hp"]) - float(p["damage"]))
-								stats["shots_blocked"] = int(stats["shots_blocked"]) + 1
-								emit_event("spark_hit", {"pos": pos})
-								emit_event("ui_sound", {"kind": "hit"})
-								hit = true
-								break
-						if hit:
-							break
-			# 2. Player hit sphere
-			if not hit:
+			# Check direct player hit along segment for enemy shots (if closer than solid cover!)
+			if p["owner"] == "enemy":
 				var p_center := Vector3(float(player["x"]), float(player["y"]) + 1.1, float(player["z"]))
-				if pos.distance_to(p_center) <= 1.35:
+				var seg: Vector3 = pos - prev_pos
+				var proj_t: float = clampf((p_center - prev_pos).dot(seg) / maxf(1e-5, seg.length_squared()), 0.0, 1.0)
+				var closest_p: Vector3 = prev_pos + seg * proj_t
+				if closest_p.distance_to(p_center) <= 0.72 and proj_t < hit_t:
+					pos = closest_p
+					p["pos"] = pos
 					damage_player(float(p["damage"]))
 					hit = true
-			# 3. Crawler hull AABB
-			if not hit:
-				if abs(loc.x) < half_w and abs(loc.z) < half_l and loc.y > 0.0 and loc.y < GameData.DECK_HEIGHT:
-					var h_dmg: float = float(p["damage"])
-					crawler["hull"] = maxf(0.0, float(crawler["hull"]) - h_dmg)
-					crawler["shake_trauma"] = minf(1.0, float(crawler.get("shake_trauma", 0.0)) + 0.28)
-					if h_dmg >= 14.0 or randf() < 0.35:
-						damage_random_engine_station(h_dmg * 1.5, false, "Enemy Fire")
-					emit_event("spark_hit", {"pos": pos})
-					emit_event("debris_burst", {"pos": pos, "count": 4, "force": 8.0, "kind": "metal"})
+
+			if not hit and not rhit.is_empty():
+				pos = rhit["position"] as Vector3
+				p["pos"] = pos
+				var col_obj: Object = rhit.get("collider", null)
+				if col_obj is CollisionObject3D:
+					var body := col_obj as CollisionObject3D
+					if p["owner"] == "player" and String(body.get_meta("entity_part", "")) == "enemy":
+						var eid: String = String(body.get_meta("enemy_id", ""))
+						for e in enemies:
+							if e["id"] == eid and e["state"] != "dead":
+								if float(p["splash"]) <= 0.0:
+									apply_damage_to_enemy(e, float(p["damage"]))
+								break
+						hit = true
+					elif p["owner"] == "enemy" and (body.collision_layer & AssetLibrary.LAYER_CRAWLER) != 0:
+						var mid: String = String(body.get_meta("module_id", ""))
+						if mid != "":
+							var mod: Dictionary = get_module_by_id(mid)
+							if not mod.is_empty():
+								mod["hp"] = maxf(0.0, float(mod["hp"]) - float(p["damage"]))
+							stats["shots_blocked"] = int(stats["shots_blocked"]) + 1
+							emit_event("ui_sound", {"kind": "hit"})
+						else:
+							var h_dmg: float = float(p["damage"])
+							crawler["hull"] = maxf(0.0, float(crawler["hull"]) - h_dmg)
+							crawler["shake_trauma"] = minf(1.0, float(crawler.get("shake_trauma", 0.0)) + 0.28)
+							if h_dmg >= 14.0 or randf() < 0.35:
+								damage_random_engine_station(h_dmg * 1.5, false, "Enemy Fire")
+							emit_event("debris_burst", {"pos": pos, "count": 4, "force": 8.0, "kind": "metal"})
+						hit = true
+					else:
+						# Hit exact 3D triangle of rock, mesa, building, crate, tree, or terrain!
+						hit = true
+				else:
 					hit = true
+
+			if not hit and pos.y <= ground_y:
+				hit = true
+		else:
+			# Analytical fallback for headless pure-sim tests without SceneTree physics
+			if pos.y <= ground_y or CollisionMath.point_hits_static_collider(pos.x, pos.y, pos.z, world_colliders):
+				hit = true
+
+			if not hit and p["owner"] == "player":
+				for e in enemies:
+					if e["state"] == "dead":
+						continue
+					var base_r: float = float(GameData.ENEMY_SPECS[e["kind"]]["radius"])
+					var hit_r: float = base_r * (1.3 if bool(e["is_boss"]) else 1.0) + 0.55
+					var e_center := Vector3(float(e["x"]), float(e["y"]) + 1.35, float(e["z"]))
+					if pos.distance_to(e_center) <= hit_r:
+						hit = true
+						if float(p["splash"]) <= 0.0:
+							apply_damage_to_enemy(e, float(p["damage"]))
+						break
+
+			elif not hit and p["owner"] == "enemy":
+				var loc: Vector3 = world_to_local(pos.x, pos.y, pos.z)
+				var rel_y: float = loc.y - GameData.DECK_HEIGHT
+				if rel_y >= -0.4 and rel_y <= 12.5:
+					for pass_idx in [0, 1]:
+						if hit:
+							break
+						for mod in modules:
+							if not bool(mod["completed"]):
+								continue
+							if pass_idx == 0 and mod["type"] != "wall":
+								continue
+							if pass_idx == 1 and mod["type"] == "wall":
+								continue
+							var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
+							var rot: float = float(int(mod["rotation"])) * PI * 0.5
+							var c: float = cos(rot)
+							var s: float = sin(rot)
+							var rx: float = (loc.x - tc.x) * c - (loc.z - tc.y) * s
+							var rz: float = (loc.x - tc.x) * s + (loc.z - tc.y) * c
+							for box in CollisionMath.get_module_local_boxes(mod["type"], true):
+								if rx >= float(box["min_x"]) - 0.2 and rx <= float(box["max_x"]) + 0.2 \
+									and rz >= float(box["min_z"]) - 0.2 and rz <= float(box["max_z"]) + 0.2 \
+									and rel_y >= float(box["min_y"]) - 0.2 and rel_y <= float(box["max_y"]) + 0.35:
+									mod["hp"] = maxf(0.0, float(mod["hp"]) - float(p["damage"]))
+									stats["shots_blocked"] = int(stats["shots_blocked"]) + 1
+									emit_event("spark_hit", {"pos": pos})
+									emit_event("ui_sound", {"kind": "hit"})
+									hit = true
+									break
+							if hit:
+								break
+				if not hit:
+					var p_center := Vector3(float(player["x"]), float(player["y"]) + 1.1, float(player["z"]))
+					if pos.distance_to(p_center) <= 1.35:
+						damage_player(float(p["damage"]))
+						hit = true
+				if not hit:
+					if abs(loc.x) < half_w and abs(loc.z) < half_l and loc.y > 0.0 and loc.y < GameData.DECK_HEIGHT:
+						var h_dmg: float = float(p["damage"])
+						crawler["hull"] = maxf(0.0, float(crawler["hull"]) - h_dmg)
+						crawler["shake_trauma"] = minf(1.0, float(crawler.get("shake_trauma", 0.0)) + 0.28)
+						if h_dmg >= 14.0 or randf() < 0.35:
+							damage_random_engine_station(h_dmg * 1.5, false, "Enemy Fire")
+						emit_event("spark_hit", {"pos": pos})
+						emit_event("debris_burst", {"pos": pos, "count": 4, "force": 8.0, "kind": "metal"})
+						hit = true
 
 		if hit:
 			if p["owner"] == "player" and float(p["splash"]) > 0.0:

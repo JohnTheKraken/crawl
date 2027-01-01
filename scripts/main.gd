@@ -97,7 +97,9 @@ func _on_start_game(load_save: bool) -> void:
 		sim.load_from_disk()
 		crawler_rig.rebuild_chassis()
 		crawler_rig.rebuild_modules()
+		crawler_rig.sync_from_sim(0.0)
 		entities_mgr.rebuild_all()
+		player_fps.reset_riding_anchor()
 	sim.mode = "foot"
 	player_fps.set_pointer_lock(true)
 	sound_mgr.play_sfx("horn", -5.0, 0.02)
@@ -111,7 +113,9 @@ func _on_new_expedition() -> void:
 	sim.mode = "foot"
 	crawler_rig.rebuild_chassis()
 	crawler_rig.rebuild_modules()
+	crawler_rig.sync_from_sim(0.0)
 	entities_mgr.rebuild_all()
+	player_fps.reset_riding_anchor()
 	player_fps.halt_movement()
 	player_fps.set_pointer_lock(true)
 	sound_mgr.play_sfx("horn", -5.0, 0.02)
@@ -434,17 +438,26 @@ func _handle_interact() -> void:
 		"trade":
 			_open_modal("trade")
 
-func _process(dt: float) -> void:
+func _physics_process(dt: float) -> void:
 	if sim == null or player_fps == null:
 		return
+
+	# Phase A: Query live 3D trimesh BVH (guaranteed synced to CrawlerRig's current pose!)
+	# Player walks, jumps, raycasts exact floor triangles & sweeps tight 3D capsule, then records 6-DOF anchor.
+	var w3: World3D = get_viewport().find_world_3d() if (is_inside_tree() and get_viewport() != null) else null
+	sim.physics_space = w3.direct_space_state if w3 != null else null
+	player_fps.update_controller(dt, {"crawler_dx": 0.0, "crawler_dy": 0.0, "crawler_dz": 0.0, "crawler_dyaw": 0.0}, false)
+
+	# Phase B: Step simulation (projectiles raycast against exact current BVH; Crawler advances to new pose)
 	var delta_crawler: Dictionary = sim.step(dt, player_fps.is_wants_sprint(), player_fps.is_move_input_active())
-	player_fps.update_controller(dt, delta_crawler)
 
 	# Consume simulation events for VFX, RigidBody3D debris & structural rebuilds
 	for evt in sim.frame_events:
 		match String(evt["type"]):
-			"modules_changed": crawler_rig.rebuild_modules()
+			"modules_changed":
+				crawler_rig.rebuild_modules()
 			"chassis_upgraded":
+				player_fps.reset_riding_anchor()
 				crawler_rig.rebuild_chassis()
 				crawler_rig.rebuild_modules()
 			"cannon_shot":
@@ -464,10 +477,19 @@ func _process(dt: float) -> void:
 				vfx_mgr.spawn_sparks(evt["pos"], 7, 0.75)
 	sim.frame_events.clear()
 
-	# Sync 3D world, Crawler, camera (sub-frame locked to 3D cannon cockpit!), entities, VFX, audio & HUD
+	# Sync articulated 3D Crawler & entities to the new pose (queuing transforms into PhysicsServer3D for next tick)
 	crawler_rig.sync_from_sim(dt)
-	player_fps.sync_camera_and_viewmodel(0.0)
 	entities_mgr.sync_all(dt)
+
+	# Phase C: Immediate 6-DOF Carry onto the new Crawler pose (0-frame lag & 0mm hitbox shift on hills/dips!)
+	player_fps.apply_post_rig_carry(delta_crawler)
+	player_fps.sync_camera_and_viewmodel(0.0)
+
+func _process(dt: float) -> void:
+	if sim == null or player_fps == null:
+		return
+	# Keep camera look, VFX, atmosphere, ambience, and HUD silky-smooth at full monitor refresh rate!
+	player_fps.sync_camera_and_viewmodel(0.0)
 	vfx_mgr.update_vfx(dt, sim, crawler_rig)
 	desert_world.update_atmosphere(Vector3(float(sim.player["x"]), float(sim.player["y"]), float(sim.player["z"])))
 	sound_mgr.update_ambience(sim)

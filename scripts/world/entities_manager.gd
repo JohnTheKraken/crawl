@@ -80,10 +80,23 @@ func _sync_nodes() -> void:
 				l.position = Vector3(0.0, 1.4, 0.0)
 				holder.add_child(l)
 			holder.position = Vector3(float(n["x"]), float(n["y"]), float(n["z"]))
+			var col_bodies: Array[CollisionObject3D] = assets.attach_tight_colliders(
+				mdl,
+				AssetLibrary.LAYER_ENTITIES,
+				false,
+				{"entity_part": "cache", "node_id": nid}
+			)
+			holder.set_meta("col_bodies", col_bodies)
 			add_child(holder)
 			_node_meshes[nid] = holder
 		var node3d: Node3D = _node_meshes[nid]
-		node3d.visible = not bool(n["harvested"])
+		var active: bool = not bool(n["harvested"])
+		if node3d.visible != active:
+			node3d.visible = active
+			var bodies: Array = node3d.get_meta("col_bodies", [])
+			for b in bodies:
+				if is_instance_valid(b) and b is CollisionObject3D:
+					(b as CollisionObject3D).collision_layer = AssetLibrary.LAYER_ENTITIES if active else 0
 
 func _sync_packs() -> void:
 	var live_ids: Dictionary = {}
@@ -94,7 +107,14 @@ func _sync_packs() -> void:
 			var tier: String = String(dp["container"].get("tier", "scavenger"))
 			var holder := Node3D.new()
 			holder.name = pid
-			holder.add_child(assets.instantiate_model("backpack_" + tier, Vector3.ONE * 1.45))
+			var p_mdl: Node3D = assets.instantiate_model("backpack_" + tier, Vector3.ONE * 1.45)
+			holder.add_child(p_mdl)
+			assets.attach_tight_colliders(
+				p_mdl,
+				AssetLibrary.LAYER_ENTITIES,
+				true,
+				{"entity_part": "backpack", "pack_id": pid}
+			)
 			var lbl := Label3D.new()
 			lbl.text = String(dp["container"]["name"])
 			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -134,6 +154,12 @@ func _sync_enemies(_dt: float) -> void:
 			var sc: float = 1.28 if is_boss else 1.0
 			var mdl: Node3D = assets.instantiate_model("enemy_" + kind, Vector3.ONE * sc)
 			root.add_child(mdl)
+			assets.attach_tight_colliders(
+				mdl,
+				AssetLibrary.LAYER_ENTITIES,
+				true,
+				{"entity_part": "enemy", "enemy_id": eid}
+			)
 
 			var hp_h: float = 2.6 if kind == "raider" else (3.6 if kind == "stalker" else (4.2 if kind == "skiff" else 6.0))
 			hp_h *= sc

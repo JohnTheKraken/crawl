@@ -94,10 +94,10 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Full Poly Haven CC0 Photogrammetry 3D Model Overhaul (53 Scanned Models Integrated via Blender 4.0.2): upgraded desert geology with 3 distinct scanned boulder models, Namaqualand red-rock cliff mesas, sculpted cavern rock faces, and arid Namibian Quiver Trees",
-              "All 8 Desert Supply Caches & Cargo Locker Rebuilt with Real Scanned Props: rusted wheel rims, weathered quiver timber logs, armored military crates, ordnance ammo boxes, stacked canvas sacks, military metal jerrycans, steel fuel barrels, oil tins, industrial water cisterns, canned survival rations, and vintage spacecraft/transceiver Relics",
-              "Photorealistic Firearms & Industrial Lighting: upgraded the first-person Scrap Carbine and scoped Rail Lance rifle using Poly Haven's 7.62 Bolt Action Rifle scan (plus custom electromagnetic rail coils), and mounted real industrial floodlight towers, searchlights, caged hanging lights, barrel stoves, and portable generators across the Crawler, Belly Engine Room, and wasteland POIs",
-              "10 Kitbashed Hero Interiors with Native Poly Haven PBR Retention: dressed the Yellow Bow Helm, Belly Engine Room V16/Manifold skids, Armory, Smithy, Crew House, Medbay, Cargo Bay, Refinery, and Trade Kiosks with real scanned radios, instruments, binoculars, gas masks, fire extinguishers, tools, vices, medical boxes, and cots while preserving 100% of Poly Haven's scanned PBR maps"
+              "Zero-Shift 6-DOF Moving-Platform Physics Over Hills & Dips: locked player carry, Bow Helm seats, Underbelly Glass Cupola, Companionway Stairs, and Belly Engine Room 1:1 to exact articulated 3D floor geometry inside a zero-lag _physics_process pipeline — eliminating walking under floors on steep dunes, ridges, and valleys",
+              "Welded Bow Helm, Companionway Stairs & Belly Engine Room Alignment: removed damped Helm tilt drift, anchored the Belly Engine Room seamlessly to the Rear Helm Door threshold across hills and dips (0.003m seam gap), and fixed the Companionway Stair ramp angle sign for smooth continuous traversal",
+              "Triangle-Tight 3D Trimesh Colliders on ALL Models (4,761 Cached Shapes): replaced coarse box/cylinder bounds across all Crawler bays, flex seams, Bow Helm, Belly Engine Room, deck modules, track pods, 7 mesas, 75 desert boulders/trees/pylons, all 9 named POIs, supply caches, backpacks, and enemies with cached ConcavePolygonShape3D mesh-accurate borders",
+              "Tight 3D Capsule Movement & Exact 3D Projectile Raycasting: upgraded on-foot collisions to a sub-stepped 3D capsule solver that slides smoothly through doorways and hugs exact rock/wall/prop silhouettes, plus exact 3D mesh-triangle projectile raycasting for gunfire and Quarter-Wall defense"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -120,11 +120,9 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Full Poly Haven CC0 3D Model Overhaul (53 photogrammetry models processed, decimated, and kitbashed in Blender 4.0.2 with 100% native Poly Haven PBR maps preserved in Godot 4.8 Forward+)
-          - Desert Geology & Arid Flora: 3 scanned Poly Haven boulder variants across the basin, Namaqualand red-rock cliff mesas, photogrammetry rock-face cavern arches, and Namibian Quiver Trees around oases and mesas
-          - All 8 Desert Supply Caches & Deck Cargo Locker: rebuilt with real military crates, ammo boxes, metal & plastic jerrycans, steel drums, oil tins, rusted wheel rims, dead quiver trunks, canvas sacks, MRE/canned rations, and retro spacecraft/radio Relics
-          - First-Person Weapons: upgraded Scrap Carbine and scoped Rail Lance Rifle with Poly Haven's 7.62 Bolt Action Rifle scan
-          - 10 Kitbashed Hero Interiors: Yellow Bow Helm, Belly Engine V16 & Manifold skids, Armory (7.62 rifle + service pistol on bench), Smithy (tool cart, vice, sledgehammer, propane torch), Crew House (barrel stove, lantern, thermos, rations), Medbay (medical boxes, desk, caged light), Cargo Bay, Refinery, and Trade Kiosks
-          - Industrial Lighting & POI Props: mounted Poly Haven floodlights, Bow Helm searchlight, Belly Engine Room caged hanging fixtures & auxiliary generator, and glowing wasteland barrel stoves across Towns, Outposts, Fortresses, Caves & Raider Camps" \
+              --notes "- Zero-Shift 6-DOF Moving-Platform Physics Over Hills & Dips: eliminated floor hitbox shift across rolling dunes, crests, and valleys via a zero-lag _physics_process Phase A/B/C loop that anchors player feet directly onto the exact moving, pitching, and rolling 3D floor triangles
+          - Welded Bow Helm, Companionway Stairs & Belly Engine Room: aligned the Yellow Bow Helm 1:1 to terrain flex, welded the Belly Engine Room companionway top landing directly to the Rear Helm Door threshold (3mm seam weld on steep hills), fixed the stair ramp collider slope sign, and locked the seated Helm & Underbelly Glass cameras in full 6-DOF
+          - Triangle-Tight 3D Trimesh Colliders on ALL Models: generated cached ConcavePolygonShape3D exact mesh borders across every Crawler bay, flex seam/hub, Bow Helm, Belly Engine Room & 6 stations, all 10 deck modules, track pods, all 7 mesas, 75 desert boulders/trees/pylons, all 9 POIs, supply caches, deployed backpacks, and enemies
+          - Precision 3D Capsule Movement & Projectile Silhouette Raycasting: sub-stepped 3D capsule wall-sliding and 5-ray floor + ceiling headroom detection, plus exact 3D mesh-triangle projectile raycasting so shots clear low cover, pass cleanly through open doorways, and impact exact tilted steel plates and rock faces" \
               "${ASSETS[@]}"
           fi

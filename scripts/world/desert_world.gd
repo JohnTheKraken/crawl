@@ -238,6 +238,8 @@ func _build_terrain_mesh() -> void:
 	hshape.map_data = hdata
 	var terrain_body := StaticBody3D.new()
 	terrain_body.name = "DesertTerrainCollider"
+	terrain_body.collision_layer = AssetLibrary.LAYER_WORLD
+	terrain_body.collision_mask = 0
 	terrain_body.scale = Vector3(step, 1.0, step)
 	var tcol := CollisionShape3D.new()
 	tcol.shape = hshape
@@ -294,6 +296,14 @@ func _build_mesas_and_props() -> void:
 		if node != null:
 			node.rotation.y = yaw
 			props_root.add_child(node)
+
+	# Exact triangle-tight StaticBody3D colliders for every Mesa, Quiver Tree, Boulder, Pylon & Rib!
+	assets.attach_tight_colliders(
+		props_root,
+		AssetLibrary.LAYER_WORLD,
+		false,
+		{"world_part": "landmark"}
+	)
 
 func _build_all_pois() -> void:
 	var pois_root := Node3D.new()
@@ -434,6 +444,7 @@ func _build_all_pois() -> void:
 			"oasis":
 				# Shimmering oasis spring pool + desert palms + Poly Haven Namibian Quiver Trees & boulders!
 				var pool := MeshInstance3D.new()
+				pool.name = "OasisWaterPool"
 				var pm := CylinderMesh.new()
 				pm.top_radius = 12.0; pm.bottom_radius = 12.0; pm.height = 0.25
 				pool.mesh = pm
@@ -473,6 +484,15 @@ func _build_all_pois() -> void:
 				rsearch.rotation.y = 0.6
 				grp.add_child(rsearch)
 
+	# Exact triangle-tight StaticBody3D colliders for ALL 9 Named POIs (buildings, walls, wrecks, kiosks, cliffs, props)!
+	assets.attach_tight_colliders(
+		pois_root,
+		AssetLibrary.LAYER_WORLD,
+		false,
+		{"world_part": "poi"},
+		PackedStringArray(["LandmarkBeaconBeam", "OasisWaterPool"])
+	)
+
 func _add_box_mesh(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -485,6 +505,7 @@ func _add_box_mesh(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -
 
 func _add_landmark_beacon(parent: Node3D, col: Color, height: float) -> void:
 	var mi := MeshInstance3D.new()
+	mi.name = "LandmarkBeaconBeam"
 	var cm := CylinderMesh.new()
 	cm.top_radius = 0.25; cm.bottom_radius = 0.55; cm.height = height
 	mi.mesh = cm

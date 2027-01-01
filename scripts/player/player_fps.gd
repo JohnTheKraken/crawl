@@ -37,11 +37,23 @@ var cannon_yaw: float = 0.0
 var cannon_pitch: float = 0.06
 var current_interact: Dictionary = {}
 
+# v2.3.0 6-DOF Moving-Platform Carry & Tight 3D Mesh Collision State
+var _riding_body: CollisionObject3D = null
+var _riding_local_pos: Vector3 = Vector3.ZERO
+var _body_capsule: CapsuleShape3D = null
+var use_3d_physics_collision: bool = true
+var last_floor_hit_body: CollisionObject3D = null
+var last_floor_normal: Vector3 = Vector3.UP
+
 func setup(p_sim: GameSim, p_assets: AssetLibrary, p_settings: GameSettings = null, p_crawler_rig: CrawlerRig = null) -> void:
 	sim = p_sim
 	assets = p_assets
 	settings = p_settings
 	crawler_rig = p_crawler_rig
+
+	_body_capsule = CapsuleShape3D.new()
+	_body_capsule.radius = 0.36
+	_body_capsule.height = 1.24
 
 	camera = Camera3D.new()
 	camera.name = "PlayerCamera"
@@ -209,6 +221,7 @@ func mount_ladder(lid: String, from_top: bool) -> bool:
 	var ground_y: float = TerrainMath.get_height(wp.x, wp.z)
 	var start_rel_y: float = (GameData.DECK_HEIGHT - 1.1) if from_top else maxf(ground_y - flex_g + 0.65, 0.65)
 
+	reset_riding_anchor()
 	sim.player["on_ladder_id"] = lid
 	sim.player["ladder_y"] = start_rel_y
 	sim.player["on_crawler"] = true
@@ -231,6 +244,7 @@ func dismount_ladder() -> void:
 		return
 	var ld: Dictionary = sim.get_ladder_by_id(lid)
 	sim.player["on_ladder_id"] = ""
+	reset_riding_anchor()
 	if ld.is_empty():
 		return
 	var lx: float = float(ld["lx"])
@@ -238,7 +252,7 @@ func dismount_ladder() -> void:
 	var out_dir: Vector2 = ld["out_dir"]
 	var rel_y: float = float(sim.player.get("ladder_y", GameData.DECK_HEIGHT))
 	if rel_y >= GameData.DECK_HEIGHT - 2.8:
-		var top_wp: Vector3 = sim.get_deck_world_pos(lx, 0.08, lz - out_dir.y * 2.2)
+		var top_wp: Vector3 = sim.get_deck_world_pos(lx, 0.25, lz - out_dir.y * 2.2)
 		sim.player["x"] = top_wp.x
 		sim.player["y"] = top_wp.y
 		sim.player["z"] = top_wp.z
@@ -259,17 +273,82 @@ func dismount_ladder() -> void:
 func exit_helm_seat() -> void:
 	sim.mode = "foot"
 	sim.player["helm_view_mode"] = "upper"
-	var half_l: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
-	# Stand squarely on the recessed forward cockpit deck right behind the Captain's Seat!
-	var stand_wp: Vector3 = sim.get_deck_world_pos(0.0, -0.85, -half_l - 5.6)
+	reset_riding_anchor()
+	# Stand squarely on the recessed forward cockpit deck right behind the Captain's Seat in exact 6-DOF!
+	var stand_wp: Vector3 = crawler_rig.get_helm_exit_world_pos() if crawler_rig != null else sim.get_deck_world_pos(0.0, -0.85, -GameData.get_deck_half_l(int(sim.crawler["rows"])) - 5.6)
 	sim.player["x"] = stand_wp.x
-	sim.player["y"] = stand_wp.y
+	sim.player["y"] = stand_wp.y + 0.08
 	sim.player["z"] = stand_wp.z
 	sim.player["vy"] = 0.0
 	sim.player["on_crawler"] = true
 	sim.player["in_belly"] = false
 	sim.player["grounded"] = true
 	halt_movement()
+
+func reset_riding_anchor() -> void:
+	_riding_body = null
+	_riding_local_pos = Vector3.ZERO
+	last_floor_hit_body = null
+
+func _get_physics_space() -> PhysicsDirectSpaceState3D:
+	if not use_3d_physics_collision or not is_inside_tree():
+		return null
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return null
+	var w3: World3D = vp.find_world_3d()
+	if w3 == null:
+		return null
+	return w3.direct_space_state
+
+func _apply_legacy_crawler_carry(delta_crawler: Dictionary) -> void:
+	var c_dx: float = float(delta_crawler.get("crawler_dx", 0.0))
+	var c_dy: float = float(delta_crawler.get("crawler_dy", 0.0))
+	var c_dz: float = float(delta_crawler.get("crawler_dz", 0.0))
+	var c_dyaw: float = float(delta_crawler.get("crawler_dyaw", 0.0))
+	if abs(c_dx) < 1e-7 and abs(c_dy) < 1e-7 and abs(c_dz) < 1e-7 and abs(c_dyaw) < 1e-7:
+		return
+	var prev_cx: float = float(sim.crawler["x"]) - c_dx
+	var prev_cz: float = float(sim.crawler["z"]) - c_dz
+	var rx: float = float(sim.player["x"]) - prev_cx
+	var rz: float = float(sim.player["z"]) - prev_cz
+	var rot_x: float = rx * cos(c_dyaw) + rz * sin(c_dyaw)
+	var rot_z: float = -rx * sin(c_dyaw) + rz * cos(c_dyaw)
+	sim.player["x"] = float(sim.crawler["x"]) + rot_x
+	sim.player["z"] = float(sim.crawler["z"]) + rot_z
+	sim.player["y"] = float(sim.player["y"]) + c_dy
+	sim.player["yaw"] = float(sim.player["yaw"]) + c_dyaw
+
+func apply_post_rig_carry(delta_crawler: Dictionary) -> void:
+	if sim == null:
+		return
+	if sim.mode == "helm":
+		var hp: Vector3 = crawler_rig.get_helm_seat_world_pos() if crawler_rig != null else sim.get_deck_world_pos(0.0, -0.85, -GameData.get_deck_half_l(int(sim.crawler["rows"])) - 7.8)
+		sim.player["x"] = hp.x
+		sim.player["y"] = hp.y
+		sim.player["z"] = hp.z
+		sim.player["yaw"] = float(sim.player["yaw"]) + float(delta_crawler.get("crawler_dyaw", 0.0))
+		sim.player["on_crawler"] = true
+		sim.player["in_belly"] = false
+		return
+
+	if not bool(sim.player["on_crawler"]):
+		return
+
+	if String(sim.player.get("on_ladder_id", "")) != "":
+		sim.player["yaw"] = float(sim.player["yaw"]) + float(delta_crawler.get("crawler_dyaw", 0.0))
+		return
+
+	# True 6-DOF Moving-Platform Carry: transform local boot anchor on the exact articulated
+	# bay/Helm/Stair/Belly/Module AnimatableBody3D to the new frame's tilted/flexed world pose!
+	if _riding_body != null and is_instance_valid(_riding_body) and _riding_body.is_inside_tree():
+		var carried_wp: Vector3 = _riding_body.global_transform * _riding_local_pos
+		sim.player["x"] = carried_wp.x
+		sim.player["y"] = carried_wp.y
+		sim.player["z"] = carried_wp.z
+		sim.player["yaw"] = float(sim.player["yaw"]) + float(delta_crawler.get("crawler_dyaw", 0.0))
+	else:
+		_apply_legacy_crawler_carry(delta_crawler)
 
 func try_fire_immediate() -> void:
 	if not pointer_locked or camera == null:
@@ -294,7 +373,7 @@ func try_fire_immediate() -> void:
 			if sim.fire_manual_cannon(orig_c, fwd_c):
 				recoil = 1.0
 
-func update_controller(dt: float, delta_crawler: Dictionary) -> void:
+func update_controller(dt: float, delta_crawler: Dictionary, apply_legacy_carry: bool = true) -> void:
 	var safe_dt: float = minf(0.05, maxf(0.0, dt))
 	sync_weapon_model()
 	_sync_flashlight()
@@ -309,23 +388,10 @@ func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 		muzzle_flash_mesh.visible = false
 		muzzle_light.light_energy = 0.0
 
-	# Moving-platform Crawler motion & rotation carry!
-	var carry_modes := ["helm", "cannon", "build", "armory", "smithy", "inventory", "ledger", "paused", "settings"]
-	if bool(sim.player["on_crawler"]) or (sim.mode in carry_modes and bool(sim.player["on_crawler"])):
-		var c_dx: float = float(delta_crawler["crawler_dx"])
-		var c_dy: float = float(delta_crawler["crawler_dy"])
-		var c_dz: float = float(delta_crawler["crawler_dz"])
-		var c_dyaw: float = float(delta_crawler["crawler_dyaw"])
-		var prev_cx: float = float(sim.crawler["x"]) - c_dx
-		var prev_cz: float = float(sim.crawler["z"]) - c_dz
-		var rx: float = float(sim.player["x"]) - prev_cx
-		var rz: float = float(sim.player["z"]) - prev_cz
-		var rot_x: float = rx * cos(c_dyaw) + rz * sin(c_dyaw)
-		var rot_z: float = -rx * sin(c_dyaw) + rz * cos(c_dyaw)
-		sim.player["x"] = float(sim.crawler["x"]) + rot_x
-		sim.player["z"] = float(sim.crawler["z"]) + rot_z
-		sim.player["y"] = float(sim.player["y"]) + c_dy
-		sim.player["yaw"] = float(sim.player["yaw"]) + c_dyaw
+	# Moving-platform Crawler motion & rotation carry (used in standalone/unit-test calls;
+	# main.gd uses zero-lag 6-DOF apply_post_rig_carry right after crawler_rig.sync_from_sim!)
+	if apply_legacy_carry and bool(sim.player["on_crawler"]):
+		_apply_legacy_crawler_carry(delta_crawler)
 
 	if sim.mode == "foot":
 		if String(sim.player.get("on_ladder_id", "")) != "":
@@ -341,9 +407,8 @@ func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 		var turn_l: float = 1.0 if (bool(keys_held.get(KEY_A, false)) or bool(keys_held.get(KEY_LEFT, false))) else 0.0
 		var turn_r: float = 1.0 if (bool(keys_held.get(KEY_D, false)) or bool(keys_held.get(KEY_RIGHT, false))) else 0.0
 		sim.crawler["turn_input"] = turn_l - turn_r
-		# Snap Captain squarely into the fitted ergonomic Driver's Seat!
-		var seat_loc: Vector3 = sim.get_helm_seat_local_pos()
-		var hp: Vector3 = sim.get_deck_world_pos(seat_loc.x, seat_loc.y - GameData.DECK_HEIGHT, seat_loc.z)
+		# Snap Captain squarely into the fitted ergonomic Driver's Seat (exact 6-DOF Bow Helm pose)!
+		var hp: Vector3 = crawler_rig.get_helm_seat_world_pos() if crawler_rig != null else sim.get_deck_world_pos(0.0, -0.85, -GameData.get_deck_half_l(int(sim.crawler["rows"])) - 7.8)
 		sim.player["x"] = hp.x
 		sim.player["y"] = hp.y
 		sim.player["z"] = hp.z
@@ -466,7 +531,9 @@ func _update_foot_movement(dt: float) -> void:
 	var was_grounded: bool = bool(sim.player["grounded"])
 	var was_on_rig: bool = bool(sim.player["on_crawler"])
 	var was_in_belly: bool = bool(sim.player.get("in_belly", false))
+	var prev_px: float = float(sim.player["x"])
 	var prev_py: float = float(sim.player["y"])
+	var prev_pz: float = float(sim.player["z"])
 
 	var control: float = 14.0 if was_grounded else 4.0
 	var vx: float = lerpf(float(sim.player["vx"]), target_vx, minf(1.0, dt * control))
@@ -481,9 +548,23 @@ func _update_foot_movement(dt: float) -> void:
 
 	vy -= 20.5 * dt
 
-	var px: float = float(sim.player["x"]) + vx * dt
+	# Prefer real 3D triangle-tight trimesh physics when inside the SceneTree with populated BVH!
+	var space: PhysicsDirectSpaceState3D = _get_physics_space()
+	if space != null and _body_capsule != null:
+		var probe_q := PhysicsRayQueryParameters3D.create(
+			Vector3(prev_px, prev_py + 28.0, prev_pz),
+			Vector3(prev_px, prev_py - 80.0, prev_pz),
+			AssetLibrary.LAYER_WORLD | AssetLibrary.LAYER_CRAWLER
+		)
+		probe_q.hit_back_faces = true
+		if not space.intersect_ray(probe_q).is_empty():
+			_update_foot_movement_3d(space, dt, prev_px, prev_py, prev_pz, vx, vy, vz, was_grounded, was_on_rig, was_in_belly, jumped_this_frame)
+			return
+
+	# Analytical fallback for headless synchronous unit tests without an active physics step
+	var px: float = prev_px + vx * dt
 	var py: float = prev_py + vy * dt
-	var pz: float = float(sim.player["z"]) + vz * dt
+	var pz: float = prev_pz + vz * dt
 
 	# World circular boundary clamp
 	var r_dist: float = sqrt(px * px + pz * pz)
@@ -492,8 +573,6 @@ func _update_foot_movement(dt: float) -> void:
 		px = (px / r_dist) * max_r
 		pz = (pz / r_dist) * max_r
 
-	# 1. Pre-resolve horizontal Crawler Deck / Bow Helm / Stairwell / Belly Engine Room walls FIRST
-	#    when already aboard so fast steps into interior walls can NEVER slip past a floor zone!
 	if was_on_rig:
 		var pre_loc: Vector3 = sim.world_to_local(px, prev_py, pz)
 		var pre_flex_ly: float = prev_py - sim.sample_flex_ground_y(pre_loc.x, pre_loc.z)
@@ -505,7 +584,6 @@ func _update_foot_movement(dt: float) -> void:
 		px = pre_wp.x
 		pz = pre_wp.z
 
-	# 2. Multi-level Crawler floor support (4-Acre Top Deck, Reconfigured Bow Helm, Companionway Stairs, Belly Engine Room)
 	var support: Dictionary = sim.get_crawler_support_y(px, pz, prev_py)
 	var terrain_y: float = TerrainMath.get_height(px, pz)
 	var surf_y: float = float(support["surface_y"])
@@ -518,7 +596,6 @@ func _update_foot_movement(dt: float) -> void:
 	var slope_stick_gnd: float = 0.45 if (was_grounded and not jumped_this_frame) else 0.0
 	var capture_below: float = 2.40 if (was_on_rig and in_interior_surf) else 1.75
 
-	# Prevent jumping inside the Belly Engine Room or lower Stairwell from popping through the steel ceiling!
 	if (was_in_belly or in_belly_surf) and was_on_rig:
 		var loc_c: Vector3 = sim.world_to_local(px, py, pz)
 		var belly_ceil: float = sim.sample_flex_ground_y(loc_c.x, loc_c.z) + GameData.DECK_HEIGHT - 2.25
@@ -530,8 +607,6 @@ func _update_foot_movement(dt: float) -> void:
 	var on_rig: bool = false
 	var in_belly: bool = false
 
-	# Distinguish on_rig (aboard/above Crawler surface -> carried by rig & enclosed by rig walls)
-	# from grounded (feet touching floor), so jumping or descending stairs NEVER drops you through the keel!
 	if on_surface and surf_y >= terrain_y - 0.5 and py >= surf_y - capture_below:
 		on_rig = true
 		in_belly = in_belly_surf
@@ -540,7 +615,6 @@ func _update_foot_movement(dt: float) -> void:
 			vy = 0.0
 			grounded = true
 		elif was_on_rig and in_interior_surf and py < surf_y:
-			# Airtight interior floor safety net for Helm, Driver's Seat, Stairwell & Belly Engine Room
 			py = surf_y
 			vy = maxf(0.0, vy)
 			grounded = true
@@ -552,7 +626,6 @@ func _update_foot_movement(dt: float) -> void:
 		on_rig = false
 		in_belly = false
 
-	# 3. Post-resolve collisions at final elevation (Deck/Helm/Stairs/Belly vs Ground Track Pods & World Obstacles)
 	if on_rig:
 		var loc: Vector3 = sim.world_to_local(px, py, pz)
 		var flex_ly: float = py - sim.sample_flex_ground_y(loc.x, loc.z)
@@ -570,7 +643,6 @@ func _update_foot_movement(dt: float) -> void:
 					py = float(sup_after["surface_y"])
 					in_belly = bool(sup_after.get("in_belly", false))
 	else:
-		# Balanced 6.0m underbelly clearance when walking on desert sand underneath the Crawler!
 		var loc_u: Vector3 = sim.world_to_local(px, py, pz)
 		var flex_g_u: float = sim.sample_flex_ground_y(loc_u.x, loc_u.z)
 		var flex_keel_y: float = flex_g_u + GameData.BELLY_KEEL_Y
@@ -579,12 +651,10 @@ func _update_foot_movement(dt: float) -> void:
 			var hl: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
 			var ux: float = loc_u.x
 			var uz: float = loc_u.z
-			# Solid Port & Starboard Quad Tank Track Pods
 			var p_l: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, -hw - 6.8, -hw + 1.4, -hl + 1.5, hl - 1.5)
 			ux = p_l.x; uz = p_l.y
 			var p_r: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, hw - 1.4, hw + 6.8, -hl + 1.5, hl - 1.5)
 			ux = p_r.x; uz = p_r.y
-			# Headroom stop ONLY if player was genuinely underneath the 6.0m belly keel on the desert floor!
 			if prev_py + GameData.PLAYER_EYE_HEIGHT <= flex_keel_y + 0.45:
 				if abs(ux) < hw - 1.0 and abs(uz) < hl and py + GameData.PLAYER_EYE_HEIGHT > flex_keel_y - 0.15:
 					py = minf(py, flex_keel_y - GameData.PLAYER_EYE_HEIGHT - 0.15)
@@ -594,11 +664,9 @@ func _update_foot_movement(dt: float) -> void:
 				px = wp.x
 				pz = wp.z
 
-		# Static world colliders
 		var p_w: Vector2 = CollisionMath.resolve_world_colliders(px, py, pz, GameData.PLAYER_RADIUS, GameData.PLAYER_EYE_HEIGHT, sim.world_colliders)
 		px = p_w.x
 		pz = p_w.y
-		# Player vs Enemy solid separation
 		for e in sim.enemies:
 			if e["state"] == "dead" or abs(py - float(e["y"])) > 3.2:
 				continue
@@ -614,6 +682,232 @@ func _update_foot_movement(dt: float) -> void:
 				px += (dx / d) * overlap * share
 				pz += (dz / d) * overlap * share
 
+	_finalize_foot_state(dt, px, py, pz, vx, vy, vz, grounded, on_rig, in_belly)
+
+func _update_foot_movement_3d(
+	space: PhysicsDirectSpaceState3D, dt: float,
+	prev_px: float, prev_py: float, prev_pz: float,
+	vx: float, vy: float, vz: float,
+	was_grounded: bool, was_on_rig: bool, was_in_belly: bool, jumped_this_frame: bool
+) -> void:
+	# 1. Sub-stepped 3D triangle-tight horizontal capsule movement & smooth wall-sliding
+	var moved: Vector3 = _resolve_3d_capsule_move(
+		space, Vector3(prev_px, prev_py, prev_pz), Vector3(vx * dt, 0.0, vz * dt),
+		was_grounded and not jumped_this_frame
+	)
+	var px: float = moved.x
+	var cur_y: float = moved.y
+	var pz: float = moved.z
+
+	# World circular boundary clamp
+	var r_dist: float = sqrt(px * px + pz * pz)
+	var max_r: float = GameData.WORLD_RADIUS - 25.0
+	if r_dist > max_r:
+		px = (px / r_dist) * max_r
+		pz = (pz / r_dist) * max_r
+
+	# 2. Multi-ray 3D floor support directly against the live tilted/flexed 3D meshes!
+	var next_y: float = cur_y + vy * dt
+	var probe_down: float = (2.40 if _riding_body == null else 1.85) if (was_grounded and not jumped_this_frame) else 0.55
+	var floor_res: Dictionary = _query_3d_floor(space, px, cur_y, pz, 0.68, maxf(probe_down, cur_y - next_y + 0.45))
+	var terrain_y: float = TerrainMath.get_height(px, pz)
+
+	var grounded: bool = false
+	var on_rig: bool = false
+	var in_belly: bool = false
+	var py: float = next_y
+	var hit_body: CollisionObject3D = floor_res.get("body", null) as CollisionObject3D
+	var hit_y: float = float(floor_res.get("y", -1e9))
+	var hit_norm: Vector3 = floor_res.get("normal", Vector3.UP)
+	var stick_margin: float = (1.15 if was_on_rig else 0.55) if (was_grounded and not jumped_this_frame) else 0.16
+
+	# Upward headroom / ceiling check against exact tilted 3D roofs, ceilings, and Crawler keel!
+	if vy > 0.0 or was_in_belly or not was_on_rig:
+		var ceil_res: Dictionary = _query_3d_ceiling(space, px, cur_y, pz)
+		if bool(ceil_res.get("hit", false)):
+			var max_foot_y: float = float(ceil_res["y"]) - GameData.PLAYER_EYE_HEIGHT - 0.10
+			if py > max_foot_y:
+				py = max_foot_y
+				vy = minf(0.0, vy)
+
+	if hit_body != null and py <= hit_y + stick_margin and vy <= 0.85:
+		py = hit_y
+		vy = 0.0
+		grounded = true
+		last_floor_hit_body = hit_body
+		last_floor_normal = hit_norm
+		var is_crawler_hit: bool = (hit_body.collision_layer & AssetLibrary.LAYER_CRAWLER) != 0
+		on_rig = is_crawler_hit
+		if is_crawler_hit:
+			var cpart: String = String(hit_body.get_meta("crawler_part", "deck"))
+			if cpart == "belly":
+				in_belly = true
+			elif cpart == "stairs":
+				var loc_s: Vector3 = sim.world_to_local(px, py, pz)
+				in_belly = (py < sim.sample_flex_ground_y(loc_s.x, loc_s.z) + GameData.DECK_HEIGHT - 2.0)
+			else:
+				in_belly = false
+			_riding_body = hit_body
+		else:
+			in_belly = false
+			_riding_body = null
+	else:
+		# Airborne or falling below desert terrain bedrock
+		if py <= terrain_y + (0.35 if (was_grounded and not jumped_this_frame) else 0.0):
+			py = terrain_y
+			vy = 0.0
+			grounded = true
+			on_rig = false
+			in_belly = false
+			_riding_body = null
+			last_floor_hit_body = null
+			last_floor_normal = TerrainMath.get_normal(px, pz)
+		else:
+			# Keep riding anchor while jumping cleanly above/inside the moving Crawler!
+			if was_on_rig and _riding_body != null and is_instance_valid(_riding_body):
+				var loc_air: Vector3 = sim.world_to_local(px, py, pz)
+				var hw: float = GameData.get_deck_half_w(int(sim.crawler["cols"]))
+				var hl: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
+				var over_rig: bool = abs(loc_air.x) <= hw + 2.5 and loc_air.z >= -hl - 14.0 and loc_air.z <= hl + 2.5
+				var above_keel: bool = py >= sim.sample_flex_ground_y(loc_air.x, loc_air.z) + GameData.BELLY_FLOOR_Y - 1.5
+				if over_rig and above_keel:
+					on_rig = true
+					in_belly = was_in_belly
+				else:
+					on_rig = false
+					in_belly = false
+					_riding_body = null
+			else:
+				on_rig = false
+				in_belly = false
+				_riding_body = null
+
+	# 3. Final tight 3D capsule depenetration at settled elevation py (eliminates slope-edge wall clips!)
+	var final_pos: Vector3 = _depenetrate_3d_capsule(space, Vector3(px, py, pz), 3)
+	px = final_pos.x
+	pz = final_pos.z
+
+	# Update 6-DOF local boot anchor on the exact articulated Crawler body we are standing/jumping on!
+	if on_rig and _riding_body != null and is_instance_valid(_riding_body) and _riding_body.is_inside_tree():
+		_riding_local_pos = _riding_body.global_transform.affine_inverse() * Vector3(px, py, pz)
+	elif not on_rig:
+		_riding_body = null
+
+	_finalize_foot_state(dt, px, py, pz, vx, vy, vz, grounded, on_rig, in_belly)
+
+func _query_3d_floor(space: PhysicsDirectSpaceState3D, px: float, py: float, pz: float, step_up: float, probe_down: float) -> Dictionary:
+	var best_y: float = -1e9
+	var best_norm: Vector3 = Vector3.UP
+	var best_body: CollisionObject3D = null
+	var offsets := [
+		Vector2(0.0, 0.0),
+		Vector2(0.26, 0.0),
+		Vector2(-0.26, 0.0),
+		Vector2(0.0, 0.26),
+		Vector2(0.0, -0.26),
+	]
+	for off in offsets:
+		var from_p := Vector3(px + off.x, py + step_up, pz + off.y)
+		var to_p := Vector3(px + off.x, py - probe_down, pz + off.y)
+		var rq := PhysicsRayQueryParameters3D.create(from_p, to_p, AssetLibrary.LAYER_ALL_SOLID)
+		rq.hit_from_inside = false
+		rq.hit_back_faces = true
+		var hit: Dictionary = space.intersect_ray(rq)
+		if hit.is_empty():
+			continue
+		var col_obj: Object = hit.get("collider", null)
+		if not (col_obj is CollisionObject3D):
+			continue
+		var body := col_obj as CollisionObject3D
+		if String(body.get_meta("entity_part", "")) == "enemy":
+			continue
+		var nrm: Vector3 = hit["normal"]
+		if nrm.y < 0.44:
+			continue
+		var hy: float = (hit["position"] as Vector3).y
+		if hy > py + 0.64:
+			continue
+		if hy > best_y:
+			best_y = hy
+			best_norm = nrm
+			best_body = body
+	return {"body": best_body, "y": best_y, "normal": best_norm}
+
+func _query_3d_ceiling(space: PhysicsDirectSpaceState3D, px: float, py: float, pz: float) -> Dictionary:
+	var from_p := Vector3(px, py + 0.48, pz)
+	var to_p := Vector3(px, py + GameData.PLAYER_EYE_HEIGHT + 0.22, pz)
+	var rq := PhysicsRayQueryParameters3D.create(from_p, to_p, AssetLibrary.LAYER_WORLD | AssetLibrary.LAYER_CRAWLER)
+	rq.hit_from_inside = false
+	rq.hit_back_faces = true
+	var hit: Dictionary = space.intersect_ray(rq)
+	if hit.is_empty():
+		return {"hit": false}
+	var nrm: Vector3 = hit["normal"]
+	if nrm.y < -0.30 or abs(nrm.y) > 0.45:
+		return {"hit": true, "y": (hit["position"] as Vector3).y}
+	return {"hit": false}
+
+func _resolve_3d_capsule_move(space: PhysicsDirectSpaceState3D, start_pos: Vector3, horiz_delta: Vector3, follow_slope: bool) -> Vector3:
+	var cur: Vector3 = start_pos
+	var dist: float = Vector2(horiz_delta.x, horiz_delta.z).length()
+	var n_sub: int = clampi(int(ceil(dist / 0.22)), 1, 4) if dist > 1e-5 else 1
+	var step_v: Vector3 = horiz_delta / float(n_sub)
+	for _si in range(n_sub):
+		cur.x += step_v.x
+		cur.z += step_v.z
+		cur = _depenetrate_3d_capsule(space, cur, 5)
+		if follow_slope and n_sub > 1:
+			var rq := PhysicsRayQueryParameters3D.create(
+				Vector3(cur.x, cur.y + 0.65, cur.z),
+				Vector3(cur.x, cur.y - 0.65, cur.z),
+				AssetLibrary.LAYER_WORLD | AssetLibrary.LAYER_CRAWLER
+			)
+			rq.hit_back_faces = true
+			var hit: Dictionary = space.intersect_ray(rq)
+			if not hit.is_empty() and (hit["normal"] as Vector3).y >= 0.44:
+				var hy: float = (hit["position"] as Vector3).y
+				if hy <= cur.y + 0.58 and hy >= cur.y - 0.58:
+					cur.y = hy
+	return cur
+
+func _depenetrate_3d_capsule(space: PhysicsDirectSpaceState3D, foot_pos: Vector3, max_iters: int) -> Vector3:
+	var cur: Vector3 = foot_pos
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = _body_capsule
+	sq.collision_mask = AssetLibrary.LAYER_ALL_SOLID
+	sq.margin = 0.004
+	# Capsule radius=0.36, height=1.24 -> center at foot_y + 1.12 => bottom at +0.50m (clears steps/slopes!), top at +1.74m!
+	for _it in range(max_iters):
+		sq.transform = Transform3D(Basis.IDENTITY, Vector3(cur.x, cur.y + 1.12, cur.z))
+		var pts: Array[Vector3] = space.collide_shape(sq, 16)
+		if pts.size() < 2:
+			break
+		var best_push := Vector3.ZERO
+		var best_len_sq: float = 0.0
+		var i: int = 0
+		while i + 1 < pts.size():
+			var sep: Vector3 = pts[i + 1] - pts[i]
+			var slen: float = sep.length()
+			if slen > 1e-5:
+				var dir: Vector3 = sep / slen
+				# Ignore walkable floor contacts pushing mostly UP (>0.68) and flat overhead ceilings (<-0.68)
+				if abs(dir.y) <= 0.68:
+					var h_push := Vector3(sep.x, 0.0, sep.z)
+					var hl2: float = h_push.length_squared()
+					if hl2 > best_len_sq:
+						best_len_sq = hl2
+						best_push = h_push
+			i += 2
+		if best_len_sq < 1e-7:
+			break
+		var push_len: float = sqrt(best_len_sq)
+		if push_len > 0.45:
+			best_push = best_push * (0.45 / push_len)
+		cur.x += best_push.x * 1.03
+		cur.z += best_push.z * 1.03
+	return cur
+
+func _finalize_foot_state(dt: float, px: float, py: float, pz: float, vx: float, vy: float, vz: float, grounded: bool, on_rig: bool, in_belly: bool) -> void:
 	sim.player["x"] = px
 	sim.player["y"] = py
 	sim.player["z"] = pz
@@ -694,9 +988,8 @@ func sync_camera_and_viewmodel(_dt: float) -> void:
 		"helm":
 			var vmode: String = String(sim.player.get("helm_view_mode", "upper"))
 			if vmode == "lower":
-				# Underbelly Chin Glass Cupola view looking forward & underneath the 4-acre platform!
-				var low_loc: Vector3 = sim.get_helm_lower_view_local_pos()
-				var low_wp: Vector3 = sim.get_deck_world_pos(low_loc.x, low_loc.y - GameData.DECK_HEIGHT, low_loc.z)
+				# Underbelly Chin Glass Cupola view locked 1:1 to exact 6-DOF Bow Helm pose!
+				var low_wp: Vector3 = crawler_rig.get_helm_lower_view_world_pos() if crawler_rig != null else sim.get_deck_world_pos(0.0, -2.55, -GameData.get_deck_half_l(int(sim.crawler["rows"])) - 10.8)
 				camera.position = low_wp + shake_off
 			else:
 				# Fitted Captain's Driver Seat panoramic above-deck & under-floor view!
