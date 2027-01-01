@@ -94,10 +94,10 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Airtight Yellow Helm, Driver's Seat & Belly Engine Room Traversal: reconfigured the Yellow Bow Helm so both opposite side doors open squarely onto solid top deck, eliminated every floor gap across the Helm gallery, cockpit steps, and 12m enclosed companionway stairs, and separated aboard-rig state from jump/step ground contact so players never fall through walls or floors",
-              "Visible Moving Quad Tank Tracks, Spinning Spoked Wheels & 3D Marching Cleats: lifted the side hull fascia for 10.3m of open daylight, replaced oversized stationary drums with 1:1 dual-rim spoked road wheels, upper return rollers, and 14-tooth drive sprockets that visibly spin at no-slip ground speed inside 4 live-bowing caterpillar belts with 136 marching 3D steel grouser cleats",
-              "3D Old-Tank Vision-Slit Siege Cannon Cockpit & [F] Tactical Flashlight: eliminated cannon camera clipping by building a 1:1 riveted old-tank gunner interior compartment looking out a bolted armored tank viewport right past the massive recoiling barrel, plus added a toggleable warm-halogen Tactical Flashlight on [F] and brighter baseline desert readability",
-              "Quarter-Crawler Bastion Wall Node, Hushed Sand Footsteps & Full 4-Tab Options Menu: rebuilt the Wall Node with a walkable Orange Reinforced Blast-Steel Floor wrapped by towering Red L-Shaped Perimeter Steel Walls protecting that quarter of the rig, hushed sand footsteps by -10 dB with a dedicated Footsteps Volume slider, and added a full 4-Tab Options Menu (Graphics, Audio, Gameplay, Controls) on the Title & Pause screens"
+              "Full Poly Haven CC0 Photogrammetry 3D Model Overhaul (53 Scanned Models Integrated via Blender 4.0.2): upgraded desert geology with 3 distinct scanned boulder models, Namaqualand red-rock cliff mesas, sculpted cavern rock faces, and arid Namibian Quiver Trees",
+              "All 8 Desert Supply Caches & Cargo Locker Rebuilt with Real Scanned Props: rusted wheel rims, weathered quiver timber logs, armored military crates, ordnance ammo boxes, stacked canvas sacks, military metal jerrycans, steel fuel barrels, oil tins, industrial water cisterns, canned survival rations, and vintage spacecraft/transceiver Relics",
+              "Photorealistic Firearms & Industrial Lighting: upgraded the first-person Scrap Carbine and scoped Rail Lance rifle using Poly Haven's 7.62 Bolt Action Rifle scan (plus custom electromagnetic rail coils), and mounted real industrial floodlight towers, searchlights, caged hanging lights, barrel stoves, and portable generators across the Crawler, Belly Engine Room, and wasteland POIs",
+              "10 Kitbashed Hero Interiors with Native Poly Haven PBR Retention: dressed the Yellow Bow Helm, Belly Engine Room V16/Manifold skids, Armory, Smithy, Crew House, Medbay, Cargo Bay, Refinery, and Trade Kiosks with real scanned radios, instruments, binoculars, gas masks, fire extinguishers, tools, vices, medical boxes, and cots while preserving 100% of Poly Haven's scanned PBR maps"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -120,12 +120,11 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Airtight Multi-Level Traversal (Yellow Bow Helm, Driver's Seat, Enclosed Companionway Doghouse & Belly Engine Room): both opposite Helm doors now open over wide solid top deck with zero floor gaps, pre-resolved interior wall clamping, and stair slope-sticking so walking, sprinting, or jumping never drops you through the rig
-          - Visible Moving Quad Tank Tracks, Spinning Spoked Road Wheels & 136 Marching 3D Cleats: raised upper side fascia for 10.3m open track visibility and rebuilt 1:1 spoked road wheels, return rollers, and toothed sprockets spinning inside 4 articulated bowing caterpillar belts with 34 physical 3D marching steel cleats per pod
-          - 3D Old-Tank Gunner Vision-Slit Cockpit: stepping into the Blue 90° Siege Cannon places you inside a riveted steel tank turret compartment looking cleanly out a rectangular bolted tank viewport past the recoiling barrel with zero camera clipping
-          - Toggleable Tactical Halogen Flashlight on [F] (works On-Foot, at the Helm, and in the Siege Cannon) + brighter baseline desert exposure
-          - Quarter-Crawler Bastion Wall Node: walkable Orange Reinforced Blast-Steel Floor wrapped by massive Red L-Shaped Perimeter Steel Walls protecting that entire quarter of the Crawler
-          - Hushed Desert Sand Footsteps (-10 dB quieter baseline + dedicated Footsteps Volume slider & live audio preview buttons)
-          - Full 4-Tab Options & Settings Menu (Graphics & Display, Audio & Footsteps, Gameplay & Camera, Controls & Operator Manual) accessible from both the Title Screen and Pause Menu [ESC]" \
+              --notes "- Full Poly Haven CC0 3D Model Overhaul (53 photogrammetry models processed, decimated, and kitbashed in Blender 4.0.2 with 100% native Poly Haven PBR maps preserved in Godot 4.8 Forward+)
+          - Desert Geology & Arid Flora: 3 scanned Poly Haven boulder variants across the basin, Namaqualand red-rock cliff mesas, photogrammetry rock-face cavern arches, and Namibian Quiver Trees around oases and mesas
+          - All 8 Desert Supply Caches & Deck Cargo Locker: rebuilt with real military crates, ammo boxes, metal & plastic jerrycans, steel drums, oil tins, rusted wheel rims, dead quiver trunks, canvas sacks, MRE/canned rations, and retro spacecraft/radio Relics
+          - First-Person Weapons: upgraded Scrap Carbine and scoped Rail Lance Rifle with Poly Haven's 7.62 Bolt Action Rifle scan
+          - 10 Kitbashed Hero Interiors: Yellow Bow Helm, Belly Engine V16 & Manifold skids, Armory (7.62 rifle + service pistol on bench), Smithy (tool cart, vice, sledgehammer, propane torch), Crew House (barrel stove, lantern, thermos, rations), Medbay (medical boxes, desk, caged light), Cargo Bay, Refinery, and Trade Kiosks
+          - Industrial Lighting & POI Props: mounted Poly Haven floodlights, Bow Helm searchlight, Belly Engine Room caged hanging fixtures & auxiliary generator, and glowing wasteland barrel stoves across Towns, Outposts, Fortresses, Caves & Raider Camps" \
               "${ASSETS[@]}"
           fi

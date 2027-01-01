@@ -59,7 +59,11 @@ const MODEL_PATHS: Dictionary = {
 	"crawler_drive_sprocket": "res://assets/models/crawler/drive_sprocket.glb",
 
 	"world_rock_boulder": "res://assets/models/world/rock_boulder.glb",
+	"world_rock_boulder_02": "res://assets/models/world/rock_boulder_02.glb",
+	"world_rock_boulder_03": "res://assets/models/world/rock_boulder_03.glb",
 	"world_mesa": "res://assets/models/world/mesa.glb",
+	"world_cave_arch_rock": "res://assets/models/world/cave_arch_rock.glb",
+	"world_quiver_tree": "res://assets/models/world/quiver_tree.glb",
 	"world_leviathan_ribs": "res://assets/models/world/leviathan_ribs.glb",
 	"world_rusted_pylon": "res://assets/models/world/rusted_pylon.glb",
 	"world_desert_palm": "res://assets/models/world/desert_palm.glb",
@@ -79,6 +83,13 @@ const MODEL_PATHS: Dictionary = {
 	"world_outpost_bunker": "res://assets/models/world/outpost_bunker.glb",
 	"world_fortress_keep": "res://assets/models/world/fortress_keep.glb",
 	"world_camp_tower": "res://assets/models/world/camp_tower.glb",
+
+	"prop_caged_light": "res://assets/models/props/caged_light.glb",
+	"prop_flood_lights": "res://assets/models/props/flood_lights.glb",
+	"prop_searchlight": "res://assets/models/props/searchlight.glb",
+	"prop_barrel_stove": "res://assets/models/props/barrel_stove.glb",
+	"prop_generator": "res://assets/models/props/generator.glb",
+	"prop_gas_mask": "res://assets/models/props/gas_mask.glb",
 }
 
 const PBR_SETS: Array[String] = [
@@ -237,6 +248,11 @@ func _upgrade_materials_recursive(node: Node) -> void:
 				if orig_mat == null:
 					continue
 				var mname: String = orig_mat.resource_name.split(".")[0]
+				if mname.begins_with("PH_"):
+					# Retain 100% of Poly Haven's genuine scanned PBR Albedo/Normal/Roughness/Metallic maps!
+					if orig_mat is StandardMaterial3D:
+						(orig_mat as StandardMaterial3D).texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					continue
 				if mname == "ArmoredGlass":
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					mi.set_surface_override_material(s, _get_armored_glass_mat())

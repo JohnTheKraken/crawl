@@ -14,10 +14,24 @@ func _check(cond: bool, msg: String) -> void:
 		_failed += 1
 		printerr("  [FAIL] " + msg)
 
-func _initialize() -> void:
-	print("=== CRAWL v2.1.0 (Godot 4.8 Forward+) Automated Verification ===")
+func _has_ph_textured_mesh(node: Node) -> bool:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(s)
+				if mat is StandardMaterial3D and mat.resource_name.begins_with("PH_"):
+					if (mat as StandardMaterial3D).albedo_texture != null:
+						return true
+	for c in node.get_children():
+		if _has_ph_textured_mesh(c):
+			return true
+	return false
 
-	# 1. Asset Library check (69 Blender .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
+func _initialize() -> void:
+	print("=== CRAWL v2.2.0 (Godot 4.8 Forward+ · Poly Haven CC0 3D) Automated Verification ===")
+
+	# 1. Asset Library check (79 Blender/Poly Haven .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
 	var assets := AssetLibrary.new()
 	assets.load_all()
 	_check(assets.pbr_textures.size() == 20, "Loaded all 20 x 2K HD Road Warrior x Waterworld PBR+ORM+Normal sets")
@@ -46,9 +60,21 @@ func _initialize() -> void:
 			missing_vfx += 1
 	_check(missing_vfx == 0 and assets.vfx_textures.size() == 6, "All 6 Cycles volumetric VFX textures loaded")
 	_check(
-		assets._model_scenes.size() == 69 and assets._model_scenes.has("mod_cannon_cockpit"),
-		"All 69 Blender 4.0.2 .glb models loaded including 3D Old-Tank Cannon Cockpit (%d/69)" % assets._model_scenes.size()
+		assets._model_scenes.size() == 79
+		and assets._model_scenes.has("mod_cannon_cockpit")
+		and assets._model_scenes.has("world_quiver_tree")
+		and assets._model_scenes.has("prop_caged_light")
+		and assets._model_scenes.has("prop_flood_lights"),
+		"All 79 Blender 4.0.2 & Poly Haven CC0 .glb models loaded (%d/79)" % assets._model_scenes.size()
 	)
+	var ph_ok_cnt: int = 0
+	var ph_probe_keys := ["weapon_carbine", "weapon_rail_lance", "node_fuel", "node_relic", "world_rock_boulder", "world_mesa", "world_quiver_tree", "crawler_helm_cockpit", "mod_armory", "mod_smithy"]
+	for pk in ph_probe_keys:
+		var inst_p: Node3D = assets.instantiate_model(pk)
+		if _has_ph_textured_mesh(inst_p):
+			ph_ok_cnt += 1
+		inst_p.free()
+	_check(ph_ok_cnt == ph_probe_keys.size(), "Poly Haven scanned PBR textures retained intact across all %d/%d upgraded hero/prop/kitbash models" % [ph_ok_cnt, ph_probe_keys.size()])
 
 	# 2. Colossal 4-Acre Scale, Concept-Art Starter Deck & 9 Named POIs
 	var sim := GameSim.new()

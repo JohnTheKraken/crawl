@@ -199,11 +199,19 @@ func rebuild_chassis() -> void:
 					locker.position = Vector3(lock_loc.x - float(pose["cx"]), 0.0, lock_loc.z - float(pose["cz"]))
 					bay.add_child(locker)
 
-			# Corner sodium floodlights across the 4-acre deck
+			# Corner Poly Haven Industrial Floodlights + sodium illumination across the 4-acre deck
 			if r == 0 and c == 0:
 				_add_sodium_worklamp(bay, Vector3(-bw * 0.5 + 2.8, 4.4, -bl * 0.5 + 3.2), 3.4, 36.0)
+				var fl0: Node3D = assets.instantiate_model("prop_flood_lights", Vector3.ONE * 1.15)
+				fl0.position = Vector3(-bw * 0.5 + 4.4, 0.0, -bl * 0.5 + 4.2)
+				fl0.rotation.y = -PI * 0.25
+				bay.add_child(fl0)
 			if r == 0 and c == cols - 1:
 				_add_sodium_worklamp(bay, Vector3(bw * 0.5 - 2.8, 4.4, -bl * 0.5 + 3.2), 3.4, 36.0)
+				var fl1: Node3D = assets.instantiate_model("prop_flood_lights", Vector3.ONE * 1.15)
+				fl1.position = Vector3(bw * 0.5 - 4.4, 0.0, -bl * 0.5 + 4.2)
+				fl1.rotation.y = PI * 0.25
+				bay.add_child(fl1)
 			if r == rows - 1 and c == 0:
 				_add_sodium_worklamp(bay, Vector3(-bw * 0.5 + 2.8, 4.4, bl * 0.5 - 2.8), 3.4, 36.0)
 			if r == rows - 1 and c == cols - 1:
@@ -228,6 +236,11 @@ func rebuild_chassis() -> void:
 	_bow_helm_node.add_child(helm_mdl)
 	_add_body_collider(_bow_helm_node, Vector3(15.8, 0.4, 10.4), Vector3(0.0, -0.2, 2.5))
 	_add_body_collider(_bow_helm_node, Vector3(11.0, 0.4, 8.0), Vector3(0.0, -1.05, -8.5))
+
+	# Poly Haven industrial searchlight mounted on the Bow Helm roof looking forward over the desert!
+	var roof_sl: Node3D = assets.instantiate_model("prop_searchlight", Vector3.ONE * 1.45)
+	roof_sl.position = Vector3(5.6, 4.92, -3.4)
+	_bow_helm_node.add_child(roof_sl)
 
 	# Bright warm interior bridge & cockpit worklights so the Helm is always clear & inviting!
 	for lp in [Vector3(0.0, 3.6, 2.8), Vector3(0.0, 2.9, -7.2)]:
@@ -474,15 +487,24 @@ func _build_belly_engine_room(
 	_add_box(_belly_root, Vector3(36.5, room_h, 0.55), Vector3(0.0, belly_rel_y + room_h * 0.5, 54.4), wall_mat)
 	_add_box(_belly_root, Vector3(36.5, 0.45, hall_len), Vector3(0.0, ceil_rel_y - 0.22, hall_cz), hull_mat)
 
-	# Bright Overhead Engine Room Sodium Lights (turn flashing red when any station is damaged!)
+	# Bright Overhead Engine Room Sodium Lights + Poly Haven Caged Hanging Industrial Fixtures!
 	for lz in [24.5, 37.0, 49.0]:
+		var cl_fix: Node3D = assets.instantiate_model("prop_caged_light", Vector3.ONE * 1.35)
+		cl_fix.position = Vector3(0.0, ceil_rel_y - 0.35, lz)
+		_belly_root.add_child(cl_fix)
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.76, 0.40)
 		l.light_energy = 3.8
 		l.omni_range = 28.0
-		l.position = Vector3(0.0, ceil_rel_y - 0.85, lz)
+		l.position = Vector3(0.0, ceil_rel_y - 1.05, lz)
 		_belly_root.add_child(l)
 		_belly_alarm_lights.append(l)
+
+	# Poly Haven Auxiliary Portable Generator along rear Engine Room bulkhead (well clear of walkways!)
+	var aux_gen: Node3D = assets.instantiate_model("prop_generator", Vector3.ONE * 1.25)
+	aux_gen.position = Vector3(-14.8, belly_rel_y, 51.6)
+	aux_gen.rotation.y = 0.25
+	_belly_root.add_child(aux_gen)
 
 	# 3. Mount all 6 Sea-of-Thieves Interactive Maintenance & Breach Stations!
 	var half_l: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))

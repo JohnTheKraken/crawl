@@ -249,7 +249,7 @@ func _build_mesas_and_props() -> void:
 	props_root.name = "DesertLandmarks"
 	add_child(props_root)
 
-	# 7 Colossal Monument-Valley Sandstone Mesas
+	# 7 Colossal Monument-Valley Sandstone Mesas (Poly Haven Namaqualand Cliff scans!) + arid Quiver Trees
 	for mesa in TerrainMath.SCENIC_MESAS:
 		var mx: float = float(mesa["x"])
 		var mz: float = float(mesa["z"])
@@ -260,9 +260,20 @@ func _build_mesas_and_props() -> void:
 		m_node.position = Vector3(mx, my, mz)
 		m_node.rotation.y = float(int(mesa["seed"])) * 0.7
 		props_root.add_child(m_node)
+		# Place 2 hardy Poly Haven Namibian Quiver Trees around each mesa skirt
+		for qi in range(2):
+			var qang: float = float(int(mesa["seed"])) * 1.3 + float(qi) * 2.6
+			var qx: float = mx + cos(qang) * (r * 1.08 + 8.0)
+			var qz: float = mz + sin(qang) * (r * 1.08 + 8.0)
+			var qtree: Node3D = assets.instantiate_model("world_quiver_tree", Vector3.ONE * (0.95 + float(qi) * 0.25))
+			qtree.position = Vector3(qx, TerrainMath.get_height(qx, qz) - 0.25, qz)
+			qtree.rotation.y = qang
+			props_root.add_child(qtree)
 
-	# 75 Deterministic Scenic Desert Props (Boulders, Rusted Pylons, Leviathan Ribs)
-	for prop in sim.scenic_props:
+	# 75 Deterministic Scenic Desert Props (3 Poly Haven Photogrammetry Boulder Scans, Rusted Pylons, Leviathan Ribs)
+	var rock_variants := ["world_rock_boulder", "world_rock_boulder_02", "world_rock_boulder_03"]
+	for pi in range(sim.scenic_props.size()):
+		var prop: Dictionary = sim.scenic_props[pi]
 		var px: float = float(prop["x"])
 		var py: float = float(prop["y"])
 		var pz: float = float(prop["z"])
@@ -271,8 +282,9 @@ func _build_mesas_and_props() -> void:
 		var node: Node3D = null
 		match String(prop["kind"]):
 			"rock":
-				node = assets.instantiate_model("world_rock_boulder", Vector3.ONE * (rad * 0.48))
-				node.position = Vector3(px, py - 0.6, pz)
+				var rkey: String = rock_variants[pi % rock_variants.size()]
+				node = assets.instantiate_model(rkey, Vector3.ONE * (rad * 0.56))
+				node.position = Vector3(px, py - 0.55, pz)
 			"pylon":
 				node = assets.instantiate_model("world_rusted_pylon", Vector3.ONE * 1.15)
 				node.position = Vector3(px, py - 0.4, pz)
@@ -333,6 +345,15 @@ func _build_all_pois() -> void:
 				var kiosk: Node3D = assets.instantiate_model("world_trade_kiosk", Vector3.ONE * 1.2)
 				kiosk.position = Vector3(11.0, TerrainMath.get_height(px + 11.0, pz - 12.0) - py, -12.0)
 				grp.add_child(kiosk)
+				# Poly Haven wasteland market dressing (warm barrel stoves + floodlight + portable generator)
+				for sp_off in [Vector2(7.2, -10.5), Vector2(-14.0, 11.5)]:
+					var stv: Node3D = assets.instantiate_model("prop_barrel_stove", Vector3.ONE * 1.15)
+					stv.position = Vector3(sp_off.x, TerrainMath.get_height(px + sp_off.x, pz + sp_off.y) - py, sp_off.y)
+					grp.add_child(stv)
+				var tgen: Node3D = assets.instantiate_model("prop_generator", Vector3.ONE * 1.15)
+				tgen.position = Vector3(14.8, TerrainMath.get_height(px + 14.8, pz - 13.0) - py, -13.0)
+				tgen.rotation.y = 0.4
+				grp.add_child(tgen)
 
 			"outpost":
 				var bunker: Node3D = assets.instantiate_model("world_outpost_bunker", Vector3.ONE * 1.15)
@@ -344,6 +365,14 @@ func _build_all_pois() -> void:
 				var spire: Node3D = assets.instantiate_model("world_radio_spire", Vector3.ONE * 1.2)
 				spire.position = Vector3(-9.0, -0.5, -7.0)
 				grp.add_child(spire)
+				var ogen: Node3D = assets.instantiate_model("prop_generator", Vector3.ONE * 1.15)
+				ogen.position = Vector3(-11.0, 0.0, 2.5)
+				ogen.rotation.y = 0.65
+				grp.add_child(ogen)
+				var oflood: Node3D = assets.instantiate_model("prop_flood_lights", Vector3.ONE * 1.1)
+				oflood.position = Vector3(8.5, 0.0, -4.0)
+				oflood.rotation.y = -0.8
+				grp.add_child(oflood)
 
 			"fortress":
 				_add_box_mesh(grp, Vector3(5.6, 14.0, 68.0), Vector3(-34.0, 6.0, 0.0), fort_mat)
@@ -354,6 +383,13 @@ func _build_all_pois() -> void:
 				var keep: Node3D = assets.instantiate_model("world_fortress_keep", Vector3.ONE * 1.25)
 				keep.position = Vector3(0.0, -0.5, -10.0)
 				grp.add_child(keep)
+				var fgen: Node3D = assets.instantiate_model("prop_generator", Vector3.ONE * 1.25)
+				fgen.position = Vector3(-14.0, 0.0, 12.0)
+				grp.add_child(fgen)
+				var fflood: Node3D = assets.instantiate_model("prop_flood_lights", Vector3.ONE * 1.25)
+				fflood.position = Vector3(15.0, 0.0, 14.0)
+				fflood.rotation.y = 2.4
+				grp.add_child(fflood)
 
 			"wreck":
 				var hulk: Node3D = assets.instantiate_model("world_wreck_hulk", Vector3.ONE * 1.45)
@@ -380,20 +416,23 @@ func _build_all_pois() -> void:
 					grp.add_child(rh)
 
 			"cave":
-				# Sculpted volcanic basalt cavern arch with open front refuge
+				# Sculpted volcanic basalt cavern arch dressed with Poly Haven photogrammetry cliff faces!
 				_add_box_mesh(grp, Vector3(23.0, 13.5, 7.0), Vector3(0.0, 6.2, -10.5), basalt_mat)
 				_add_box_mesh(grp, Vector3(26.0, 4.5, 22.0), Vector3(0.0, 12.2, -2.5), basalt_mat)
 				for sx in [-10.0, 10.0]:
-					var pillar := MeshInstance3D.new()
-					var cm := CylinderMesh.new()
-					cm.top_radius = 4.2; cm.bottom_radius = 5.4; cm.height = 14.0
-					pillar.mesh = cm
-					pillar.material_override = basalt_mat
-					pillar.position = Vector3(sx, 6.0, 2.0)
-					grp.add_child(pillar)
+					var cf: Node3D = assets.instantiate_model("world_cave_arch_rock", Vector3(1.1, 1.55, 1.2))
+					cf.position = Vector3(sx, -0.6, 1.5)
+					cf.rotation.y = (0.45 if sx < 0.0 else -0.45)
+					grp.add_child(cf)
+				var cf_back: Node3D = assets.instantiate_model("world_cave_arch_rock", Vector3(2.2, 1.65, 1.1))
+				cf_back.position = Vector3(0.0, -0.6, -12.0)
+				grp.add_child(cf_back)
+				var cstove: Node3D = assets.instantiate_model("prop_barrel_stove", Vector3.ONE * 1.1)
+				cstove.position = Vector3(-4.2, 0.0, -3.5)
+				grp.add_child(cstove)
 
 			"oasis":
-				# Shimmering oasis spring pool + 6 Blender desert palms
+				# Shimmering oasis spring pool + desert palms + Poly Haven Namibian Quiver Trees & boulders!
 				var pool := MeshInstance3D.new()
 				var pm := CylinderMesh.new()
 				pm.top_radius = 12.0; pm.bottom_radius = 12.0; pm.height = 0.25
@@ -403,10 +442,18 @@ func _build_all_pois() -> void:
 				grp.add_child(pool)
 				for k in range(6):
 					var ang: float = float(k) * TAU / 6.0
-					var palm: Node3D = assets.instantiate_model("world_desert_palm", Vector3.ONE * 1.35)
+					var key_t: String = "world_desert_palm" if (k % 2 == 0) else "world_quiver_tree"
+					var sc_t: float = 1.35 if (k % 2 == 0) else 1.25
+					var palm: Node3D = assets.instantiate_model(key_t, Vector3.ONE * sc_t)
 					palm.position = Vector3(cos(ang) * 13.5, -0.3, sin(ang) * 13.5)
 					palm.rotation.y = ang + 0.5
 					grp.add_child(palm)
+				for rk in range(4):
+					var rang: float = float(rk) * TAU / 4.0 + 0.4
+					var ob: Node3D = assets.instantiate_model("world_rock_boulder_02", Vector3.ONE * 1.1)
+					ob.position = Vector3(cos(rang) * 11.2, -0.35, sin(rang) * 11.2)
+					ob.rotation.y = rang
+					grp.add_child(ob)
 
 			"raider_camp":
 				for s in range(10):
@@ -418,6 +465,13 @@ func _build_all_pois() -> void:
 				var tower: Node3D = assets.instantiate_model("world_camp_tower", Vector3.ONE * 1.15)
 				tower.position = Vector3(0.0, -0.4, 0.0)
 				grp.add_child(tower)
+				var rstove: Node3D = assets.instantiate_model("prop_barrel_stove", Vector3.ONE * 1.2)
+				rstove.position = Vector3(6.2, 0.0, 4.8)
+				grp.add_child(rstove)
+				var rsearch: Node3D = assets.instantiate_model("prop_searchlight", Vector3.ONE * 1.25)
+				rsearch.position = Vector3(-6.8, 0.0, 5.2)
+				rsearch.rotation.y = 0.6
+				grp.add_child(rsearch)
 
 func _add_box_mesh(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
