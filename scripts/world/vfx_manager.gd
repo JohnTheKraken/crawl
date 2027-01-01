@@ -8,16 +8,20 @@ extends Node3D
 ## - Animated 4x4 fireball explosions, expanding shockwaves, sparks, track sand wakes & dynamic lights
 
 const MAX_RIGID_DEBRIS: int = 32
+const MAX_EXHAUST_CLOUDS: int = 140
 
 var assets: AssetLibrary
 
 var _active_billboards: Array[Dictionary] = []
+var _active_exhaust_clouds: Array[Dictionary] = []
 var _active_lights: Array[Dictionary] = []
 var _active_debris: Array[Dictionary] = []
 var _exhaust_timer: float = 0.0
 var _dust_timer: float = 0.0
 var _engine_fx_timer: float = 0.0
 var _quad_mesh: QuadMesh
+var _cloud_mesh: ArrayMesh
+var _exhaust_cloud_shader: Shader
 var _debris_box_mesh: BoxMesh
 var _debris_metal_mat: StandardMaterial3D
 var _debris_rock_mat: StandardMaterial3D
@@ -26,11 +30,101 @@ func setup(p_assets: AssetLibrary) -> void:
 	assets = p_assets
 	_quad_mesh = QuadMesh.new()
 	_quad_mesh.size = Vector2(1.0, 1.0)
+	_cloud_mesh = _build_volumetric_cloud_mesh()
+	_exhaust_cloud_shader = load("res://shaders/exhaust_cloud.gdshader") as Shader
 
 	_debris_box_mesh = BoxMesh.new()
 	_debris_box_mesh.size = Vector3.ONE
 	_debris_metal_mat = assets.make_pbr_material("metal_rust", Vector3.ONE, Color(0.58, 0.42, 0.34), 1.15)
 	_debris_rock_mat = assets.make_pbr_material("rock_sandstone", Vector3.ONE, Color(0.76, 0.62, 0.46), 1.2)
+
+func _build_volumetric_cloud_mesh() -> ArrayMesh:
+	# Sculpt a 5-lobe cauliflower-style 3D volumetric cloud volume (NOT a flat 2D sprite!)
+	# so exhaust clouds look dense, organic, and 3D-shaded from every angle & distance!
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lobes: Array[Array] = [
+		[Vector3(0.0, 0.0, 0.0), Vector3(0.62, 0.56, 0.62)],
+		[Vector3(0.36, 0.16, 0.18), Vector3(0.46, 0.42, 0.44)],
+		[Vector3(-0.34, 0.12, -0.20), Vector3(0.48, 0.44, 0.46)],
+		[Vector3(0.08, 0.34, -0.24), Vector3(0.44, 0.42, 0.42)],
+		[Vector3(-0.14, -0.20, 0.32), Vector3(0.44, 0.38, 0.44)],
+	]
+	var base_sph := SphereMesh.new()
+	base_sph.radius = 1.0
+	base_sph.height = 2.0
+	base_sph.radial_segments = 10
+	base_sph.rings = 6
+	var sph_arrays: Array = base_sph.get_mesh_arrays()
+	var verts: PackedVector3Array = sph_arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = sph_arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = sph_arrays[Mesh.ARRAY_INDEX]
+	for lobe in lobes:
+		var offset: Vector3 = lobe[0]
+		var scl: Vector3 = lobe[1]
+		for idx in indices:
+			var v: Vector3 = verts[idx] * scl + offset
+			var n: Vector3 = (norms[idx] / scl).normalized()
+			st.set_normal(n)
+			st.add_vertex(v)
+	return st.commit()
+
+func spawn_exhaust_cloud(
+	pos: Vector3, vel: Vector3, start_scale: float, end_scale: float,
+	life: float, is_bio: bool, ember_strength: float
+) -> void:
+	while _active_exhaust_clouds.size() >= MAX_EXHAUST_CLOUDS:
+		var old: Dictionary = _active_exhaust_clouds.pop_front()
+		if is_instance_valid(old["node"]):
+			(old["node"] as Node).queue_free()
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = _cloud_mesh
+	mi.position = pos
+	mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+	mi.scale = Vector3.ONE * start_scale
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 120.0
+
+	var seed_v: float = randf() * 100.0
+	var base_op: float = randf_range(0.76, 0.90) if not is_bio else randf_range(0.68, 0.82)
+	var mat: Material
+	if _exhaust_cloud_shader != null:
+		var sm := ShaderMaterial.new()
+		sm.shader = _exhaust_cloud_shader
+		if is_bio:
+			sm.set_shader_parameter("core_color", Color(0.20, 0.16, 0.11, 1.0))
+			sm.set_shader_parameter("sunlit_color", Color(0.48, 0.39, 0.27, 1.0))
+			sm.set_shader_parameter("ember_color", Color(0.96, 0.52, 0.14, 1.0))
+		else:
+			sm.set_shader_parameter("core_color", Color(0.05, 0.048, 0.046, 1.0))
+			sm.set_shader_parameter("sunlit_color", Color(0.26, 0.21, 0.17, 1.0))
+			sm.set_shader_parameter("ember_color", Color(1.0, 0.34, 0.07, 1.0))
+		sm.set_shader_parameter("cloud_opacity", 0.05)
+		sm.set_shader_parameter("ember_glow", ember_strength)
+		sm.set_shader_parameter("billow_amp", randf_range(0.24, 0.34))
+		sm.set_shader_parameter("cloud_seed", seed_v)
+		mat = sm
+	else:
+		var fm := StandardMaterial3D.new()
+		fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fm.albedo_color = Color(0.10, 0.09, 0.09, base_op) if not is_bio else Color(0.28, 0.22, 0.16, base_op)
+		fm.roughness = 0.98
+		mat = fm
+	mi.material_override = mat
+	add_child(mi)
+
+	_active_exhaust_clouds.append({
+		"node": mi, "mat": mat,
+		"age": 0.0, "life": life,
+		"vel": vel,
+		"rot_vel": Vector3(randf_range(-0.32, 0.32), randf_range(-0.28, 0.28), randf_range(-0.32, 0.32)),
+		"start_scale": start_scale, "end_scale": end_scale,
+		"base_opacity": base_op,
+		"ember_init": ember_strength,
+		"buoyancy": randf_range(5.2, 8.2),
+		"swirl_phase": randf() * TAU,
+	})
 
 func spawn_debris_burst(pos: Vector3, count: int = 6, force: float = 10.0, kind: String = "metal") -> void:
 	var n_spawn: int = clampi(count, 1, 14)
@@ -198,26 +292,33 @@ func update_vfx(dt: float, sim: GameSim, crawler_rig: CrawlerRig) -> void:
 	var wa: float = float(sim.weather["wind_angle"])
 	var wind := Vector3(cos(wa), 0.0, sin(wa)) * (1.8 + float(sim.weather["intensity"]) * 8.0)
 
-	# 1. Twin Massive Rear Stern Exhaust Turbines — ONLY plume when burning gasoline/biofuel AND engine running!
-	# Completely turned off when driving on solar/fusion energy or when the engine is off.
+	# 1. Twin Massive Rear Stern Exhaust Turbines — COLOSSAL 3D VOLUMETRIC BILLOWING SMOKE CLOUDS!
+	# Visible for kilometers across the desert when burning Gasoline/Bio-Fuel; ZERO smoke on Solar/Fusion or Engine Off!
 	if sim.is_exhaust_smoke_active():
 		_exhaust_timer -= dt
 		if _exhaust_timer <= 0.0:
 			var strength: float = sim.get_exhaust_plume_strength()
-			var load_t: float = clampf((strength - 0.45) / 0.80, 0.0, 1.0)
-			_exhaust_timer = lerpf(0.20, 0.09, load_t)
+			var load_t: float = clampf((strength - 0.55) / 1.15, 0.0, 1.0)
+			_exhaust_timer = lerpf(0.28, 0.14, load_t)
 			var is_bio: bool = String(sim.crawler["fuel_mode"]) == "biofuel"
-			var smoke_col: Color = Color(0.30, 0.24, 0.17, clampf(0.46 + strength * 0.20, 0.44, 0.72)) if is_bio \
-				else Color(0.11, 0.10, 0.10, clampf(0.54 + strength * 0.22, 0.50, 0.82))
 			var cyaw: float = float(sim.crawler["yaw"])
 			# Crawler forward is (-sin(yaw), 0, -cos(yaw)), so stern exhaust jet blasts aft along (+sin(yaw), +cos(yaw))!
 			var aft_dir := Vector3(sin(cyaw), 0.0, cos(cyaw))
+			var side_dir := Vector3(cos(cyaw), 0.0, -sin(cyaw))
+			var puffs_per_stack: int = 2 if strength >= 1.05 else 1
 			for ep in crawler_rig.get_exhaust_world_positions():
-				var jet_vel: Vector3 = aft_dir * (7.2 + strength * 5.2) + Vector3(0.0, 2.4 + strength * 1.8, 0.0) + wind * 0.55
-				var jitter := Vector3(randf_range(-0.9, 0.9), randf_range(-0.4, 0.6), randf_range(-0.9, 0.9))
-				spawn_smoke(ep, jet_vel + jitter, 2.9 + strength * 1.65, 3.2 + strength * 0.75, smoke_col)
-				if not is_bio and strength >= 1.12 and randf() < 0.28:
-					spawn_sparks(ep, 2, 0.65)
+				for pi in range(puffs_per_stack):
+					var offset_pos: Vector3 = ep + aft_dir * (float(pi) * 2.2) + side_dir * randf_range(-1.6, 1.6) + Vector3(0.0, randf_range(-0.4, 1.2), 0.0)
+					var jet_spd: float = (10.5 + strength * 6.2) * randf_range(0.86, 1.16)
+					var up_spd: float = (5.2 + strength * 3.6) * randf_range(0.88, 1.18)
+					var jet_vel: Vector3 = aft_dir * jet_spd + Vector3(0.0, up_spd, 0.0) + side_dir * randf_range(-2.2, 2.2) + wind * 0.45
+					var s_start: float = (3.8 + strength * 1.9) * randf_range(0.88, 1.15)
+					var s_end: float = (22.0 + strength * 16.5) * randf_range(0.88, 1.18)
+					var life_sec: float = (14.5 + strength * 5.2) * randf_range(0.88, 1.14)
+					var ember: float = clampf((strength - 0.50) * (0.45 if is_bio else 0.95), 0.15, 1.15)
+					spawn_exhaust_cloud(offset_pos, jet_vel, s_start, s_end, life_sec, is_bio, ember)
+				if not is_bio and strength >= 1.15 and randf() < 0.35:
+					spawn_sparks(ep, 3, 0.85)
 	else:
 		_exhaust_timer = 0.04
 
@@ -241,11 +342,60 @@ func update_vfx(dt: float, sim: GameSim, crawler_rig: CrawlerRig) -> void:
 	_dust_timer -= dt
 	if _dust_timer <= 0.0:
 		_dust_timer = 0.22 if spd > 2.0 else 0.34
-		if spd > 0.35 or yaw_rate > 0.03:
+		if spd > 0.35 or yaw_rate > 0.015:
 			for dp in crawler_rig.get_bogie_dust_world_positions():
 				spawn_smoke(dp, Vector3(randf_range(-1.8, 1.8), 1.8 + spd * 0.12, randf_range(-1.8, 1.8)) + wind * 0.22, 3.4 + spd * 0.18, 1.7, Color(0.76, 0.56, 0.34, 0.38))
 
-	# 4. Update RigidBody3D Tumbling Debris lifetime & shrink-out
+	# 4. Update Colossal 3D Volumetric Exhaust Smoke Clouds (thermal rise, wind trail, 3D billow expansion!)
+	var sun_ang: float = sim.time_of_day * TAU
+	var sun_dir := Vector3(cos(sun_ang) * 0.72, maxf(0.16, sin(sun_ang)), -0.48).normalized()
+	for i in range(_active_exhaust_clouds.size() - 1, -1, -1):
+		var cl: Dictionary = _active_exhaust_clouds[i]
+		cl["age"] = float(cl["age"]) + dt
+		var age_s: float = float(cl["age"])
+		var t: float = age_s / maxf(0.1, float(cl["life"]))
+		var node: MeshInstance3D = cl["node"]
+		if t >= 1.0 or not is_instance_valid(node):
+			if is_instance_valid(node):
+				node.queue_free()
+			_active_exhaust_clouds.remove_at(i)
+			continue
+
+		# Jet drag blends initial stern blast smoothly into desert wind while thermal buoyancy lifts clouds 100-170m+ high!
+		var vel: Vector3 = cl["vel"]
+		var target_wind: Vector3 = wind * 1.25
+		var drag_k: float = minf(1.0, dt * 0.52)
+		vel.x = lerpf(vel.x, target_wind.x, drag_k)
+		vel.z = lerpf(vel.z, target_wind.z, drag_k)
+		var buoy: float = float(cl["buoyancy"]) * lerpf(1.15, 0.28, t)
+		vel.y = lerpf(vel.y, buoy, minf(1.0, dt * 0.85))
+		cl["vel"] = vel
+
+		var swirl_p: float = float(cl["swirl_phase"]) + age_s * 0.65
+		var swirl_off := Vector3(cos(swirl_p) * 1.35, 0.0, sin(swirl_p) * 1.35) * t
+		node.position += (vel + swirl_off) * dt
+		node.rotation += (cl["rot_vel"] as Vector3) * dt
+
+		# Fast early billow expansion into colossal sky-filling thunderhead clouds!
+		var grow_t: float = pow(t, 0.68)
+		var sc: float = lerpf(float(cl["start_scale"]), float(cl["end_scale"]), grow_t)
+		node.scale = Vector3(sc * 1.18, sc * 0.88, sc * 1.18)
+
+		# Smooth nozzle fade-in (0..6%), dense sustained body (6..68%), long atmospheric sky dispersion (68..100%)
+		var fade_in: float = clampf(t / 0.06, 0.0, 1.0)
+		var fade_out: float = clampf(1.0 - maxf(0.0, t - 0.64) / 0.36, 0.0, 1.0)
+		var op: float = float(cl["base_opacity"]) * fade_in * (fade_out * fade_out)
+		var ember_now: float = float(cl["ember_init"]) * clampf(1.0 - t / 0.14, 0.0, 1.0)
+		var mat: Material = cl["mat"]
+		if mat is ShaderMaterial:
+			var sm := mat as ShaderMaterial
+			sm.set_shader_parameter("cloud_opacity", op)
+			sm.set_shader_parameter("ember_glow", ember_now)
+			sm.set_shader_parameter("sun_dir", sun_dir)
+		elif mat is StandardMaterial3D:
+			(mat as StandardMaterial3D).albedo_color.a = op
+
+	# 5. Update RigidBody3D Tumbling Debris lifetime & shrink-out
 	for i in range(_active_debris.size() - 1, -1, -1):
 		var d: Dictionary = _active_debris[i]
 		d["age"] = float(d["age"]) + dt
@@ -259,7 +409,7 @@ func update_vfx(dt: float, sim: GameSim, crawler_rig: CrawlerRig) -> void:
 			var shrink: float = clampf(1.0 - (t - 0.78) / 0.22, 0.05, 1.0)
 			(d["mesh"] as MeshInstance3D).scale = (d["base_scale"] as Vector3) * shrink
 
-	# 5. Update billboards
+	# 6. Update billboards
 	for i in range(_active_billboards.size() - 1, -1, -1):
 		var b: Dictionary = _active_billboards[i]
 		b["age"] = float(b["age"]) + dt
@@ -289,7 +439,7 @@ func update_vfx(dt: float, sim: GameSim, crawler_rig: CrawlerRig) -> void:
 			"smoke":
 				mat.albedo_color.a = float(b.get("base_alpha", 0.5)) * (1.0 - t)
 
-	# 6. Update pooled lights
+	# 7. Update pooled lights
 	for i in range(_active_lights.size() - 1, -1, -1):
 		var item: Dictionary = _active_lights[i]
 		item["age"] = float(item["age"]) + dt

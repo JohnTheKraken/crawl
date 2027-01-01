@@ -31,30 +31,35 @@ const CHASSIS_TIERS: Array[Dictionary] = [
 		"scrap": 0, "credits": 0, "relics": 0,
 		"base_hull": 450.0, "base_fuel": 160.0, "base_water": 120.0, "base_scrap": 250.0,
 		"speed_bonus": 1.00,
+		"max_turn_rate": 0.088, "turn_accel": 0.036, "rudder_slew": 0.44,
 	},
 	{
 		"tier": 2, "name": "Mk II — Dune Barge", "cols": 3, "rows": 2,
 		"scrap": 130, "credits": 90, "relics": 1,
 		"base_hull": 680.0, "base_fuel": 230.0, "base_water": 170.0, "base_scrap": 420.0,
 		"speed_bonus": 1.05,
+		"max_turn_rate": 0.070, "turn_accel": 0.026, "rudder_slew": 0.35,
 	},
 	{
 		"tier": 3, "name": "Mk III — Bastion Crawler", "cols": 3, "rows": 3,
 		"scrap": 240, "credits": 190, "relics": 2,
 		"base_hull": 980.0, "base_fuel": 330.0, "base_water": 240.0, "base_scrap": 650.0,
 		"speed_bonus": 1.08,
+		"max_turn_rate": 0.055, "turn_accel": 0.019, "rudder_slew": 0.28,
 	},
 	{
 		"tier": 4, "name": "Mk IV — Dreadnought Platform", "cols": 4, "rows": 3,
 		"scrap": 390, "credits": 340, "relics": 4,
 		"base_hull": 1350.0, "base_fuel": 460.0, "base_water": 320.0, "base_scrap": 950.0,
 		"speed_bonus": 1.12,
+		"max_turn_rate": 0.044, "turn_accel": 0.014, "rudder_slew": 0.23,
 	},
 	{
 		"tier": 5, "name": "Mk V — Leviathan Sovereign", "cols": 4, "rows": 4,
 		"scrap": 600, "credits": 550, "relics": 6,
 		"base_hull": 1850.0, "base_fuel": 620.0, "base_water": 450.0, "base_scrap": 1400.0,
 		"speed_bonus": 1.15,
+		"max_turn_rate": 0.035, "turn_accel": 0.010, "rudder_slew": 0.19,
 	},
 ]
 
@@ -71,19 +76,19 @@ const FUEL_MODE_ORDER: Array[String] = ["gasoline", "biofuel", "solar", "fusion"
 const FUEL_MODE_SPECS: Dictionary = {
 	"gasoline": {
 		"name": "Gasoline Diesel", "short": "GAS", "max_throttle": 3,
-		"desc": "High-torque desert gasoline. Burns steadily at all throttles.",
+		"desc": "High-torque desert diesel. Belches towering black smoke clouds visible for kilometers.",
 	},
 	"biofuel": {
 		"name": "Desert Bio-Fuel", "short": "BIO", "max_throttle": 2,
-		"desc": "Brewed from Desert Timber & Water. Supports up to CRUISE.",
+		"desc": "Brewed from Timber & Water. Supports CRUISE with heavy ash-brown exhaust clouds.",
 	},
 	"solar": {
 		"name": "Solar Electric Drive", "short": "SOLAR", "max_throttle": 2,
-		"desc": "Zero-fuel sunlight drive. 1 panel = CREEP, 2+ panels = CRUISE.",
+		"desc": "Zero-smoke stealth electric drive! High sunlight efficiency & low horizon signature.",
 	},
 	"fusion": {
 		"name": "Relic Fusion Core", "short": "FUSION", "max_throttle": 3,
-		"desc": "Ultra-efficient Old-World core powered by Relics. Full FLANK speed.",
+		"desc": "Zero-smoke Old-World core. Ultra-efficient full FLANK speed with stealth horizon profile.",
 	},
 }
 

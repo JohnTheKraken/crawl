@@ -94,10 +94,10 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Indestructible Core Crawler Chassis (No Permanent Loss): reaching 0 Hull HP no longer ends your run or forces a new Crawler — instead the rig becomes crippled/immobilized until you weld hull plating [T] or repair Belly Keel bulkheads",
-              "Two-Tier Engine Room Repair System: catching damaged stations above 0% HP allows a quick, FREE Wrench Repair (~1.2-2.8s); letting a station drop to 0 HP breaks it completely and requires spare parts (Scrap/Alloy/Timber) plus an extended Major Overhaul (~8.5-9.5s)",
-              "Matching Two-Tier Building Node Repair System: deck modules never vanish on 0 HP — damaged (>0 HP) nodes can be wrench-repaired for FREE ([E] or [T]), while broken (0 HP) nodes go offline and require spare parts (~35% build cost) + extended Major Overhaul (~10-16s) to bring back online",
-              "Bare Base Crawler Starting Deck: new expeditions now begin with a clean base Mk I Crawler with 0 pre-built deck nodes (all 4 buildable plots open via [B] so you design your rig from scratch)"
+              "Colossal 3D Volumetric Exhaust Smoke Clouds: burning Gasoline or Bio-Fuel now billows massive multi-lobed 3D animated clouds rising 100-170+ m into the sky and trailing behind the Crawler (custom volumetric shader with Arrakis sunlit tops, dark charcoal soot undersides, and stack-mouth ember glow)",
+              "Clean-Energy Efficiency & Stealth Advantage: towering combustion plumes raise your spotting visibility signature up to 1.85x so distant enemies and rival rigs can spot you from afar; switching to Solar Electric or Relic Fusion cuts smoke to zero (0.62x stealth signature) with upgraded Solar charge (+36%) and lower clean-energy drain",
+              "Ship-Scale Size-Dependent Turning Physics: replaced instant pinpoint rotation with realistic heavy hydraulic rudder slew, rotational inertia ramp-up & coasting momentum, wide underway turning arcs (sluggish stationary pivot), and progressively heavier turn rates from Mk I (2x2) up to colossal Mk V (4x4)",
+              "Live Helm Rudder & Visibility HUD Readouts: the Helm HUD now displays real-time hydraulic rudder deflection & turn rate (deg/s) alongside your current smoke plume / stealth visibility multiplier"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -120,9 +120,9 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Indestructible Core Crawler Chassis: Crawler hull hitting 0 HP no longer causes Game Over or permanent Crawler loss — it cripples/locks main drive until you weld hull plating [T] or seal Belly Keel bulkheads
-          - Two-Tier Belly Engine Room Repairs: catch damage before 0 HP for a quick, FREE Wrench Repair (~1.2-2.8s); let a station hit 0 HP and it breaks completely, requiring spare parts + an extended Major Overhaul (~8.5-9.5s)
-          - Two-Tier Deck Building Node Repairs: built modules stay on deck at 0 HP (offline) instead of vanishing — damaged (>0 HP) nodes take quick FREE wrenching ([E]/[T]), while broken (0 HP) nodes require spare parts + extended Major Overhaul (~10-16s) with 3D alarm beacons & HUD progress bars
-          - Bare Base Crawler Start: new games start with a clean bare Mk I Crawler (0 pre-built deck nodes, all 4 build plots open via [B])" \
+              --notes "- Colossal 3D Volumetric Exhaust Smoke Clouds: burning Gasoline or Bio-Fuel now billows towering multi-lobed 3D animated smoke clouds rising 100-170+ m into the sky with custom Arrakis sunlight/soot shading and stack-mouth ember glow
+          - Clean-Energy Stealth & Efficiency Advantage: combustion smoke plumes act as a sky-high beacon (up to 1.85x visibility signature to enemies); switching to Solar Electric or Relic Fusion eliminates all smoke (0.62x stealth signature) and delivers stronger Solar charging + lower clean-energy burn
+          - Ship-Like Size-Scaled Turning Physics: replaced instant pinpoint spinning with smooth hydraulic rudder slew, heavy rotational inertia ramp-up & coast-down, sweeping underway turning arcs vs. sluggish stationary pivot, and slower turning as your Crawler grows from Mk I (2x2) to Mk V (4x4)
+          - Live Helm Telemetry: Helm HUD now shows real-time hydraulic rudder position, angular turn rate (deg/s), and active smoke/stealth visibility signature" \
               "${ASSETS[@]}"
           fi

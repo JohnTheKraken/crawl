@@ -121,7 +121,7 @@ func reset_world() -> void:
 		"speed": 0.0, "accel": 0.0, "yaw_rate": 0.0,
 		"vertical_vel": 0.0, "ground_load": 1.0,
 		"grounded_bogies": 0, "total_bogies": 0,
-		"throttle": 0, "turn_input": 0.0,
+		"throttle": 0, "turn_input": 0.0, "rudder": 0.0,
 		"tier": 1, "cols": 2, "rows": 2,
 		"hull": 450.0, "max_hull": 450.0,
 		"crippled": false,
@@ -1277,10 +1277,13 @@ func is_burnable_fuel_mode() -> bool:
 func is_engine_running() -> bool:
 	if not has_active_fuel_power():
 		return false
+	if float(crawler["hull"]) <= 0.0 or are_both_engines_broken():
+		return false
 	var th: int = int(crawler["throttle"])
 	var turn_in: float = abs(float(crawler["turn_input"]))
+	var rud: float = abs(float(crawler.get("rudder", 0.0)))
 	var spd: float = abs(float(crawler["speed"]))
-	return th != 0 or turn_in > 0.01 or spd > 0.35
+	return th != 0 or turn_in > 0.01 or rud > 0.08 or spd > 0.35
 
 func is_exhaust_smoke_active() -> bool:
 	# Only plume smoke when burning gasoline/biofuel AND the engine is actively running!
@@ -1291,13 +1294,27 @@ func get_exhaust_plume_strength() -> float:
 	if not is_exhaust_smoke_active():
 		return 0.0
 	var th: int = abs(int(crawler["throttle"]))
+	var base_s: float = 0.55
 	if th >= 3:
-		return 1.25
+		base_s = 1.45
 	elif th == 2:
-		return 0.88
+		base_s = 1.05
 	elif th == 1:
+		base_s = 0.78
+	var tier_mult: float = 1.0 + float(maxi(0, int(crawler["tier"]) - 1)) * 0.16
+	var turn_load: float = abs(float(crawler.get("rudder", 0.0))) * 0.22
+	return (base_s + turn_load) * tier_mult
+
+func get_crawler_visibility_signature() -> float:
+	# Towering diesel/biofuel smoke columns act as a massive horizon beacon across the dunes!
+	# Clean energy drives (Solar Electric / Relic Fusion) emit ZERO smoke -> stealth horizon advantage!
+	if is_exhaust_smoke_active():
+		var s: float = get_exhaust_plume_strength()
+		return clampf(1.28 + s * 0.34, 1.32, 1.85)
+	var fm: String = String(crawler["fuel_mode"])
+	if fm == "solar" or fm == "fusion":
 		return 0.62
-	return 0.45
+	return 0.82
 
 func get_max_throttle_for_mode() -> int:
 	if float(crawler["hull"]) <= 0.0 or are_both_engines_broken():
@@ -1518,9 +1535,9 @@ func _update_crawler(dt: float) -> Dictionary:
 	var sunlight: float = get_sunlight_factor()
 	var solar_panels: int = count_completed_modules("solar")
 
-	# Continuous solar recharge
+	# Continuous solar recharge (clean energy drives offer high efficiency & zero smoke!)
 	if solar_panels > 0:
-		var live_solar: float = float(solar_panels) * 2.2 * sunlight
+		var live_solar: float = float(solar_panels) * 3.0 * sunlight
 		crawler["solar_charge"] = minf(float(crawler["max_solar_charge"]), float(crawler["solar_charge"]) + live_solar * dt)
 
 	# Passive module outputs (only operational, non-broken nodes!)
@@ -1568,15 +1585,15 @@ func _update_crawler(dt: float) -> Dictionary:
 					crawler["throttle"] = 0
 					push_notification("Bio-Fuel tank empty!", "warn")
 			"solar":
-				var live_solar: float = float(solar_panels) * 2.2 * sunlight
-				var needed: float = 1.15 if abs(th) == 1 else 2.6
+				var live_solar: float = float(solar_panels) * 3.0 * sunlight
+				var needed: float = 0.90 if abs(th) == 1 else 2.05
 				var net_drain: float = maxf(0.0, needed - live_solar) * dt
 				crawler["solar_charge"] = maxf(0.0, float(crawler["solar_charge"]) - net_drain)
 				if live_solar < needed * 0.45 and float(crawler["solar_charge"]) <= 0.05:
 					crawler["throttle"] = 0
 					push_notification("Solar capacitor depleted (low sun). Waiting for dawn or switch drive [V].", "warn")
 			"fusion":
-				crawler["fusion_charge"] = maxf(0.0, float(crawler["fusion_charge"]) - base_burn * 0.22)
+				crawler["fusion_charge"] = maxf(0.0, float(crawler["fusion_charge"]) - base_burn * 0.16)
 				if float(crawler["fusion_charge"]) <= 0.01:
 					crawler["throttle"] = 0
 					push_notification("Fusion Core spent! Insert a Relic in Engine Bay [TAB].", "warn")
@@ -1627,17 +1644,41 @@ func _update_crawler(dt: float) -> Dictionary:
 	crawler["speed"] = new_spd
 	crawler["accel"] = (new_spd - prev_spd) / maxf(0.001, dt)
 
-	# Differential Track Steering (scaled by grounded track traction & gearbox health)
-	var turn_in: float = float(crawler["turn_input"])
-	var yaw_rate: float = 0.0
-	if abs(turn_in) > 0.01 and powered:
-		yaw_rate = turn_in * 0.24 * (0.45 + 0.55 * traction)
+	# Heavy Ship-Like Momentum Steering (Scaled by Crawler Size / Chassis Tier — NO pinpoint fast spin!)
+	# - Hydraulic rudder slews gradually toward turn_input & centers smoothly on release
+	# - Turning is full authority while underway (carving wide ocean-liner arcs), heavily damped (0.32x) when stopped
+	# - Rotational inertia ramps angular velocity up slowly and coasts gently out of turns
+	var turn_in: float = clampf(float(crawler["turn_input"]), -1.0, 1.0)
+	var max_turn_rate: float = float(ch.get("max_turn_rate", 0.088))
+	var turn_accel: float = float(ch.get("turn_accel", 0.036))
+	var rudder_slew: float = float(ch.get("rudder_slew", 0.44))
+	var prev_rudder: float = float(crawler.get("rudder", 0.0))
+	var prev_yaw_rate: float = float(crawler.get("yaw_rate", 0.0))
+
+	var target_rudder: float = turn_in if powered else 0.0
+	var slew_rate: float = rudder_slew if abs(target_rudder) >= abs(prev_rudder) else (rudder_slew * 0.85)
+	var rudder: float = move_toward(prev_rudder, target_rudder, slew_rate * dt)
+	crawler["rudder"] = rudder
+
+	# Ship-like underway turn authority: wide sweeping turns while cruising, very sluggish heavy creep if stationary
+	var speed_ratio: float = clampf(abs(new_spd) / 3.2, 0.0, 1.0)
+	var underway_mult: float = lerpf(0.32, 1.0, speed_ratio)
+	var target_yaw_rate: float = 0.0
+	if powered and abs(rudder) > 0.002:
+		target_yaw_rate = rudder * max_turn_rate * underway_mult * (0.45 + 0.55 * traction)
+	var inertia_rate: float = turn_accel * (1.28 if abs(target_yaw_rate) < abs(prev_yaw_rate) else 1.0)
+	var yaw_rate: float = move_toward(prev_yaw_rate, target_yaw_rate, inertia_rate * dt)
+	if abs(yaw_rate) < 0.0005 and abs(target_yaw_rate) < 0.0005:
+		yaw_rate = 0.0
+
+	if abs(yaw_rate) > 0.0005:
 		crawler["yaw"] = float(crawler["yaw"]) + yaw_rate * dt
-		if active_th == 0:
+		if active_th == 0 and powered:
+			var steer_load: float = clampf(abs(rudder), 0.2, 1.0)
 			if crawler["fuel_mode"] == "gasoline":
-				crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - 0.12 * dt)
+				crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - 0.14 * steer_load * dt)
 			elif crawler["fuel_mode"] == "biofuel":
-				crawler["biofuel"] = maxf(0.0, float(crawler["biofuel"]) - 0.14 * dt)
+				crawler["biofuel"] = maxf(0.0, float(crawler["biofuel"]) - 0.16 * steer_load * dt)
 	crawler["yaw_rate"] = yaw_rate
 
 	# Animate retractable Front Boarding Ladders smoothly up/down
@@ -2152,6 +2193,7 @@ func _update_enemies(dt: float) -> void:
 	var half_w: float = GameData.get_deck_half_w(int(crawler["cols"]))
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
 	var crawler_melee_r: float = maxf(half_w, half_l) + 9.5
+	var crawler_vis_sig: float = get_crawler_visibility_signature()
 
 	for e in enemies:
 		if e["state"] == "dead":
@@ -2165,12 +2207,14 @@ func _update_enemies(dt: float) -> void:
 		var ez: float = float(e["z"])
 		var d_player: float = Vector2(ex - float(player["x"]), ez - float(player["z"])).length()
 		var d_crawler: float = Vector2(ex - float(crawler["x"]), ez - float(crawler["z"])).length()
-		var min_d: float = minf(d_player, d_crawler)
 		var aggro: float = float(spec["aggro"])
+		var crawler_aggro: float = aggro * crawler_vis_sig
+		var spotted: bool = (d_player < aggro) or (d_crawler < crawler_aggro)
+		var lost_sight: bool = (d_player > aggro + 45.0) and (d_crawler > crawler_aggro + 55.0)
 
-		if e["state"] == "patrol" and min_d < aggro:
+		if e["state"] == "patrol" and spotted:
 			e["state"] = "chase"
-		elif e["state"] == "chase" and min_d > aggro + 45.0:
+		elif e["state"] == "chase" and lost_sight:
 			e["state"] = "patrol"
 
 		var move_x: float = 0.0
@@ -3312,7 +3356,7 @@ func claim_quest(qid: String) -> bool:
 
 func save_to_disk() -> bool:
 	var payload := {
-		"version": "2.5.0",
+		"version": "2.6.0",
 		"time_of_day": time_of_day,
 		"days_elapsed": days_elapsed,
 		"crawler": crawler,
@@ -3350,6 +3394,7 @@ func load_from_disk() -> bool:
 	days_elapsed = int(parsed.get("days_elapsed", 1))
 	crawler.merge(parsed.get("crawler", {}), true)
 	crawler["crippled"] = float(crawler.get("hull", 0.0)) <= 0.0
+	crawler["rudder"] = float(crawler.get("rudder", 0.0))
 	player.merge(parsed.get("player", {}), true)
 	weather.merge(parsed.get("weather", {}), true)
 	stats.merge(parsed.get("stats", {}), true)

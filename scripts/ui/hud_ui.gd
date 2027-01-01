@@ -191,7 +191,7 @@ func _build_ui_tree() -> void:
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("BASE CRAWLER · 2-TIER REPAIRS · v2.5.0 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
+	var badge := _make_lbl("VOLUMETRIC SMOKE CLOUDS · SHIP-SCALE HELM · v2.6.0 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 
@@ -747,7 +747,9 @@ func _refresh_live_hud() -> void:
 	var th: int = int(sim.crawler["throttle"])
 	var th_lbl: String = String(GameData.THROTTLE_SPECS[th]["label"])
 	var solar_n: int = sim.count_completed_modules("solar")
-	var exh_s: String = "PLUMING" if sim.is_exhaust_smoke_active() else "CLEAN/OFF"
+	var vis_sig: float = sim.get_crawler_visibility_signature()
+	var exh_s: String = ("SMOKE CLOUDS (%.1fx VIS)" % vis_sig) if sim.is_exhaust_smoke_active() \
+		else (("CLEAN STEALTH (%.1fx VIS)" % vis_sig) if (fm == "solar" or fm == "fusion") else "OFF (%.1fx VIS)" % vis_sig)
 	_resources_lbl.text = "DRIVE [V]: %s · %s (%.1f m/s) · EXH: %s\nSCRAP: %d/%d   TIMBER: %d\nALLOY: %d   CLOTH: %d\nGAS: %dL   WATER: %dL   FOOD: %d\nCREDITS: %d Cr   RELICS: %d%s" % [
 		String(GameData.FUEL_MODE_SPECS[fm]["short"]), th_lbl, float(sim.crawler["speed"]), exh_s,
 		int(sim.crawler["scrap"]), int(sim.crawler["max_scrap"]), int(sim.crawler["timber"]),
@@ -840,7 +842,11 @@ func _refresh_live_hud() -> void:
 
 	if sim.mode == "helm":
 		var vtag: String = "UNDERBELLY GLASS" if String(sim.player.get("helm_view_mode", "upper")) == "lower" else "UPPER BRIDGE"
-		_station_lbl.text = "HELM SEAT (%s) · [W/S] Throttle · [A/D] Steer · [C] Above/Underbelly View · [F] Flashlight · [V] Drive · [H] Horn · [E/ESC] Stand" % vtag
+		var rud: float = float(sim.crawler.get("rudder", 0.0))
+		var rud_pct: int = int(round(abs(rud) * 100.0))
+		var rud_s: String = ("PORT ◀ %d%%" % rud_pct) if rud > 0.04 else (("STBD ▶ %d%%" % rud_pct) if rud < -0.04 else "CENTER")
+		var turn_dps: float = rad_to_deg(float(sim.crawler.get("yaw_rate", 0.0)))
+		_station_lbl.text = "HELM (%s) · RUDDER: %s (%+.1f°/s) · [W/S] Throttle · [A/D] Heavy Steer · [C] Underbelly View · [F] Light · [V] Drive · [E] Stand" % [vtag, rud_s, turn_dps]
 	elif sim.mode == "cannon":
 		_station_lbl.text = "ARMORED TANK TURRET · [Mouse] Aim Out Vision Slit · [LMB] Fire 155mm HE · [F] Flashlight · [E/ESC] Exit"
 	elif not player_fps.pointer_locked:

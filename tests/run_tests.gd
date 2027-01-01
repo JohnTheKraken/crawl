@@ -29,7 +29,7 @@ func _has_ph_textured_mesh(node: Node) -> bool:
 	return false
 
 func _initialize() -> void:
-	print("=== CRAWL v2.5.0 (Godot 4.8 Forward+ · Indestructible Base Crawler & 2-Tier Repair System) Automated Verification ===")
+	print("=== CRAWL v2.6.0 (Godot 4.8 Forward+ · Volumetric Exhaust Smoke Clouds & Ship-Like Turning) Automated Verification ===")
 
 	# 1. Asset Library check (79 Blender/Poly Haven .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
 	var assets := AssetLibrary.new()
@@ -280,17 +280,22 @@ func _initialize() -> void:
 	_check(fall_vy < -0.5 and abs(landed_y - rest_y) < 1.2, "Downward gravity pulls elevated 4-acre Crawler back onto desert (fall_vy=%.2f, delta=%.2fm)" % [fall_vy, abs(landed_y - rest_y)])
 	_check(bogie_floor_ok and int(sim.crawler["grounded_bogies"]) >= 32, "All 4 track rows' bogies collide solidly with terrain surface (%d/%d grounded)" % [int(sim.crawler["grounded_bogies"]), int(sim.crawler["total_bogies"])])
 
-	# Test radius-proportional differential tank steering across ALL 4 rows!
+	# Test radius-proportional differential tank steering + ship-like momentum & size-scaled turning!
 	sim.crawler["x"] = 0.0
 	sim.crawler["z"] = 0.0
 	sim.update_articulated_suspension(1.0, true)
 	sim.crawler["throttle"] = 0
 	sim.crawler["speed"] = 0.0
+	sim.crawler["rudder"] = 0.0
+	sim.crawler["yaw_rate"] = 0.0
 	for r_info in sim.track_rows:
 		sim.crawler[String(r_info["scroll_key"])] = 0.0
 	sim.crawler["turn_input"] = 1.0
-	for _i in range(5):
+	sim.step(0.05, false, false)
+	var yr_early_stop: float = abs(float(sim.crawler["yaw_rate"]))
+	for _i in range(40):
 		sim.step(0.05, false, false)
+	var yr_stationary: float = abs(float(sim.crawler["yaw_rate"]))
 	var sc_ol: float = float(sim.crawler["tread_scroll_left"])
 	var sc_il: float = float(sim.crawler["tread_scroll_inner_left"])
 	var sc_ir: float = float(sim.crawler["tread_scroll_inner_right"])
@@ -299,8 +304,40 @@ func _initialize() -> void:
 		sc_ol < sc_il and sc_il < -0.005 and sc_ir > 0.005 and sc_or > sc_ir,
 		"Differential tank steering counter-rotates all 4 track rows proportionally (OL=%.3f < IL=%.3f < 0 < IR=%.3f < OR=%.3f)" % [sc_ol, sc_il, sc_ir, sc_or]
 	)
+	# Release steering -> ship momentum must coast smoothly instead of freezing on a dime!
 	sim.crawler["turn_input"] = 0.0
+	sim.step(0.05, false, false)
+	var yr_coast: float = abs(float(sim.crawler["yaw_rate"]))
+	# Now test underway turning on Mk I vs colossal Mk V -> underway beats stationary, and Mk V turns much slower than Mk I!
+	sim.crawler["rudder"] = 0.0
+	sim.crawler["yaw_rate"] = 0.0
+	sim.crawler["throttle"] = 2
+	sim.crawler["speed"] = 3.5
+	sim.crawler["turn_input"] = 1.0
+	for _i in range(80):
+		sim.step(0.05, false, false)
+	var yr_mk1_cruise: float = abs(float(sim.crawler["yaw_rate"]))
+	sim.crawler["tier"] = 5
+	sim.crawler["rudder"] = 0.0
+	sim.crawler["yaw_rate"] = 0.0
+	sim.crawler["speed"] = 3.5
+	for _i in range(120):
+		sim.step(0.05, false, false)
+	var yr_mk5_cruise: float = abs(float(sim.crawler["yaw_rate"]))
+	_check(
+		yr_early_stop < 0.005 and yr_coast > 0.005 and yr_mk1_cruise > yr_stationary * 1.8 and yr_mk1_cruise < 0.11 and yr_mk5_cruise < yr_mk1_cruise * 0.55,
+		"Ship-like size-scaled turning (gradual ramp=%.4f, coast=%.4f, Mk I cruise=%.3f vs stop=%.3f rad/s, Mk V=%.3f rad/s)" % [yr_early_stop, yr_coast, yr_mk1_cruise, yr_stationary, yr_mk5_cruise]
+	)
+	sim.crawler["tier"] = 1
+	sim.crawler["turn_input"] = 0.0
+	sim.crawler["rudder"] = 0.0
+	sim.crawler["yaw_rate"] = 0.0
+	sim.crawler["throttle"] = 0
 	sim.crawler["speed"] = 0.0
+	sim.crawler["x"] = 0.0
+	sim.crawler["z"] = 0.0
+	sim.crawler["yaw"] = 0.0
+	sim.update_articulated_suspension(1.0, true)
 
 	# 2f. Underbelly Large Boulder Collision vs Balanced 6.0m Keel Clearance + Sea-of-Thieves Belly Engine Room Repair!
 	var small_rock := {"id": 99901, "kind": "rock", "x": 10.0, "y": TerrainMath.get_height(10.0, 0.0), "z": 0.0, "radius": 3.0, "scale": 3.0, "rot": 0.0}
@@ -383,7 +420,8 @@ func _initialize() -> void:
 	sim.crawler["turn_input"] = 0.0
 	_check(not sim.is_exhaust_smoke_active(), "Massive rear stern exhausts OFF when engine is stopped/parked")
 	sim.crawler["throttle"] = 2
-	_check(sim.is_exhaust_smoke_active() and sim.get_exhaust_plume_strength() > 0.8, "Massive rear stern exhausts plume heavy smoke when burning gasoline under throttle")
+	var gas_sig: float = sim.get_crawler_visibility_signature()
+	_check(sim.is_exhaust_smoke_active() and sim.get_exhaust_plume_strength() > 0.8 and gas_sig > 1.45, "Massive rear stern exhausts plume heavy smoke when burning gasoline under throttle (vis=%.2fx)" % gas_sig)
 	sim.crawler["biofuel_unlocked"] = true
 	sim.crawler["biofuel"] = 40.0
 	sim.crawler["fuel_mode"] = "biofuel"
@@ -393,7 +431,8 @@ func _initialize() -> void:
 	sim.crawler["fusion_charge"] = 50.0
 	sim.crawler["fuel_mode"] = "fusion"
 	sim.crawler["throttle"] = 2
-	_check(not sim.is_exhaust_smoke_active(), "Massive rear stern exhausts OFF when driving on clean Relic Fusion energy")
+	var fusion_sig: float = sim.get_crawler_visibility_signature()
+	_check(not sim.is_exhaust_smoke_active() and fusion_sig <= 0.65 and gas_sig > fusion_sig * 2.2, "Clean Relic Fusion eliminates smoke clouds & grants strong stealth advantage (fusion=%.2fx vs gas=%.2fx)" % [fusion_sig, gas_sig])
 	sim.crawler["fuel_mode"] = "gasoline"
 	sim.crawler["throttle"] = 0
 	sim.crawler["biofuel_unlocked"] = false
@@ -532,6 +571,30 @@ func _initialize() -> void:
 			and sp0_node.rotation.x < -0.2,
 			"Driving Crawler visibly spins outer & inner spoked road wheels (outer=%.2f, inner=%.2f rad) & sprockets (rot=%.2f rad)" % [
 				w0_node.rotation.x, w_inner_node.rotation.x, sp0_node.rotation.x
+			]
+		)
+		var cloud_count: int = inst.vfx_mgr._active_exhaust_clouds.size()
+		var cloud_ok: bool = cloud_count >= 2
+		var sample_end_scale: float = 0.0
+		var sample_life: float = 0.0
+		if cloud_ok:
+			var c0: Dictionary = inst.vfx_mgr._active_exhaust_clouds[0]
+			var c_node: MeshInstance3D = c0["node"]
+			var c_mat: ShaderMaterial = c0["mat"]
+			sample_end_scale = float(c0["end_scale"])
+			sample_life = float(c0["life"])
+			cloud_ok = (
+				c_node != null
+				and c_node.mesh == inst.vfx_mgr._cloud_mesh
+				and c_mat != null
+				and c_mat.shader != null
+				and sample_end_scale >= 24.0
+				and sample_life >= 14.0
+			)
+		_check(
+			cloud_ok,
+			"Gasoline exhaust emits towering 3D volumetric smoke clouds (%d active, end_scale=%.1fm, life=%.1fs, custom volumetric shader)" % [
+				cloud_count, sample_end_scale, sample_life
 			]
 		)
 		inst.sim.crawler["throttle"] = 0
