@@ -1,18 +1,22 @@
 class_name PlayerFPS
 extends Node3D
 
-## First-person moving-platform controller for CRAWL v2.0.0 (Godot 4.8 Forward+).
-## - Multi-level walking: 4-acre Top Deck, Recessed Yellow Bow Helm, Companionway Stairs, Belly Engine Room
+## First-person moving-platform controller for CRAWL v2.1.0 (Godot 4.8 Forward+).
+## - Airtight multi-level walking: 4-acre Top Deck, Reconfigured Yellow Bow Helm, Companionway Stairs, Belly Engine Room
+## - Toggleable Tactical Halogen Flashlight on [F] (SpotLight3D + close peripheral fill OmniLight3D)
 ## - Climbable 4 Boarding Ladders (front 2 retractable via deck winch levers!)
 ## - Fitted Captain's Helm Seat with Above-Deck Panoramic & Underbelly Chin Glass View Toggle ([C])
-## - Colossal Blue Siege Cannon with strict 90-degree (+-45 deg) horizontal & elevation clamping
-## - Dynamic trauma camera shake (underbelly boulder impacts, siege cannon recoil, explosions)
-## - Priority-ordered interact scanner (Corpses, Backpacks, Engine Room, Helm Seat/Radar, Ladders/Levers, Modules)
+## - Colossal Blue Siege Cannon with 3D Old-Tank Vision-Slit Gunner Compartment (zero camera clipping!)
+## - Live Gameplay Settings integration (FOV, Mouse/Cannon Sensitivity, Invert-Y, Camera Shake, Head Bob, Flashlight Power)
 
 var sim: GameSim
 var assets: AssetLibrary
+var settings: GameSettings
+var crawler_rig: CrawlerRig
 
 var camera: Camera3D
+var flashlight: SpotLight3D
+var flashlight_fill: OmniLight3D
 var viewmodel_root: Node3D
 var muzzle_flash_mesh: MeshInstance3D
 var muzzle_light: OmniLight3D
@@ -33,17 +37,46 @@ var cannon_yaw: float = 0.0
 var cannon_pitch: float = 0.06
 var current_interact: Dictionary = {}
 
-func setup(p_sim: GameSim, p_assets: AssetLibrary) -> void:
+func setup(p_sim: GameSim, p_assets: AssetLibrary, p_settings: GameSettings = null, p_crawler_rig: CrawlerRig = null) -> void:
 	sim = p_sim
 	assets = p_assets
+	settings = p_settings
+	crawler_rig = p_crawler_rig
 
 	camera = Camera3D.new()
 	camera.name = "PlayerCamera"
-	camera.fov = 74.0
-	camera.near = 0.12
+	camera.fov = 76.0
+	camera.near = 0.06
 	camera.far = 4800.0
 	camera.current = true
 	add_child(camera)
+
+	# Shoulder/Weapon-Mounted Tactical Halogen Flashlight ([F] Toggle)
+	flashlight = SpotLight3D.new()
+	flashlight.name = "PlayerFlashlight"
+	flashlight.position = Vector3(0.18, -0.14, -0.20)
+	flashlight.light_color = Color(1.0, 0.95, 0.84)
+	flashlight.light_energy = 0.0
+	flashlight.spot_range = 115.0
+	flashlight.spot_angle = 38.0
+	flashlight.spot_angle_attenuation = 0.62
+	flashlight.spot_attenuation = 1.05
+	flashlight.light_volumetric_fog_energy = 0.55
+	flashlight.shadow_enabled = true
+	flashlight.visible = false
+	camera.add_child(flashlight)
+
+	flashlight_fill = OmniLight3D.new()
+	flashlight_fill.name = "PlayerFlashlightFill"
+	flashlight_fill.position = Vector3(0.0, -0.05, -0.24)
+	flashlight_fill.light_color = Color(1.0, 0.93, 0.82)
+	flashlight_fill.light_energy = 0.0
+	flashlight_fill.omni_range = 9.5
+	flashlight_fill.omni_attenuation = 1.4
+	flashlight_fill.light_volumetric_fog_energy = 0.25
+	flashlight_fill.shadow_enabled = false
+	flashlight_fill.visible = false
+	camera.add_child(flashlight_fill)
 
 	viewmodel_root = Node3D.new()
 	viewmodel_root.name = "WeaponViewmodel"
@@ -83,6 +116,29 @@ func setup(p_sim: GameSim, p_assets: AssetLibrary) -> void:
 	viewmodel_root.add_child(muzzle_light)
 
 	sync_weapon_model()
+	apply_settings()
+
+func apply_settings() -> void:
+	if camera != null:
+		var target_fov: float = float(settings.get_val("fov", 76.0)) if settings != null else 76.0
+		camera.fov = clampf(target_fov, 60.0, 110.0)
+	_sync_flashlight()
+
+func toggle_flashlight() -> bool:
+	var next_on: bool = not bool(sim.player.get("flashlight_on", false))
+	sim.player["flashlight_on"] = next_on
+	_sync_flashlight()
+	return next_on
+
+func _sync_flashlight() -> void:
+	if flashlight == null or flashlight_fill == null or sim == null:
+		return
+	var on: bool = bool(sim.player.get("flashlight_on", false)) and sim.mode != "title"
+	var pwr: float = clampf(float(settings.get_val("flashlight_power", 1.0)) if settings != null else 1.0, 0.35, 2.0)
+	flashlight.visible = on
+	flashlight.light_energy = (5.4 * pwr) if on else 0.0
+	flashlight_fill.visible = on
+	flashlight_fill.light_energy = (0.85 * pwr) if on else 0.0
 
 func halt_movement() -> void:
 	keys_held.clear()
@@ -102,12 +158,15 @@ func set_pointer_lock(locked: bool) -> void:
 func handle_mouse_motion(rel: Vector2) -> void:
 	if not pointer_locked:
 		return
+	var look_sens: float = float(settings.get_val("mouse_sensitivity", 1.0)) if settings != null else 1.0
+	var can_sens: float = float(settings.get_val("cannon_sensitivity", 1.0)) if settings != null else 1.0
+	var inv_sign: float = -1.0 if (settings != null and bool(settings.get_val("invert_y", false))) else 1.0
 	if sim.mode == "foot" or sim.mode == "helm":
-		sim.player["yaw"] = float(sim.player["yaw"]) - rel.x * 0.0022
-		sim.player["pitch"] = clampf(float(sim.player["pitch"]) - rel.y * 0.0022, -1.42, 1.42)
+		sim.player["yaw"] = float(sim.player["yaw"]) - rel.x * 0.0022 * look_sens
+		sim.player["pitch"] = clampf(float(sim.player["pitch"]) - rel.y * 0.0022 * look_sens * inv_sign, -1.42, 1.42)
 	elif sim.mode == "cannon":
-		cannon_yaw = GameSim.clamp_cannon_yaw(cannon_yaw - rel.x * 0.00187)
-		cannon_pitch = GameSim.clamp_cannon_pitch(cannon_pitch - rel.y * 0.00187)
+		cannon_yaw = GameSim.clamp_cannon_yaw(cannon_yaw - rel.x * 0.00187 * can_sens)
+		cannon_pitch = GameSim.clamp_cannon_pitch(cannon_pitch - rel.y * 0.00187 * can_sens * inv_sign)
 
 func sync_weapon_model() -> void:
 	var wid: String = String(sim.player["weapon"])
@@ -161,7 +220,6 @@ func mount_ladder(lid: String, from_top: bool) -> bool:
 	sim.player["vx"] = 0.0
 	sim.player["vy"] = 0.0
 	sim.player["vz"] = 0.0
-	# Face toward the ladder rungs
 	var face_yaw: float = float(sim.crawler["yaw"]) + (0.0 if String(ld["side"]) == "rear" else PI)
 	sim.player["yaw"] = face_yaw
 	sim.emit_event("footstep", {"on_metal": true})
@@ -202,10 +260,12 @@ func exit_helm_seat() -> void:
 	sim.mode = "foot"
 	sim.player["helm_view_mode"] = "upper"
 	var half_l: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
-	var stand_wp: Vector3 = sim.get_deck_world_pos(0.0, -0.75, -half_l - 5.0)
+	# Stand squarely on the recessed forward cockpit deck right behind the Captain's Seat!
+	var stand_wp: Vector3 = sim.get_deck_world_pos(0.0, -0.85, -half_l - 5.6)
 	sim.player["x"] = stand_wp.x
 	sim.player["y"] = stand_wp.y
 	sim.player["z"] = stand_wp.z
+	sim.player["vy"] = 0.0
 	sim.player["on_crawler"] = true
 	sim.player["in_belly"] = false
 	sim.player["grounded"] = true
@@ -224,14 +284,20 @@ func try_fire_immediate() -> void:
 	elif sim.mode == "cannon":
 		var mod: Dictionary = sim.get_module_by_id(sim.active_cannon_module_id)
 		if not mod.is_empty():
-			var fwd_c: Vector3 = -camera.global_transform.basis.z
-			var orig_c: Vector3 = camera.global_position + fwd_c * 9.5 + Vector3(0.0, -0.8, 0.0)
+			# Spawn siege shell right at the massive external barrel muzzle (lower-right of the tank vision slit)
+			# aimed directly onto the gunner's tank-sight reticle!
+			var cam_xf: Transform3D = camera.global_transform
+			var aim_pt: Vector3 = cam_xf.origin + (-cam_xf.basis.z) * 320.0
+			var cs: float = GameData.CANNON_SCALE
+			var orig_c: Vector3 = cam_xf.origin + cam_xf.basis * Vector3(1.38 * cs, -1.20 * cs, -18.5)
+			var fwd_c: Vector3 = (aim_pt - orig_c).normalized()
 			if sim.fire_manual_cannon(orig_c, fwd_c):
 				recoil = 1.0
 
 func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 	var safe_dt: float = minf(0.05, maxf(0.0, dt))
 	sync_weapon_model()
+	_sync_flashlight()
 
 	# Decay recoil & muzzle flash
 	recoil = maxf(0.0, recoil - 7.5 * safe_dt)
@@ -244,8 +310,8 @@ func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 		muzzle_light.light_energy = 0.0
 
 	# Moving-platform Crawler motion & rotation carry!
-	var carry_modes := ["helm", "cannon", "build", "armory", "smithy", "inventory"]
-	if bool(sim.player["on_crawler"]) or (sim.mode in carry_modes):
+	var carry_modes := ["helm", "cannon", "build", "armory", "smithy", "inventory", "ledger", "paused", "settings"]
+	if bool(sim.player["on_crawler"]) or (sim.mode in carry_modes and bool(sim.player["on_crawler"])):
 		var c_dx: float = float(delta_crawler["crawler_dx"])
 		var c_dy: float = float(delta_crawler["crawler_dy"])
 		var c_dz: float = float(delta_crawler["crawler_dz"])
@@ -305,7 +371,7 @@ func update_controller(dt: float, delta_crawler: Dictionary) -> void:
 		sprint_blend = 0.0
 		current_interact = {}
 
-	_update_camera_and_viewmodel(safe_dt)
+	sync_camera_and_viewmodel(safe_dt)
 
 func _update_ladder_climbing(dt: float) -> void:
 	var lid: String = String(sim.player.get("on_ladder_id", ""))
@@ -368,8 +434,9 @@ func _update_ladder_climbing(dt: float) -> void:
 	sim.player["in_belly"] = false
 	sim.player["grounded"] = true
 
+	var hb_scale: float = float(settings.get_val("head_bob", 1.0)) if settings != null else 1.0
 	if abs(climb_in) > 0.1:
-		bob_amp = lerpf(bob_amp, 0.032, minf(1.0, dt * 10.0))
+		bob_amp = lerpf(bob_amp, 0.032 * hb_scale, minf(1.0, dt * 10.0))
 		bob_clock += dt * 11.0
 		step_timer -= dt * 1.45
 		if step_timer <= 0.0:
@@ -397,7 +464,10 @@ func _update_foot_movement(dt: float) -> void:
 	var target_vz: float = world_dir_z * base_spd
 
 	var was_grounded: bool = bool(sim.player["grounded"])
+	var was_on_rig: bool = bool(sim.player["on_crawler"])
 	var was_in_belly: bool = bool(sim.player.get("in_belly", false))
+	var prev_py: float = float(sim.player["y"])
+
 	var control: float = 14.0 if was_grounded else 4.0
 	var vx: float = lerpf(float(sim.player["vx"]), target_vx, minf(1.0, dt * control))
 	var vz: float = lerpf(float(sim.player["vz"]), target_vz, minf(1.0, dt * control))
@@ -412,7 +482,7 @@ func _update_foot_movement(dt: float) -> void:
 	vy -= 20.5 * dt
 
 	var px: float = float(sim.player["x"]) + vx * dt
-	var py: float = float(sim.player["y"]) + vy * dt
+	var py: float = prev_py + vy * dt
 	var pz: float = float(sim.player["z"]) + vz * dt
 
 	# World circular boundary clamp
@@ -422,20 +492,36 @@ func _update_foot_movement(dt: float) -> void:
 		px = (px / r_dist) * max_r
 		pz = (pz / r_dist) * max_r
 
-	# Multi-level Crawler support (4-Acre Top Deck, Recessed Bow Helm, Companionway Stairs, Belly Engine Room) vs Terrain
-	var prev_py: float = float(sim.player["y"])
+	# 1. Pre-resolve horizontal Crawler Deck / Bow Helm / Stairwell / Belly Engine Room walls FIRST
+	#    when already aboard so fast steps into interior walls can NEVER slip past a floor zone!
+	if was_on_rig:
+		var pre_loc: Vector3 = sim.world_to_local(px, prev_py, pz)
+		var pre_flex_ly: float = prev_py - sim.sample_flex_ground_y(pre_loc.x, pre_loc.z)
+		var pre_res: Vector2 = CollisionMath.resolve_deck_collisions(
+			pre_loc.x, pre_flex_ly, pre_loc.z, GameData.PLAYER_RADIUS,
+			int(sim.crawler["cols"]), int(sim.crawler["rows"]), sim.modules
+		)
+		var pre_wp: Vector3 = sim.local_to_world(pre_res.x, pre_loc.y, pre_res.y)
+		px = pre_wp.x
+		pz = pre_wp.z
+
+	# 2. Multi-level Crawler floor support (4-Acre Top Deck, Reconfigured Bow Helm, Companionway Stairs, Belly Engine Room)
 	var support: Dictionary = sim.get_crawler_support_y(px, pz, prev_py)
 	var terrain_y: float = TerrainMath.get_height(px, pz)
-	var slope_stick_rig: float = 0.52 if (was_grounded and not jumped_this_frame) else 0.16
-	var slope_stick_gnd: float = 0.45 if (was_grounded and not jumped_this_frame) else 0.0
 	var surf_y: float = float(support["surface_y"])
+	var on_surface: bool = bool(support["on_surface"])
+	var is_ramp_surf: bool = bool(support.get("is_ramp", false))
 	var in_belly_surf: bool = bool(support.get("in_belly", false))
-	var can_stand_rig: bool = bool(support["on_surface"]) and py >= surf_y - 1.45 and vy <= 0.8
+	var in_interior_surf: bool = bool(support.get("in_interior", false))
 
-	# Prevent jumping inside the Belly Engine Room from popping through the overhead steel ceiling onto the top deck!
-	if was_in_belly and in_belly_surf:
+	var slope_stick_rig: float = (1.35 if is_ramp_surf else 0.65) if (was_grounded and not jumped_this_frame) else 0.22
+	var slope_stick_gnd: float = 0.45 if (was_grounded and not jumped_this_frame) else 0.0
+	var capture_below: float = 2.40 if (was_on_rig and in_interior_surf) else 1.75
+
+	# Prevent jumping inside the Belly Engine Room or lower Stairwell from popping through the steel ceiling!
+	if (was_in_belly or in_belly_surf) and was_on_rig:
 		var loc_c: Vector3 = sim.world_to_local(px, py, pz)
-		var belly_ceil: float = sim.sample_flex_ground_y(loc_c.x, loc_c.z) + GameData.DECK_HEIGHT - 2.4
+		var belly_ceil: float = sim.sample_flex_ground_y(loc_c.x, loc_c.z) + GameData.DECK_HEIGHT - 2.25
 		if py > belly_ceil:
 			py = belly_ceil
 			vy = minf(0.0, vy)
@@ -443,22 +529,30 @@ func _update_foot_movement(dt: float) -> void:
 	var grounded: bool = false
 	var on_rig: bool = false
 	var in_belly: bool = false
-	if can_stand_rig and surf_y >= terrain_y - 0.5:
-		if py <= surf_y + slope_stick_rig:
+
+	# Distinguish on_rig (aboard/above Crawler surface -> carried by rig & enclosed by rig walls)
+	# from grounded (feet touching floor), so jumping or descending stairs NEVER drops you through the keel!
+	if on_surface and surf_y >= terrain_y - 0.5 and py >= surf_y - capture_below:
+		on_rig = true
+		in_belly = in_belly_surf
+		if py <= surf_y + slope_stick_rig and vy <= 0.85:
 			py = surf_y
 			vy = 0.0
 			grounded = true
-			on_rig = true
-			in_belly = in_belly_surf
+		elif was_on_rig and in_interior_surf and py < surf_y:
+			# Airtight interior floor safety net for Helm, Driver's Seat, Stairwell & Belly Engine Room
+			py = surf_y
+			vy = maxf(0.0, vy)
+			grounded = true
 	else:
 		if py <= terrain_y + slope_stick_gnd:
 			py = terrain_y
 			vy = 0.0
 			grounded = true
-			on_rig = false
-			in_belly = false
+		on_rig = false
+		in_belly = false
 
-	# Resolve collisions (Deck + Bow Helm + Belly Engine Room vs Ground Tank Track Pods & World Obstacles)
+	# 3. Post-resolve collisions at final elevation (Deck/Helm/Stairs/Belly vs Ground Track Pods & World Obstacles)
 	if on_rig:
 		var loc: Vector3 = sim.world_to_local(px, py, pz)
 		var flex_ly: float = py - sim.sample_flex_ground_y(loc.x, loc.z)
@@ -466,12 +560,17 @@ func _update_foot_movement(dt: float) -> void:
 			loc.x, flex_ly, loc.z, GameData.PLAYER_RADIUS,
 			int(sim.crawler["cols"]), int(sim.crawler["rows"]), sim.modules
 		)
-		var wp: Vector3 = sim.local_to_world(res_d.x, loc.y, res_d.y)
-		px = wp.x
-		pz = wp.z
+		if res_d.x != loc.x or res_d.y != loc.z:
+			var wp: Vector3 = sim.local_to_world(res_d.x, loc.y, res_d.y)
+			px = wp.x
+			pz = wp.z
+			if grounded:
+				var sup_after: Dictionary = sim.get_crawler_support_y(px, pz, py)
+				if bool(sup_after["on_surface"]):
+					py = float(sup_after["surface_y"])
+					in_belly = bool(sup_after.get("in_belly", false))
 	else:
-		# Balanced 6.0m underbelly clearance! Player can walk right under the Crawler keel & approach all 4 ladders,
-		# while the massive left & right Tank Track Pods remain solid impassable steel!
+		# Balanced 6.0m underbelly clearance when walking on desert sand underneath the Crawler!
 		var loc_u: Vector3 = sim.world_to_local(px, py, pz)
 		var flex_g_u: float = sim.sample_flex_ground_y(loc_u.x, loc_u.z)
 		var flex_keel_y: float = flex_g_u + GameData.BELLY_KEEL_Y
@@ -480,15 +579,16 @@ func _update_foot_movement(dt: float) -> void:
 			var hl: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
 			var ux: float = loc_u.x
 			var uz: float = loc_u.z
-			# Solid Port & Starboard Tank Track Pods (outer flanks)
-			var p_l: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, -hw - 6.6, -hw + 1.8, -hl + 1.5, hl - 1.5)
+			# Solid Port & Starboard Quad Tank Track Pods
+			var p_l: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, -hw - 6.8, -hw + 1.4, -hl + 1.5, hl - 1.5)
 			ux = p_l.x; uz = p_l.y
-			var p_r: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, hw - 1.8, hw + 6.6, -hl + 1.5, hl - 1.5)
+			var p_r: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, hw - 1.4, hw + 6.8, -hl + 1.5, hl - 1.5)
 			ux = p_r.x; uz = p_r.y
-			# Headroom stop if player tries to jump into the 6.0m belly keel from below
-			if abs(ux) < hw - 1.0 and abs(uz) < hl and py + GameData.PLAYER_EYE_HEIGHT > flex_keel_y - 0.15:
-				py = minf(py, flex_keel_y - GameData.PLAYER_EYE_HEIGHT - 0.15)
-				vy = minf(0.0, vy)
+			# Headroom stop ONLY if player was genuinely underneath the 6.0m belly keel on the desert floor!
+			if prev_py + GameData.PLAYER_EYE_HEIGHT <= flex_keel_y + 0.45:
+				if abs(ux) < hw - 1.0 and abs(uz) < hl and py + GameData.PLAYER_EYE_HEIGHT > flex_keel_y - 0.15:
+					py = minf(py, flex_keel_y - GameData.PLAYER_EYE_HEIGHT - 0.15)
+					vy = minf(0.0, vy)
 			if ux != loc_u.x or uz != loc_u.z:
 				var wp: Vector3 = sim.local_to_world(ux, loc_u.y, uz)
 				px = wp.x
@@ -526,9 +626,10 @@ func _update_foot_movement(dt: float) -> void:
 
 	# Head bob & footsteps
 	var speed_h: float = sqrt(vx * vx + vz * vz)
+	var hb_scale: float = float(settings.get_val("head_bob", 1.0)) if settings != null else 1.0
 	sprint_blend = lerpf(sprint_blend, 1.0 if bool(sim.player["is_sprinting"]) else 0.0, minf(1.0, dt * 10.0))
 	if grounded and speed_h > 0.6:
-		bob_amp = lerpf(bob_amp, 0.045 + sprint_blend * 0.035, minf(1.0, dt * 12.0))
+		bob_amp = lerpf(bob_amp, (0.045 + sprint_blend * 0.035) * hb_scale, minf(1.0, dt * 12.0))
 		bob_clock += dt * (8.5 + sprint_blend * 4.5)
 		step_timer -= dt * (1.0 + sprint_blend * 0.55)
 		if step_timer <= 0.0:
@@ -538,9 +639,12 @@ func _update_foot_movement(dt: float) -> void:
 		bob_amp = lerpf(bob_amp, 0.0, minf(1.0, dt * 12.0))
 		step_timer = minf(step_timer, 0.08)
 
-func _update_camera_and_viewmodel(_dt: float) -> void:
+func sync_camera_and_viewmodel(_dt: float) -> void:
+	if camera == null or sim == null:
+		return
+	var shake_scale: float = float(settings.get_val("camera_shake", 0.85)) if settings != null else 0.85
 	var trauma: float = clampf(float(sim.crawler.get("shake_trauma", 0.0)), 0.0, 1.0)
-	var shake: float = trauma * trauma
+	var shake: float = trauma * trauma * shake_scale
 	var t_s: float = sim.total_time
 	var shake_off := Vector3(sin(t_s * 47.0), cos(t_s * 53.0), sin(t_s * 39.0)) * (0.24 * shake)
 	var shake_rot := Vector3(cos(t_s * 43.0) * 0.028 * shake, sin(t_s * 51.0) * 0.024 * shake, sin(t_s * 61.0) * 0.032 * shake)
@@ -552,7 +656,10 @@ func _update_camera_and_viewmodel(_dt: float) -> void:
 			var cy: float = float(sim.crawler["y"])
 			var cz: float = float(sim.crawler["z"])
 			var cam_p := Vector3(cx + cos(ang) * 195.0, cy + 84.0, cz + sin(ang) * 195.0)
-			camera.look_at_from_position(cam_p, Vector3(cx, cy + 16.0, cz), Vector3.UP)
+			if camera.is_inside_tree():
+				camera.look_at_from_position(cam_p, Vector3(cx, cy + 16.0, cz), Vector3.UP)
+			else:
+				camera.position = cam_p
 			viewmodel_root.visible = false
 		"build":
 			var hw: float = GameData.get_deck_half_w(int(sim.crawler["cols"]))
@@ -560,17 +667,29 @@ func _update_camera_and_viewmodel(_dt: float) -> void:
 			var dist_back: float = maxf(hw, hl) * 2.0 * 0.92 + 24.0
 			var eye: Vector3 = sim.local_to_world(0.0, GameData.DECK_HEIGHT + dist_back * 0.94, dist_back * 0.68)
 			var look_t: Vector3 = sim.local_to_world(0.0, GameData.DECK_HEIGHT + 2.0, 0.0)
-			camera.look_at_from_position(eye, look_t, Vector3.UP)
+			if camera.is_inside_tree():
+				camera.look_at_from_position(eye, look_t, Vector3.UP)
+			else:
+				camera.position = eye
 			viewmodel_root.visible = false
 		"cannon":
 			var mod: Dictionary = sim.get_module_by_id(sim.active_cannon_module_id)
-			if not mod.is_empty():
+			var anchor: Node3D = crawler_rig.get_cannon_cockpit_anchor(sim.active_cannon_module_id) if crawler_rig != null else null
+			if anchor != null:
+				# Exact 1:1 Gunner Eye inside the 3D Riveted Old-Tank Vision-Slit Compartment (ZERO clipping!)
+				var axf: Transform3D = _get_world_xf(anchor)
+				var recoil_back: Vector3 = axf.basis * Vector3(0.0, recoil * 0.012, recoil * 0.065)
+				var target_xf := Transform3D(axf.basis, axf.origin + recoil_back + shake_off * 0.09)
+				if camera.is_inside_tree():
+					camera.global_transform = target_xf
+				else:
+					camera.transform = target_xf
+			elif not mod.is_empty():
 				var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), int(sim.crawler["cols"]), int(sim.crawler["rows"]))
-				# Elevated gunner optics atop the colossal 3.55x Blue Armored Siege Dome Cannon!
-				var seat: Vector3 = sim.get_deck_world_pos(tc.x, 14.2, tc.y)
-				camera.global_position = seat + shake_off
+				var seat: Vector3 = sim.get_deck_world_pos(tc.x, 17.5, tc.y)
+				camera.position = seat + shake_off * 0.25
 				var world_yaw: float = float(sim.crawler["yaw"]) + float(int(mod["rotation"])) * PI * 0.5 + cannon_yaw
-				camera.rotation = Vector3(cannon_pitch + recoil * 0.045, world_yaw, 0.0) + shake_rot
+				camera.rotation = Vector3(cannon_pitch + recoil * 0.03, world_yaw, 0.0) + shake_rot * 0.35
 			viewmodel_root.visible = false
 		"helm":
 			var vmode: String = String(sim.player.get("helm_view_mode", "upper"))
@@ -578,16 +697,16 @@ func _update_camera_and_viewmodel(_dt: float) -> void:
 				# Underbelly Chin Glass Cupola view looking forward & underneath the 4-acre platform!
 				var low_loc: Vector3 = sim.get_helm_lower_view_local_pos()
 				var low_wp: Vector3 = sim.get_deck_world_pos(low_loc.x, low_loc.y - GameData.DECK_HEIGHT, low_loc.z)
-				camera.global_position = low_wp + shake_off
+				camera.position = low_wp + shake_off
 			else:
 				# Fitted Captain's Driver Seat panoramic above-deck & under-floor view!
-				camera.global_position = Vector3(float(sim.player["x"]), float(sim.player["y"]) + 1.42, float(sim.player["z"])) + shake_off
+				camera.position = Vector3(float(sim.player["x"]), float(sim.player["y"]) + 1.42, float(sim.player["z"])) + shake_off
 			camera.rotation = Vector3(float(sim.player["pitch"]), float(sim.player["yaw"]), 0.0) + shake_rot
 			viewmodel_root.visible = false
 		_:
 			var eye_h: float = GameData.PLAYER_EYE_HEIGHT
 			var bob_y: float = sin(bob_clock) * bob_amp if sim.mode == "foot" else 0.0
-			camera.global_position = Vector3(float(sim.player["x"]), float(sim.player["y"]) + eye_h + bob_y, float(sim.player["z"])) + shake_off
+			camera.position = Vector3(float(sim.player["x"]), float(sim.player["y"]) + eye_h + bob_y, float(sim.player["z"])) + shake_off
 			camera.rotation = Vector3(float(sim.player["pitch"]), float(sim.player["yaw"]), 0.0) + shake_rot
 			viewmodel_root.visible = (sim.mode == "foot" and String(sim.player.get("on_ladder_id", "")) == "")
 			if viewmodel_root.visible:
@@ -596,6 +715,16 @@ func _update_camera_and_viewmodel(_dt: float) -> void:
 				var rel_drop: float = -0.18 if float(sim.player["reload_timer"]) > 0.0 else 0.0
 				viewmodel_root.position = Vector3(0.28 + sway_x, -0.24 - sway_y + rel_drop, -0.46 + recoil * 0.08)
 				viewmodel_root.rotation = Vector3(recoil * 0.16, 0.0, 0.0)
+
+func _get_world_xf(n: Node3D) -> Transform3D:
+	if n.is_inside_tree():
+		return n.global_transform
+	var xf: Transform3D = n.transform
+	var p: Node = n.get_parent()
+	while p != null and p is Node3D:
+		xf = (p as Node3D).transform * xf
+		p = p.get_parent()
+	return xf
 
 func find_interact_target() -> Dictionary:
 	if String(sim.player.get("on_ladder_id", "")) != "":
@@ -653,7 +782,7 @@ func find_interact_target() -> Dictionary:
 					var fault: String = "KEEL BREACH" if bool(best_st["breach"]) else "ENGINE FAULT"
 					return {
 						"kind": "engine_station", "id": String(best_st["id"]), "damaged": true,
-						"prompt": ("[E] Pause Repairing %s" % String(best_st["name"])) if active_rep else ("[E / F] Repair %s (%s)" % [String(best_st["name"]), fault]),
+						"prompt": ("[E] Pause Repairing %s" % String(best_st["name"])) if active_rep else ("[E] Repair %s (%s)" % [String(best_st["name"]), fault]),
 					}
 				else:
 					return {
@@ -663,11 +792,11 @@ func find_interact_target() -> Dictionary:
 			return {}
 
 		# Priority 1b: Fitted Captain's Helm Driver Seat
-		if flex_loc.distance_to(sim.get_helm_seat_local_pos() + Vector3(0.0, 1.0, 0.0)) < 4.6:
+		if flex_loc.distance_to(sim.get_helm_seat_local_pos() + Vector3(0.0, 1.0, 0.0)) < 4.8:
 			return {"kind": "helm", "prompt": "[E] Sit in Captain's Helm Seat (Throttle · Steer · [C] Underbelly View)"}
 
 		# Priority 1c: Live Marine-Brass Radar Panel beside Driver's Seat
-		if flex_loc.distance_to(sim.get_helm_radar_local_pos()) < 3.4:
+		if flex_loc.distance_to(sim.get_helm_radar_local_pos()) < 3.6:
 			return {"kind": "radar", "prompt": "[E] Inspect Helm Basin Radar & Contracts [TAB]"}
 
 		# Priority 1d: Front Boarding Ladder Retract/Release Winch Levers
@@ -708,10 +837,10 @@ func find_interact_target() -> Dictionary:
 			var active: bool = (sim.active_build_module_id == best_scaf["id"])
 			return {
 				"kind": "scaffold", "id": best_scaf["id"],
-				"prompt": ("[E] Pause Welding %s" if active else "[E / F] Weld & Construct %s") % String(def["name"]),
+				"prompt": ("[E] Pause Welding %s" if active else "[E] Weld & Construct %s") % String(def["name"]),
 			}
 
-		# Priority 2b: Completed Interactive Deck Modules (expanded radius for 4-acre 54m bays!)
+		# Priority 2b: Completed Interactive Deck Modules
 		var best_mod: Dictionary = {}
 		var best_mod_d: float = 21.5
 		for mod in sim.modules:

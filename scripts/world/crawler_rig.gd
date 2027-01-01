@@ -1,20 +1,23 @@
 class_name CrawlerRig
 extends Node3D
 
-## CRAWL v2.0.0 Colossal 4-Acre Articulated War-Rig Chassis & Interior Builder.
+## CRAWL v2.1.0 Colossal 4-Acre Articulated War-Rig Chassis, Visible Track Physics & Interior Builder.
 ## - 128m x 128m (~4.05 sq acres) flexing platform bays + sealed center universal-joint hubs
-## - Pushed-forward Yellow Split-Level Panoramic Bow Helm (above + below glass, opposite top doors,
-##   fitted Captain's Driver Seat, live 3D SubViewport Marine-Brass Radar Panel, rear Engine Room door)
-## - Walkable Under-Deck Belly Engine Room (6.0m balanced keel clearance) with 6 Sea-of-Thieves
-##   interactive combat/boulder repair stations & flashing emergency alarm lights
-## - Quad Articulated Tank Track Pods (2 front + 2 rear per side on Mk I) with gravity/collision bogies
-## - 4 Industrial Steel Boarding Ladders (2 Front with Retract/Release Winch Levers + 2 Rear)
-## - Twin Massive Stern Exhaust Turbines (combustion glow + trailing smoke only on burnable fuel)
-## - Colossal Blue Siege Dome Cannon with painted purple 90-degree firing-arc node boundaries
+## - Reconfigured Yellow Split-Level Panoramic Bow Helm (both opposite side doors open onto solid top deck;
+##   zero-gap stairs to fitted Driver's Seat; above + underbelly glass; live 3D Radar; rear Engine Room door)
+## - Enclosed Top-Deck Companionway Doghouse & Walkable Belly Engine Room (6 Sea-of-Thieves stations)
+## - Open-silhouette Quad Articulated Tank Track Pods: 1:1 spoked spinning road wheels, spinning upper
+##   return rollers, toothed spinning front/rear drive sprockets, live-bowing caterpillar belt, AND
+##   34 physical 3D steel grouser cleats marching around each track loop in lockstep with sand wakes!
+## - Colossal Blue 90-Degree Siege Dome Cannon with 3D Old-Tank Vision-Slit Gunner Cockpit (zero clipping!)
+## - Quarter-Crawler Bastion Wall Node (Orange Reinforced Blast Floor + Red L-Shaped Perimeter Walls)
 
 const SEAM_GAP: float = 3.6
-const TRACK_WIDTH: float = 6.2
-const TRACK_THICKNESS: float = 0.72
+const TRACK_WIDTH: float = 6.8
+const TRACK_THICKNESS: float = 0.62
+const WHEEL_RADIUS: float = 1.55
+const SPROCKET_RADIUS: float = 1.95
+const CLEATS_PER_POD: int = 34
 
 var assets: AssetLibrary
 var sim: GameSim
@@ -27,8 +30,8 @@ var _flex_seams: Array[Dictionary] = []
 var _flex_hubs: Array[Dictionary] = []
 var _track_pods: Array[Dictionary] = [] # Independent front/rear track pods per side!
 var _track_sides: Array[Dictionary] = [] # Alias view exposing belt_mi for tests/queries
-var _ladder_nodes: Dictionary = {} # ladder_id -> {"root", "mesh_holder", "lever_beacon", "lever_lbl", "side"}
-var _engine_station_nodes: Dictionary = {} # station_id -> {"root", "lbl", "beacon", "fire_light", "breach_glow", "fx_anchor"}
+var _ladder_nodes: Dictionary = {}
+var _engine_station_nodes: Dictionary = {}
 var _belly_alarm_lights: Array[OmniLight3D] = []
 var _exhaust_refs: Array[Node3D] = []
 var _exhaust_glow_lights: Array[OmniLight3D] = []
@@ -37,6 +40,8 @@ var _module_nodes: Dictionary = {}
 var beacon_spinner: Node3D
 var _tread_shader_mat_left: ShaderMaterial
 var _tread_shader_mat_right: ShaderMaterial
+var _cleat_mesh: BoxMesh
+var _cleat_mat: StandardMaterial3D
 var _helm_radar_viewport: SubViewport
 var _helm_radar_canvas: RadarCanvas
 
@@ -50,6 +55,10 @@ func setup(p_assets: AssetLibrary, p_sim: GameSim) -> void:
 	var sh := load("res://shaders/scrolling_tread.gdshader") as Shader
 	_tread_shader_mat_left = _make_tread_material(sh)
 	_tread_shader_mat_right = _make_tread_material(sh)
+
+	_cleat_mesh = BoxMesh.new()
+	_cleat_mesh.size = Vector3(TRACK_WIDTH + 0.32, 0.24, 0.52)
+	_cleat_mat = assets.make_pbr_material("metal_gunmetal", Vector3(2.0, 0.5, 1.0), Color(0.84, 0.80, 0.74), 1.2)
 
 	rebuild_chassis()
 	rebuild_modules()
@@ -90,20 +99,20 @@ func rebuild_chassis() -> void:
 
 	var deck_mat := assets.make_pbr_material("metal_deck", Vector3(8.0, 8.0, 1.0), Color(0.92, 0.90, 0.88), 1.25)
 	var hull_mat := assets.make_pbr_material("metal_painted_hull", Vector3(5.0, 2.5, 1.0), Color(0.95, 0.92, 0.88), 1.2)
-	var red_skirt_mat := assets.make_pbr_material("metal_painted_hull", Vector3(4.0, 2.0, 1.0), Color(0.76, 0.24, 0.16), 1.15)
 	var rust_mat := assets.make_pbr_material("metal_rust", Vector3(3.5, 2.5, 1.0), Color(0.92, 0.88, 0.84), 1.25)
 	var hazard_mat := assets.make_pbr_material("metal_hazard", Vector3(6.0, 0.5, 1.0), Color.WHITE, 1.0)
 	var pad_mat := assets.make_pbr_material("concrete_bunker", Vector3(5.0, 5.0, 1.0), Color(0.74, 0.70, 0.64), 1.15)
 	var rail_mat := assets.make_pbr_material("metal_gunmetal", Vector3(2.5, 1.0, 1.0), Color(0.78, 0.80, 0.84), 0.95)
-	var belly_wall_mat := assets.make_pbr_material("metal_corrugated", Vector3(5.0, 2.0, 1.0), Color(0.68, 0.66, 0.64), 1.25)
+	var belly_wall_mat := assets.make_pbr_material("metal_corrugated", Vector3(5.0, 2.0, 1.0), Color(0.72, 0.70, 0.66), 1.25)
 	var chrome_mat := assets.make_pbr_material("metal_gunmetal", Vector3(1.0, 3.0, 1.0), Color(0.92, 0.95, 0.98), 0.4)
 	chrome_mat.metallic = 0.92
 	chrome_mat.roughness = 0.22
 	var hydro_jacket_mat := assets.make_pbr_material("metal_hazard", Vector3(1.0, 2.0, 1.0), Color(0.92, 0.78, 0.45), 1.0)
 
 	# ── 1. COLOSSAL 4-ACRE ARTICULATED PLATFORM BAYS (128m x 128m Mk I) ──────
-	# Deck surface at y=0 in bay local space; balanced 6.0m ground clearance -> keel bottom at y = -(DECK_HEIGHT - BELLY_KEEL_Y) = -8.5m!
-	var hull_depth: float = GameData.DECK_HEIGHT - GameData.BELLY_KEEL_Y # 8.5m total slab+belly depth
+	# High-clearance side fascia (y = -4.2 .. 0.0) leaves 10.3m of open side daylight so all 4
+	# tank track pods, hydraulic struts, spinning wheels & 6.0m recessed center keel are crystal clear!
+	var hull_depth: float = GameData.DECK_HEIGHT - GameData.BELLY_KEEL_Y # 8.5m center keel depth (6.0m above flat sand)
 	for r in range(rows):
 		for c in range(cols):
 			var pose: Dictionary = sim.get_bay_pose(c, r)
@@ -127,18 +136,22 @@ func rebuild_chassis() -> void:
 			# Upper diamond-plate steel deck slab (y = -1.9 .. 0.0) + collider
 			_add_box(bay, Vector3(slab_w, 1.9, slab_l), Vector3(off_x, -0.95, off_z), deck_mat)
 			_add_body_collider(bay, Vector3(slab_w, 1.9, slab_l), Vector3(off_x, -0.95, off_z))
-			# Structural perimeter hull fascia + outer belly ribs (leave center belly hollow for Engine Room!)
-			var belly_h: float = hull_depth - 1.9 # 6.6m deep -> bottom sits at y = -8.5m (6.0m above sand!)
+
+			# Crisp upper side hull girder (2.3m deep -> bottom sits 10.3m above sand, exposing full track pods!)
+			var fascia_h: float = 2.3
 			if c == 0:
-				_add_box(bay, Vector3(4.2, belly_h, slab_l - 1.0), Vector3(-bw * 0.5 + 2.2, -1.9 - belly_h * 0.5, off_z), red_skirt_mat if r == 0 else hull_mat)
+				_add_box(bay, Vector3(3.2, fascia_h, slab_l - 1.0), Vector3(-bw * 0.5 + 1.8, -1.9 - fascia_h * 0.5, off_z), hull_mat)
 			if c == cols - 1:
-				_add_box(bay, Vector3(4.2, belly_h, slab_l - 1.0), Vector3(bw * 0.5 - 2.2, -1.9 - belly_h * 0.5, off_z), hull_mat)
+				_add_box(bay, Vector3(3.2, fascia_h, slab_l - 1.0), Vector3(bw * 0.5 - 1.8, -1.9 - fascia_h * 0.5, off_z), hull_mat)
 			if r == 0:
-				_add_box(bay, Vector3(slab_w - 1.0, belly_h * 0.65, 3.6), Vector3(off_x, -1.9 - belly_h * 0.325, -bl * 0.5 + 1.8), red_skirt_mat if c == 0 else rust_mat)
+				_add_box(bay, Vector3(slab_w - 1.0, fascia_h, 3.2), Vector3(off_x, -1.9 - fascia_h * 0.5, -bl * 0.5 + 1.7), rust_mat)
 			if r == rows - 1:
-				_add_box(bay, Vector3(slab_w - 1.0, belly_h, 4.2), Vector3(off_x, -1.9 - belly_h * 0.5, bl * 0.5 - 2.1), hull_mat)
-			# Solid armored underbelly keel beams under outer plot flanks (leaves center x=[-18..+18] open for Engine Room!)
-			_add_box(bay, Vector3(slab_w - 4.0, 1.2, slab_l - 4.0), Vector3(off_x, -hull_depth + 0.6, off_z), rust_mat)
+				_add_box(bay, Vector3(slab_w - 1.0, fascia_h + 1.6, 3.6), Vector3(off_x, -1.9 - (fascia_h + 1.6) * 0.5, bl * 0.5 - 1.9), hull_mat)
+
+			# Recessed inboard armored keel pan (inset 11m from outer track flanks so side silhouette stays wide open!)
+			var keel_w: float = maxf(12.0, slab_w - 16.0)
+			var keel_off_x: float = off_x + (5.5 if c == 0 else (-5.5 if c == cols - 1 else 0.0))
+			_add_box(bay, Vector3(keel_w, 1.1, slab_l - 10.0), Vector3(keel_off_x, -hull_depth + 0.55, off_z), rust_mat)
 
 			# Centered 42m x 42m Buildable Node Pad
 			var tc: Vector2 = GameData.get_tile_center(c, r, cols, rows)
@@ -172,8 +185,8 @@ func rebuild_chassis() -> void:
 				], rail_mat)
 				_add_box(bay, Vector3(slab_w, 1.1, 1.1), Vector3(off_x, -0.5, bl * 0.5 - 0.1), hazard_mat)
 
-				# ── TWIN MASSIVE STERN EXHAUST TURBINES (matching concept art!) ──
-				var ex_offset: float = 13.5
+				# ── TWIN MASSIVE STERN EXHAUST TURBINES (wide-set clear of rear ladders!) ──
+				var ex_offset: float = 21.5
 				if x_min <= -ex_offset and x_max >= -ex_offset:
 					_mount_stern_exhaust(bay, -ex_offset - float(pose["cx"]), bl * 0.5 - 0.6)
 				if x_min <= ex_offset and x_max >= ex_offset:
@@ -188,13 +201,13 @@ func rebuild_chassis() -> void:
 
 			# Corner sodium floodlights across the 4-acre deck
 			if r == 0 and c == 0:
-				_add_sodium_worklamp(bay, Vector3(-bw * 0.5 + 2.4, 4.2, -bl * 0.5 + 2.8), 3.0, 32.0)
+				_add_sodium_worklamp(bay, Vector3(-bw * 0.5 + 2.8, 4.4, -bl * 0.5 + 3.2), 3.4, 36.0)
 			if r == 0 and c == cols - 1:
-				_add_sodium_worklamp(bay, Vector3(bw * 0.5 - 2.4, 4.2, -bl * 0.5 + 2.8), 3.0, 32.0)
+				_add_sodium_worklamp(bay, Vector3(bw * 0.5 - 2.8, 4.4, -bl * 0.5 + 3.2), 3.4, 36.0)
 			if r == rows - 1 and c == 0:
-				_add_sodium_worklamp(bay, Vector3(-bw * 0.5 + 2.4, 4.2, bl * 0.5 - 2.4), 3.0, 32.0)
+				_add_sodium_worklamp(bay, Vector3(-bw * 0.5 + 2.8, 4.4, bl * 0.5 - 2.8), 3.4, 36.0)
 			if r == rows - 1 and c == cols - 1:
-				_add_sodium_worklamp(bay, Vector3(bw * 0.5 - 2.4, 4.2, bl * 0.5 - 2.4), 3.0, 32.0)
+				_add_sodium_worklamp(bay, Vector3(bw * 0.5 - 2.8, 4.4, bl * 0.5 - 2.8), 3.4, 36.0)
 
 			var mod_holder := Node3D.new()
 			mod_holder.name = "BayModules"
@@ -213,31 +226,30 @@ func rebuild_chassis() -> void:
 
 	var helm_mdl: Node3D = assets.instantiate_model("crawler_helm_cockpit", Vector3.ONE)
 	_bow_helm_node.add_child(helm_mdl)
-	_add_body_collider(_bow_helm_node, Vector3(15.4, 0.4, 9.8), Vector3(0.0, -0.2, 0.7))
-	_add_body_collider(_bow_helm_node, Vector3(11.0, 0.4, 7.6), Vector3(0.0, -1.1, -8.5))
+	_add_body_collider(_bow_helm_node, Vector3(15.8, 0.4, 10.4), Vector3(0.0, -0.2, 2.5))
+	_add_body_collider(_bow_helm_node, Vector3(11.0, 0.4, 8.0), Vector3(0.0, -1.05, -8.5))
 
-	# Interior warm bridge lighting & overhead door signs
-	var helm_l := OmniLight3D.new()
-	helm_l.light_color = Color(1.0, 0.80, 0.48)
-	helm_l.light_energy = 2.6
-	helm_l.omni_range = 18.0
-	helm_l.position = Vector3(0.0, 3.6, -3.5)
-	_bow_helm_node.add_child(helm_l)
+	# Bright warm interior bridge & cockpit worklights so the Helm is always clear & inviting!
+	for lp in [Vector3(0.0, 3.6, 2.8), Vector3(0.0, 2.9, -7.2)]:
+		var hl := OmniLight3D.new()
+		hl.light_color = Color(1.0, 0.82, 0.52)
+		hl.light_energy = 2.8
+		hl.omni_range = 20.0
+		hl.position = lp
+		_bow_helm_node.add_child(hl)
 
-	var belly_sign := _make_label3d("▼ ENGINE ROOM ACCESS ▼", 32, Color(1.0, 0.78, 0.24))
-	belly_sign.position = Vector3(0.0, 3.55, 5.0)
+	var belly_sign := _make_label3d("▼ ENGINE ROOM STAIRS ▼", 32, Color(1.0, 0.80, 0.26))
+	belly_sign.position = Vector3(0.0, 3.55, 6.85)
 	_bow_helm_node.add_child(belly_sign)
 
-	# ── LIVE 3D DIEGETIC MARINE-BRASS RADAR PANEL NEXT TO DRIVER SEAT! ───────
 	_build_helm_3d_radar_screen(_bow_helm_node)
 
-	# Radio & Beacon Mast mounted atop Bow Helm starboard roof corner
 	var mast: Node3D = assets.instantiate_model("crawler_beacon_mast", Vector3.ONE * 1.45)
-	mast.position = Vector3(-6.2, 4.6, 2.6)
+	mast.position = Vector3(-6.2, 4.68, 4.2)
 	_bow_helm_node.add_child(mast)
 	beacon_spinner = mast
 
-	# ── 3. WALKABLE COMPANIONWAY STAIRS & BELLY ENGINE ROOM ──────────────────
+	# ── 3. WALKABLE ENCLOSED COMPANIONWAY STAIRS & BELLY ENGINE ROOM ─────────
 	_build_belly_engine_room(deck_mat, belly_wall_mat, hull_mat, rail_mat, hazard_mat)
 
 	# ── 4. MECHANICAL ACCORDION FLEX SEAMS & SEALED CENTER UNIVERSAL-JOINT HUBS ─
@@ -255,7 +267,6 @@ func rebuild_chassis() -> void:
 			var z1: float = sim.flex_lattice_z[r + 2]
 			_create_flex_seam(x_seam, (z0 + z1) * 0.5, (z1 - z0) - 1.2, SEAM_GAP + 1.1, true, false, c, r, c + 1, r, deck_mat)
 
-	# Sealed Center Flex-Hub Patches across EVERY interior 4-way seam crossing (zero hole!)
 	for c in range(cols - 1):
 		var hx: float = sim.flex_lattice_x[c + 1]
 		for r in range(rows - 1):
@@ -266,11 +277,11 @@ func rebuild_chassis() -> void:
 	# ── 5. 4 INDUSTRIAL BOARDING LADDERS (2 FRONT WITH RETRACT LEVERS + 2 REAR) ─
 	_build_boarding_ladders()
 
-	# ── 6. QUAD ARTICULATED TANK TRACK PODS (2 FRONT + 2 REAR PER SIDE ON MK I!) ─
+	# ── 6. VISIBLE QUAD ARTICULATED TANK TRACK PODS + 3D MARCHING CLEATS! ────
 	var bogies_per_pod: int = 5
 	for side_idx in [0, 1]:
 		var side_sign: float = -1.0 if side_idx == 0 else 1.0
-		var track_x: float = side_sign * (half_w + 2.8)
+		var track_x: float = side_sign * (half_w + 3.0)
 		var bogie_list: Array[Dictionary] = sim.track_bogies_left if side_idx == 0 else sim.track_bogies_right
 		var pod_count: int = maxi(1, bogie_list.size() / bogies_per_pod)
 
@@ -288,29 +299,53 @@ func rebuild_chassis() -> void:
 			belt_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			pod_root.add_child(belt_mi)
 
-			var front_sp: Node3D = assets.instantiate_model("crawler_drive_sprocket", Vector3.ONE * 1.15)
+			# 34 Physical 3D Steel Grouser Cleats marching around the curved caterpillar belt loop!
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = _cleat_mesh
+			mm.instance_count = CLEATS_PER_POD
+			var cleats_mmi := MultiMeshInstance3D.new()
+			cleats_mmi.name = "MarchingTrackCleats3D"
+			cleats_mmi.multimesh = mm
+			cleats_mmi.material_override = _cleat_mat
+			cleats_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			pod_root.add_child(cleats_mmi)
+
+			# 1:1 Spoked Toothed Front Idler & Rear Drive Sprockets (R=1.95m, W=5.80m < 6.8m belt!)
+			var front_sp: Node3D = assets.instantiate_model("crawler_drive_sprocket", Vector3.ONE)
 			pod_root.add_child(front_sp)
-			var rear_sp: Node3D = assets.instantiate_model("crawler_drive_sprocket", Vector3.ONE * 1.15)
+			var rear_sp: Node3D = assets.instantiate_model("crawler_drive_sprocket", Vector3.ONE)
 			pod_root.add_child(rear_sp)
+
+			# Upper Pod Longitudinal Suspension Girder + 2 Spinning Return Rollers
+			var girder := _add_box(pod_root, Vector3(2.4, 1.05, 36.0), Vector3.ZERO, hull_mat)
+			var return_rollers: Array[MeshInstance3D] = []
+			for _ri in range(2):
+				var rr := _add_cyl(pod_root, 0.58, 0.58, 5.5, rail_mat)
+				rr.rotation.z = PI * 0.5
+				return_rollers.append(rr)
 
 			var bogie_visuals: Array[Dictionary] = []
 			for k in range(start_idx, end_idx):
-				var b_root := Node3D.new()
-				b_root.name = "Bogie_%d" % k
-				pod_root.add_child(b_root)
+				# Non-spinning bogie yoke carriage (tilts with dune slope + holds collider)
+				var b_yoke := Node3D.new()
+				b_yoke.name = "BogieYoke_%d" % k
+				pod_root.add_child(b_yoke)
+				_add_box(b_yoke, Vector3(6.25, 0.42, 1.45), Vector3(0.0, 0.45, 0.0), rust_mat)
+				_add_body_collider(b_yoke, Vector3(TRACK_WIDTH, 3.1, 3.6), Vector3(0.0, 0.0, 0.0))
 
-				var rocker: Node3D = assets.instantiate_model("crawler_track_bogie", Vector3(2.15, 1.95, 1.90))
-				rocker.rotation.y = 0.0 if side_sign > 0 else PI
-				b_root.add_child(rocker)
-				_add_body_collider(b_root, Vector3(TRACK_WIDTH, 2.5, 5.2), Vector3(0.0, -0.25, 0.0))
+				# Spinning 1:1 Dual-Rim Spoked Road Wheel (R=1.55m, W=5.60m -> fits cleanly INSIDE 6.8m belt!)
+				var wheel_node: Node3D = assets.instantiate_model("crawler_track_bogie", Vector3.ONE)
+				b_yoke.add_child(wheel_node)
 
-				var saddle := _add_box(pod_root, Vector3(3.2, 1.5, 2.6), Vector3.ZERO, rust_mat)
-				var jacket := _add_cyl(pod_root, 0.62, 0.62, 1.0, hydro_jacket_mat)
-				var piston := _add_cyl(pod_root, 0.38, 0.38, 1.0, chrome_mat)
-				var arm := _add_box(pod_root, Vector3(0.50, 0.60, 4.6), Vector3.ZERO, rail_mat)
+				var outrigger := _add_box(pod_root, Vector3(3.6, 1.15, 2.2), Vector3.ZERO, rust_mat)
+				var jacket := _add_cyl(pod_root, 0.52, 0.52, 1.0, hydro_jacket_mat)
+				var piston := _add_cyl(pod_root, 0.32, 0.32, 1.0, chrome_mat)
+				var arm := _add_box(pod_root, Vector3(0.46, 0.55, 4.4), Vector3.ZERO, rail_mat)
 
 				bogie_visuals.append({
-					"rocker": b_root, "saddle": saddle, "jacket": jacket, "piston": piston, "arm": arm,
+					"yoke": b_yoke, "wheel": wheel_node,
+					"outrigger": outrigger, "jacket": jacket, "piston": piston, "arm": arm,
 				})
 
 			var pod_dict := {
@@ -322,6 +357,9 @@ func rebuild_chassis() -> void:
 				"end_idx": end_idx,
 				"root": pod_root,
 				"belt_mi": belt_mi,
+				"cleats_mm": mm,
+				"girder": girder,
+				"return_rollers": return_rollers,
 				"front_sprocket": front_sp,
 				"rear_sprocket": rear_sp,
 				"bogies": bogie_visuals,
@@ -335,7 +373,7 @@ func _mount_stern_exhaust(bay: Node3D, local_x: float, local_z: float) -> void:
 	ex.position = Vector3(local_x, -2.0, local_z)
 	bay.add_child(ex)
 	var tip := Node3D.new()
-	tip.position = Vector3(0.0, 2.35, 9.6) # Right at the massive open stern turbine nozzle mouth!
+	tip.position = Vector3(0.0, 2.35, 9.6)
 	ex.add_child(tip)
 	_exhaust_refs.append(tip)
 
@@ -348,7 +386,6 @@ func _mount_stern_exhaust(bay: Node3D, local_x: float, local_z: float) -> void:
 	_exhaust_glow_lights.append(glow)
 
 func _build_helm_3d_radar_screen(helm_parent: Node3D) -> void:
-	# Mounts a live SubViewport rendering our marine-brass RadarCanvas right beside the Driver's Seat!
 	_helm_radar_viewport = SubViewport.new()
 	_helm_radar_viewport.size = Vector2i(280, 280)
 	_helm_radar_viewport.transparent_bg = false
@@ -371,8 +408,7 @@ func _build_helm_3d_radar_screen(helm_parent: Node3D) -> void:
 	var qm := QuadMesh.new()
 	qm.size = Vector2(1.16, 1.02)
 	screen.mesh = qm
-	# Aligned flush with the front face of RadarHousing in helm_cockpit.glb (1.72, -0.90+1.48, -8.82)
-	screen.position = Vector3(1.64, -0.90 + 1.48, -8.62)
+	screen.position = Vector3(1.64, -0.85 + 1.48, -8.62)
 	screen.rotation = Vector3(-0.18, -0.45, 0.0)
 	var smat := StandardMaterial3D.new()
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -395,46 +431,55 @@ func _build_belly_engine_room(
 	var ceil_rel_y: float = -1.9 # underside of top deck slab
 	var room_h: float = ceil_rel_y - belly_rel_y # 5.2m headroom!
 
-	# 1. Enclosed Companionway Staircase descending from Rear Helm Door (z=5.6) to Belly Floor (z=15.6)
-	# Overhead armored access hood on deck keeps top deck clean and watertight!
-	_add_box(_belly_root, Vector3(5.6, 0.35, 10.6), Vector3(0.0, 2.35, 10.8), hull_mat)
+	# 1. Enclosed Companionway Doghouse & 12m Staircase from Rear Helm Door (z=7.5) to Belly Floor (z=19.5)
+	_add_box(_belly_root, Vector3(5.8, 0.36, 12.5), Vector3(0.0, 3.65, 13.65), hull_mat)
+	_add_box(_belly_root, Vector3(5.8, 3.85, 0.45), Vector3(0.0, 1.85, 19.70), wall_mat)
 	for side in [-1.0, 1.0]:
-		_add_box(_belly_root, Vector3(0.35, 4.4, 10.6), Vector3(side * 2.65, 0.25, 10.8), wall_mat)
-		_add_box(_belly_root, Vector3(0.35, room_h, 10.8), Vector3(side * 2.65, belly_rel_y + room_h * 0.5, 10.6), wall_mat)
-	for si in range(16):
-		var t: float = float(si) / 15.0
-		var sy: float = lerpf(-0.22, belly_rel_y, t)
-		var sz: float = lerpf(5.8, 15.4, t)
-		_add_box(_belly_root, Vector3(4.7, 0.22, 0.72), Vector3(0.0, sy, sz), deck_mat)
-		if si % 3 == 0:
-			_add_box(_belly_root, Vector3(4.7, 0.05, 0.12), Vector3(0.0, sy + 0.12, sz - 0.30), hazard_mat)
+		_add_box(_belly_root, Vector3(0.42, 3.85, 12.5), Vector3(side * 2.68, 1.85, 13.65), wall_mat)
+		_add_box(_belly_root, Vector3(0.42, room_h + 2.0, 12.5), Vector3(side * 2.68, belly_rel_y + (room_h + 2.0) * 0.5, 13.65), wall_mat)
+	# Sloped continuous steel stair stringer collider + 20 crisp steps + warm stairwell lights
+	var ramp_col := _add_body_collider(_belly_root, Vector3(4.9, 0.40, 13.8), Vector3(0.0, belly_rel_y * 0.5 - 0.25, 13.5))
+	ramp_col.rotation.x = atan2(belly_rel_y, 12.0)
+	for si in range(20):
+		var t: float = float(si) / 19.0
+		var sy: float = lerpf(-0.18, belly_rel_y, t)
+		var sz: float = lerpf(7.65, 19.35, t)
+		_add_box(_belly_root, Vector3(4.8, 0.24, 0.72), Vector3(0.0, sy, sz), deck_mat)
+		if si % 4 == 0:
+			_add_box(_belly_root, Vector3(4.8, 0.05, 0.12), Vector3(0.0, sy + 0.13, sz - 0.30), hazard_mat)
+	for st_lz in [10.0, 15.5]:
+		var sl := OmniLight3D.new()
+		sl.light_color = Color(1.0, 0.78, 0.42)
+		sl.light_energy = 2.4
+		sl.omni_range = 14.0
+		sl.position = Vector3(0.0, lerpf(2.2, belly_rel_y + 3.2, (st_lz - 7.5) / 12.0), st_lz)
+		_belly_root.add_child(sl)
 
-	# 2. Main Belly Engine Room Hall (x = -18..+18, z = 15..54, y = belly_rel_y)
-	# Grated steel side floors + transparent Underbelly Glass Floor Strip down center aisle!
+	# 2. Main Belly Engine Room Hall (x = -18..+18, z = 19.3..54.5, y = belly_rel_y)
+	var hall_len: float = 35.6
+	var hall_cz: float = 36.8
 	for side in [-1.0, 1.0]:
-		_add_box(_belly_root, Vector3(15.2, 0.45, 39.5), Vector3(side * 10.4, belly_rel_y - 0.22, 34.5), deck_mat)
-		_add_body_collider(_belly_root, Vector3(15.2, 0.50, 39.5), Vector3(side * 10.4, belly_rel_y - 0.25, 34.5))
-		# Outer Engine Room ribbed steel bulkheads
-		_add_box(_belly_root, Vector3(0.55, room_h, 39.5), Vector3(side * 18.0, belly_rel_y + room_h * 0.5, 34.5), wall_mat)
+		_add_box(_belly_root, Vector3(15.2, 0.45, hall_len), Vector3(side * 10.4, belly_rel_y - 0.22, hall_cz), deck_mat)
+		_add_body_collider(_belly_root, Vector3(15.2, 0.50, hall_len), Vector3(side * 10.4, belly_rel_y - 0.25, hall_cz))
+		_add_box(_belly_root, Vector3(0.55, room_h, hall_len), Vector3(side * 18.0, belly_rel_y + room_h * 0.5, hall_cz), wall_mat)
 	# Center walkway with armored glass floor strip letting you see rushing dunes 6.0m below!
-	_add_box(_belly_root, Vector3(5.8, 0.14, 39.5), Vector3(0.0, belly_rel_y - 0.08, 34.5), assets._get_armored_glass_mat())
-	_add_body_collider(_belly_root, Vector3(5.8, 0.35, 39.5), Vector3(0.0, belly_rel_y - 0.20, 34.5))
-	for gi in range(9):
-		_add_box(_belly_root, Vector3(5.8, 0.24, 0.35), Vector3(0.0, belly_rel_y - 0.14, 17.5 + float(gi) * 4.4), rail_mat)
+	_add_box(_belly_root, Vector3(5.8, 0.14, hall_len), Vector3(0.0, belly_rel_y - 0.08, hall_cz), assets._get_armored_glass_mat())
+	_add_body_collider(_belly_root, Vector3(5.8, 0.35, hall_len), Vector3(0.0, belly_rel_y - 0.20, hall_cz))
+	for gi in range(8):
+		_add_box(_belly_root, Vector3(5.8, 0.24, 0.35), Vector3(0.0, belly_rel_y - 0.14, 21.5 + float(gi) * 4.4), rail_mat)
 
-	# Front & Rear Engine Room bulkheads (leave stairwell opening x=[-2.5..2.5] clear at z=15.0)
+	# Front & Rear Engine Room bulkheads (leave stairwell opening x=[-2.5..2.5] clear at z=19.3)
 	for side in [-1.0, 1.0]:
-		_add_box(_belly_root, Vector3(15.5, room_h, 0.55), Vector3(side * 10.25, belly_rel_y + room_h * 0.5, 15.0), wall_mat)
-	_add_box(_belly_root, Vector3(36.5, room_h, 0.55), Vector3(0.0, belly_rel_y + room_h * 0.5, 54.0), wall_mat)
-	# Ceiling steel armor deck overhead
-	_add_box(_belly_root, Vector3(36.5, 0.45, 39.5), Vector3(0.0, ceil_rel_y - 0.22, 34.5), hull_mat)
+		_add_box(_belly_root, Vector3(15.5, room_h, 0.55), Vector3(side * 10.25, belly_rel_y + room_h * 0.5, 19.3), wall_mat)
+	_add_box(_belly_root, Vector3(36.5, room_h, 0.55), Vector3(0.0, belly_rel_y + room_h * 0.5, 54.4), wall_mat)
+	_add_box(_belly_root, Vector3(36.5, 0.45, hall_len), Vector3(0.0, ceil_rel_y - 0.22, hall_cz), hull_mat)
 
-	# Overhead Engine Room Sodium Lights (turn flashing red when any station is damaged!)
-	for lz in [21.0, 34.0, 46.5]:
+	# Bright Overhead Engine Room Sodium Lights (turn flashing red when any station is damaged!)
+	for lz in [24.5, 37.0, 49.0]:
 		var l := OmniLight3D.new()
-		l.light_color = Color(1.0, 0.72, 0.32)
-		l.light_energy = 3.2
-		l.omni_range = 24.0
+		l.light_color = Color(1.0, 0.76, 0.40)
+		l.light_energy = 3.8
+		l.omni_range = 28.0
 		l.position = Vector3(0.0, ceil_rel_y - 0.85, lz)
 		_belly_root.add_child(l)
 		_belly_alarm_lights.append(l)
@@ -458,7 +503,6 @@ func _build_belly_engine_room(
 			mdl.rotation.y = PI
 		st_root.add_child(mdl)
 
-		# Glowing molten breach plate (visible when keel/station damaged!)
 		var breach_mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = Vector3(3.2, 0.28, 3.0)
@@ -473,7 +517,6 @@ func _build_belly_engine_room(
 		breach_mi.visible = false
 		st_root.add_child(breach_mi)
 
-		# Status warning OmniLight + Label3D
 		var fire_l := OmniLight3D.new()
 		fire_l.light_color = Color(1.0, 0.25, 0.08)
 		fire_l.light_energy = 0.0
@@ -504,7 +547,6 @@ func _build_boarding_ladders() -> void:
 
 		var mesh_holder := Node3D.new()
 		var mdl: Node3D = assets.instantiate_model("crawler_boarding_ladder", Vector3.ONE)
-		# Front ladders face outward (-Z); rear ladders face outward (+Z)
 		mdl.rotation.y = 0.0 if is_front else PI
 		mesh_holder.add_child(mdl)
 		l_root.add_child(mesh_holder)
@@ -546,7 +588,6 @@ func _add_segmented_edge_railing(
 	bay: Node3D, x_min: float, x_max: float, bay_cx: float, local_z: float,
 	gaps: Array[Vector2], rail_mat: Material
 ) -> void:
-	# Build horizontal railing segments along [x_min..x_max] skipping open mouths (Helm & Ladders)
 	var segs: Array[Vector2] = [Vector2(x_min, x_max)]
 	for g in gaps:
 		var next_segs: Array[Vector2] = []
@@ -599,12 +640,11 @@ func _create_flex_hub(
 	lx: float, lz: float, hub_name: String,
 	deck_mat: Material, hull_mat: Material, rail_mat: Material, hazard_mat: Material
 ) -> void:
-	# Rugged overlapping steel universal-joint deck patch sealing every flex-seam crossing!
 	var hub := Node3D.new()
 	hub.name = hub_name
 	chassis_root.add_child(hub)
 
-	var hub_sz: float = SEAM_GAP + 3.2 # 6.8m x 6.8m overlaps all 4 meeting bay corners cleanly!
+	var hub_sz: float = SEAM_GAP + 3.2
 	_add_box(hub, Vector3(hub_sz, 0.85, hub_sz), Vector3(0.0, -0.425, 0.0), deck_mat)
 	_add_body_collider(hub, Vector3(hub_sz, 1.25, hub_sz), Vector3(0.0, -0.625, 0.0))
 
@@ -656,23 +696,47 @@ func rebuild_modules() -> void:
 
 		var refs := {
 			"root": root, "holder": holder, "type": mtype,
-			"turret": null, "barrels": null, "sails": null,
-			"scaffold": null, "progress_lbl": null,
+			"turret": null, "turret_ext": null, "barrels": null,
+			"cockpit_pivot": null, "cockpit_root": null,
+			"sails": null, "scaffold": null, "progress_lbl": null,
 		}
 
 		if mtype == "cannon":
-			# Colossal Weathered-Blue Naval Siege Dome Cannon + Purple 90-Degree Firing-Arc Node Boundaries!
 			holder.add_child(assets.instantiate_model("mod_cannon_base", Vector3.ONE * cs))
 			var turret := Node3D.new()
 			turret.position = Vector3(0.0, 2.25 * cs, 0.0)
-			turret.add_child(assets.instantiate_model("mod_cannon_turret", Vector3.ONE * cs))
+
+			var turret_ext: Node3D = assets.instantiate_model("mod_cannon_turret", Vector3.ONE * cs)
+			turret.add_child(turret_ext)
+
 			var barrels := Node3D.new()
 			barrels.position = Vector3(0.0, 1.48 * cs, -3.55 * cs)
 			barrels.add_child(assets.instantiate_model("mod_cannon_barrels", Vector3.ONE * cs))
 			turret.add_child(barrels)
+
+			# True 3D Old-Tank Gunner Vision-Slit Compartment!
+			# Pitches with the barrel and sits to the upper-left of the massive blue siege tube so
+			# you look cleanly out the bolted tank viewport right past the recoiling barrel!
+			var cockpit_pivot := Node3D.new()
+			cockpit_pivot.name = "TankGunnerCockpitPivot"
+			cockpit_pivot.position = Vector3(-1.38 * cs, 2.68 * cs, -2.55 * cs)
+			var cockpit_root: Node3D = assets.instantiate_model("mod_cannon_cockpit", Vector3.ONE)
+			cockpit_root.visible = false
+			var cab_l := OmniLight3D.new()
+			cab_l.light_color = Color(1.0, 0.68, 0.30)
+			cab_l.light_energy = 0.85
+			cab_l.omni_range = 3.2
+			cab_l.position = Vector3(0.0, 0.38, -0.15)
+			cockpit_root.add_child(cab_l)
+			cockpit_pivot.add_child(cockpit_root)
+			turret.add_child(cockpit_pivot)
+
 			holder.add_child(turret)
 			refs["turret"] = turret
+			refs["turret_ext"] = turret_ext
 			refs["barrels"] = barrels
+			refs["cockpit_pivot"] = cockpit_pivot
+			refs["cockpit_root"] = cockpit_root
 
 			# Painted Purple 90-Degree (+-45 deg) Node Firing-Sector Boundary Lines right on the deck pad!
 			var arc_len: float = GameData.PLOT_PAD_HALF - 1.0
@@ -723,6 +787,11 @@ func rebuild_modules() -> void:
 
 		_module_nodes[mid] = refs
 
+func get_cannon_cockpit_anchor(mod_id: String) -> Node3D:
+	if _module_nodes.has(mod_id):
+		return _module_nodes[mod_id].get("cockpit_pivot", null) as Node3D
+	return null
+
 func _apply_holo_override(node: Node, mat: Material) -> void:
 	if node is MeshInstance3D:
 		(node as MeshInstance3D).material_override = mat
@@ -734,10 +803,12 @@ func sync_from_sim(dt: float) -> void:
 	position = Vector3(float(sim.crawler["x"]), base_y, float(sim.crawler["z"]))
 	rotation = Vector3(0.0, float(sim.crawler["yaw"]), 0.0)
 
+	var travel_l: float = float(sim.crawler.get("track_travel_left", 0.0))
+	var travel_r: float = float(sim.crawler.get("track_travel_right", 0.0))
 	if _tread_shader_mat_left != null:
-		_tread_shader_mat_left.set_shader_parameter("scroll_offset", float(sim.crawler.get("tread_scroll_left", sim.crawler["tread_scroll"])) * 2.2)
+		_tread_shader_mat_left.set_shader_parameter("scroll_offset", travel_l * 0.25)
 	if _tread_shader_mat_right != null:
-		_tread_shader_mat_right.set_shader_parameter("scroll_offset", float(sim.crawler.get("tread_scroll_right", sim.crawler["tread_scroll"])) * 2.2)
+		_tread_shader_mat_right.set_shader_parameter("scroll_offset", travel_r * 0.25)
 
 	if beacon_spinner != null:
 		beacon_spinner.rotation.y += dt * 1.4
@@ -762,15 +833,15 @@ func sync_from_sim(dt: float) -> void:
 	var bpose: Dictionary = sim.get_bow_pose()
 	if _bow_helm_node != null:
 		_bow_helm_node.position = Vector3(0.0, bow_deck_y - base_y, -half_l)
-		_bow_helm_node.rotation = Vector3(float(bpose["pitch"]) * 0.75, 0.0, float(bpose["roll"]) * 0.75)
+		_bow_helm_node.rotation = Vector3(float(bpose["pitch"]) * 0.65, 0.0, float(bpose["roll"]) * 0.65)
 
 	if _helm_radar_canvas != null:
 		_helm_radar_canvas.queue_redraw()
 
 	if _belly_root != null:
-		var belly_deck_y: float = sim.sample_flex_ground_y(0.0, -half_l + 28.0) + GameData.DECK_HEIGHT
+		var belly_deck_y: float = sim.sample_flex_ground_y(0.0, -half_l + 30.0) + GameData.DECK_HEIGHT
 		_belly_root.position = Vector3(0.0, belly_deck_y - base_y, -half_l)
-		_belly_root.rotation = Vector3(float(sim.crawler["pitch"]) * 0.6, 0.0, float(sim.crawler["roll"]) * 0.6)
+		_belly_root.rotation = Vector3(float(sim.crawler["pitch"]) * 0.55, 0.0, float(sim.crawler["roll"]) * 0.55)
 		_sync_engine_room_visuals()
 
 	# 3. Pose Flex Seams & Sealed Center Flex-Hub Patches!
@@ -796,7 +867,7 @@ func sync_from_sim(dt: float) -> void:
 		hnode.position = Vector3(lx, hy, lz)
 		hnode.rotation = Vector3(clampf(atan2(h_f - h_b, 7.2), -0.40, 0.40), 0.0, clampf(atan2(h_r - h_l, 7.2), -0.35, 0.35))
 
-	# 4. Pose all 4 Boarding Ladders (sliding retracted Front Ladders up smoothly!) & Winch Levers
+	# 4. Pose all 4 Boarding Ladders & Winch Levers
 	for ld in sim.ladders:
 		var lid: String = String(ld["id"])
 		if not _ladder_nodes.has(lid):
@@ -805,7 +876,7 @@ func sync_from_sim(dt: float) -> void:
 		var lx: float = float(ld["lx"])
 		var lz: float = float(ld["lz"])
 		var deck_local_y: float = sim.sample_flex_ground_y(lx, lz) + GameData.DECK_HEIGHT - base_y
-		var anim: float = float(ld["deploy_anim"]) # 1.0 = fully lowered to sand, 0.0 = retracted up +10.5m!
+		var anim: float = float(ld["deploy_anim"])
 		var retract_lift: float = (1.0 - anim) * 10.5
 		(ln["root"] as Node3D).position = Vector3(lx, deck_local_y - GameData.DECK_HEIGHT + retract_lift, lz)
 
@@ -829,20 +900,26 @@ func sync_from_sim(dt: float) -> void:
 		if is_instance_valid(gl):
 			gl.light_energy = (2.8 + comb_str * 3.4) if comb_active else 0.0
 
-	# 6. Update Quad Articulated Tank Track Pods!
+	# 6. Update Visible Quad Articulated Tank Track Pods, Spinning Wheels & 3D Marching Cleats!
 	_update_articulated_tracks(base_y)
 
-	# 7. Animate Deck Modules (90-degree Blue Siege Cannons, Condenser Wind Sails, Scaffolds)
+	# 7. Animate Deck Modules & Toggle 3D Old-Tank Vision-Slit Cockpit when manning Siege Cannon!
 	var wind_speed: float = 1.4 + float(sim.weather["intensity"]) * 4.5
 	for mod in sim.modules:
 		var mid: String = mod["id"]
 		if not _module_nodes.has(mid):
 			continue
 		var refs: Dictionary = _module_nodes[mid]
+		var manned_here: bool = (sim.mode == "cannon" and sim.active_cannon_module_id == mid)
 		if refs["turret"] != null:
 			(refs["turret"] as Node3D).rotation.y = float(mod["turret_yaw"])
 		if refs["barrels"] != null:
 			(refs["barrels"] as Node3D).rotation.x = float(mod["turret_pitch"])
+		if refs["turret_ext"] != null:
+			(refs["turret_ext"] as Node3D).visible = not manned_here
+		if refs["cockpit_pivot"] != null and refs["cockpit_root"] != null:
+			(refs["cockpit_pivot"] as Node3D).rotation.x = float(mod["turret_pitch"])
+			(refs["cockpit_root"] as Node3D).visible = manned_here
 		if refs["sails"] != null:
 			(refs["sails"] as Node3D).rotation.y += dt * wind_speed
 		if not bool(mod["completed"]) and refs["holder"] != null:
@@ -852,7 +929,7 @@ func sync_from_sim(dt: float) -> void:
 				var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
 				var pct: int = int(round(frac * 100.0))
 				var rem: int = int(ceil(float(mod["build_duration"]) - float(mod["build_progress"])))
-				(refs["progress_lbl"] as Label3D).text = "%s\n%d%% (%ds)\n[E/F] WELD" % [String(def["name"]).to_upper(), pct, rem]
+				(refs["progress_lbl"] as Label3D).text = "%s\n%d%% (%ds)\n[E] WELD" % [String(def["name"]).to_upper(), pct, rem]
 
 func _sync_engine_room_visuals() -> void:
 	var damaged_cnt: int = sim.count_damaged_engine_stations()
@@ -861,10 +938,10 @@ func _sync_engine_room_visuals() -> void:
 		if is_instance_valid(al):
 			if damaged_cnt > 0:
 				al.light_color = Color(1.0, 0.22, 0.12).lerp(Color(1.0, 0.65, 0.25), pulse * 0.35)
-				al.light_energy = 2.6 + pulse * 2.8
+				al.light_energy = 3.0 + pulse * 2.8
 			else:
-				al.light_color = Color(1.0, 0.74, 0.36)
-				al.light_energy = 3.0
+				al.light_color = Color(1.0, 0.78, 0.42)
+				al.light_energy = 3.8
 
 	for st in sim.engine_stations:
 		var sid: String = String(st["id"])
@@ -880,15 +957,15 @@ func _sync_engine_room_visuals() -> void:
 		if dmgd:
 			var pct: int = int(round((float(st["repair_progress"]) / maxf(0.1, float(st["repair_time"]))) * 100.0))
 			var tag: String = "KEEL BREACH!" if bool(st["breach"]) else "ON FIRE / FAULT!"
-			lbl.text = "%s\n%s (%d%%)\n[E/F] REPAIR" % [String(st["name"]).to_upper(), tag, pct]
+			lbl.text = "%s\n%s (%d%%)\n[E] REPAIR" % [String(st["name"]).to_upper(), tag, pct]
 			lbl.modulate = Color(1.0, 0.32, 0.20)
 		else:
 			lbl.text = "%s\nONLINE · %d%%" % [String(st["name"]).to_upper(), int(round(float(st["hp"])))]
 			lbl.modulate = Color(0.42, 0.94, 0.56)
 
 func _update_articulated_tracks(base_y: float) -> void:
-	var scroll_l: float = float(sim.crawler.get("tread_scroll_left", sim.crawler["tread_scroll"]))
-	var scroll_r: float = float(sim.crawler.get("tread_scroll_right", sim.crawler["tread_scroll"]))
+	var travel_l: float = float(sim.crawler.get("track_travel_left", 0.0))
+	var travel_r: float = float(sim.crawler.get("track_travel_right", 0.0))
 
 	for pod in _track_pods:
 		var side_idx: int = int(pod["side_idx"])
@@ -898,25 +975,44 @@ func _update_articulated_tracks(base_y: float) -> void:
 		var bogie_vis: Array = pod["bogies"]
 		var track_x: float = float(pod["track_x"])
 		var side_sign: float = float(pod["side_sign"])
-		var sprocket_spin: float = -(scroll_l if side_idx == 0 else scroll_r) * 2.4
+		var linear_travel: float = travel_l if side_idx == 0 else travel_r
+		# Negative X rotation rolls top of wheel forward (-Z) when linear_travel increases!
+		var sprocket_rot_x: float = -(linear_travel / SPROCKET_RADIUS)
 		var count: int = mini(end_idx - start_idx, bogie_vis.size())
 		if count < 2:
 			continue
 
 		var first_b: Dictionary = full_list[start_idx]
 		var last_b: Dictionary = full_list[start_idx + count - 1]
-		var front_z: float = float(first_b["lz"]) - 3.6
-		var rear_z: float = float(last_b["lz"]) + 3.6
-		var front_sp_y: float = float(first_b["wheel_y"]) + 3.2 - base_y
-		var rear_sp_y: float = float(last_b["wheel_y"]) + 3.0 - base_y
+		var front_z: float = float(first_b["lz"]) - 5.2
+		var rear_z: float = float(last_b["lz"]) + 5.2
+		var front_sp_y: float = float(first_b["wheel_y"]) + 4.15 - base_y
+		var rear_sp_y: float = float(last_b["wheel_y"]) + 4.15 - base_y
 
 		var fsp: Node3D = pod["front_sprocket"]
 		fsp.position = Vector3(track_x, front_sp_y, front_z)
-		fsp.rotation = Vector3(sprocket_spin, 0.0, 0.0)
+		fsp.rotation = Vector3(sprocket_rot_x, 0.0, 0.0)
 
 		var rsp: Node3D = pod["rear_sprocket"]
 		rsp.position = Vector3(track_x, rear_sp_y, rear_z)
-		rsp.rotation = Vector3(sprocket_spin, 0.0, 0.0)
+		rsp.rotation = Vector3(sprocket_rot_x, 0.0, 0.0)
+
+		# Upper Pod Girder & Spinning Return Rollers
+		var mid_z: float = (front_z + rear_z) * 0.5
+		var mid_top_y: float = (front_sp_y + rear_sp_y) * 0.5 + 1.05
+		var pod_pitch: float = clampf(atan2(front_sp_y - rear_sp_y, maxf(1.0, rear_z - front_z)), -0.45, 0.45)
+		var girder: MeshInstance3D = pod["girder"]
+		girder.position = Vector3(track_x - side_sign * 1.15, mid_top_y, mid_z)
+		girder.rotation = Vector3(-pod_pitch, 0.0, 0.0)
+
+		var r_rollers: Array = pod["return_rollers"]
+		for ri in range(r_rollers.size()):
+			var r_t: float = 0.32 if ri == 0 else 0.68
+			var rz: float = lerpf(front_z, rear_z, r_t)
+			var ry: float = lerpf(front_sp_y, rear_sp_y, r_t) + SPROCKET_RADIUS - 0.62
+			var rmi: MeshInstance3D = r_rollers[ri]
+			rmi.position = Vector3(track_x, ry, rz)
+			rmi.rotation = Vector3(-(linear_travel / 0.58), 0.0, PI * 0.5)
 
 		var bottom_pts: Array[Vector2] = []
 		var top_pts: Array[Vector2] = []
@@ -928,49 +1024,91 @@ func _update_articulated_tracks(base_y: float) -> void:
 			var wheel_y_local: float = float(st["wheel_y"]) - base_y
 			var mount_y_local: float = float(st["mount_y"]) - base_y
 			var bpitch: float = float(st["pitch"])
+			var wspin: float = float(st.get("wheel_spin", 0.0))
 
-			var rocker: Node3D = vis["rocker"]
-			rocker.position = Vector3(track_x + side_sign * 0.35, wheel_y_local + 1.60, lz)
-			rocker.rotation = Vector3(bpitch, 0.0, 0.0)
+			# Bottom of track belt sits flush on desert at wheel_y_local; road wheel axle sits at
+			# wheel_y_local + TRACK_THICKNESS + WHEEL_RADIUS so the belt runs cleanly UNDER every wheel!
+			var axle_y: float = wheel_y_local + TRACK_THICKNESS + WHEEL_RADIUS
 
-			var saddle: MeshInstance3D = vis["saddle"]
-			saddle.position = Vector3(track_x - side_sign * 0.95, mount_y_local, lz)
+			var yoke: Node3D = vis["yoke"]
+			yoke.position = Vector3(track_x, axle_y, lz)
+			yoke.rotation = Vector3(bpitch, 0.0, 0.0)
 
-			var axle_y: float = wheel_y_local + 1.90
+			var wheel: Node3D = vis["wheel"]
+			wheel.rotation = Vector3(-wspin - bpitch, 0.0, 0.0)
+
+			var outrigger: MeshInstance3D = vis["outrigger"]
+			outrigger.position = Vector3(track_x - side_sign * 1.45, mount_y_local + 0.35, lz)
+
 			var strut_len: float = maxf(1.8, mount_y_local - axle_y)
-			var jacket_h: float = minf(strut_len * 0.58, 5.2)
-			var piston_h: float = maxf(0.8, strut_len - jacket_h * 0.45)
+			var jacket_h: float = minf(strut_len * 0.56, 4.8)
+			var piston_h: float = maxf(0.8, strut_len - jacket_h * 0.42)
 
 			var jacket: MeshInstance3D = vis["jacket"]
-			jacket.position = Vector3(track_x - side_sign * 0.4, mount_y_local - jacket_h * 0.5, lz)
+			jacket.position = Vector3(track_x - side_sign * 0.65, mount_y_local - jacket_h * 0.5, lz)
 			jacket.scale = Vector3(1.0, jacket_h, 1.0)
 
 			var piston: MeshInstance3D = vis["piston"]
-			piston.position = Vector3(track_x - side_sign * 0.4, axle_y + piston_h * 0.5, lz)
+			piston.position = Vector3(track_x - side_sign * 0.65, axle_y + piston_h * 0.5, lz)
 			piston.scale = Vector3(1.0, piston_h, 1.0)
 
 			var arm: MeshInstance3D = vis["arm"]
-			var arm_mid_y: float = (mount_y_local - 1.4 + axle_y) * 0.5
-			arm.position = Vector3(track_x - side_sign * 1.55, arm_mid_y, lz - 1.2)
-			arm.rotation = Vector3(atan2((mount_y_local - 1.4) - axle_y, 3.2), 0.0, 0.0)
+			var arm_top_y: float = mount_y_local - 1.2
+			arm.position = Vector3(track_x - side_sign * 1.55, (arm_top_y + axle_y) * 0.5, lz - 1.35)
+			arm.rotation = Vector3(atan2(arm_top_y - axle_y, 2.9), 0.0, 0.0)
 
-			bottom_pts.append(Vector2(lz, wheel_y_local + 0.06))
-			top_pts.append(Vector2(lz, maxf(wheel_y_local + 5.1, mount_y_local - 2.8)))
+			bottom_pts.append(Vector2(lz, wheel_y_local + TRACK_THICKNESS * 0.5))
+			var t_frac: float = float(k) / maxf(1.0, float(count - 1))
+			var sp_line_y: float = lerpf(front_sp_y, rear_sp_y, t_frac) + SPROCKET_RADIUS + TRACK_THICKNESS * 0.45
+			top_pts.append(Vector2(lz, maxf(axle_y + WHEEL_RADIUS + 1.05, sp_line_y)))
 
 		var belt_loop: Array[Vector2] = []
-		var sp_r: float = 2.55
+		var wrap_r: float = SPROCKET_RADIUS + TRACK_THICKNESS * 0.45
 		for k in range(count - 1, -1, -1):
 			belt_loop.append(bottom_pts[k])
-		for a_i in range(1, 7):
-			var ang: float = lerpf(-PI * 0.5, PI * 0.5, float(a_i) / 6.0)
-			belt_loop.append(Vector2(front_z - cos(ang) * sp_r, front_sp_y + sin(ang) * sp_r))
+		for a_i in range(1, 8):
+			var ang: float = lerpf(-PI * 0.58, PI * 0.52, float(a_i) / 7.0)
+			belt_loop.append(Vector2(front_z - cos(ang) * wrap_r, front_sp_y + sin(ang) * wrap_r))
 		for k in range(count):
 			belt_loop.append(top_pts[k])
-		for a_i in range(1, 6):
-			var ang: float = lerpf(PI * 0.5, -PI * 0.5, float(a_i) / 6.0)
-			belt_loop.append(Vector2(rear_z + cos(ang) * sp_r, rear_sp_y + sin(ang) * sp_r))
+		for a_i in range(1, 7):
+			var ang: float = lerpf(PI * 0.52, -PI * 0.58, float(a_i) / 7.0)
+			belt_loop.append(Vector2(rear_z + cos(ang) * wrap_r, rear_sp_y + sin(ang) * wrap_r))
 
 		(pod["belt_mi"] as MeshInstance3D).mesh = _build_curved_belt_mesh(belt_loop, track_x, TRACK_WIDTH, TRACK_THICKNESS)
+		_update_marching_3d_cleats(pod["cleats_mm"] as MultiMesh, belt_loop, track_x, linear_travel)
+
+func _update_marching_3d_cleats(mm: MultiMesh, loop: Array[Vector2], center_x: float, linear_travel: float) -> void:
+	var n: int = loop.size()
+	if mm == null or n < 4:
+		return
+	var cum := PackedFloat32Array()
+	cum.resize(n + 1)
+	cum[0] = 0.0
+	for i in range(n):
+		cum[i + 1] = cum[i] + loop[i].distance_to(loop[(i + 1) % n])
+	var total_len: float = maxf(1.0, cum[n])
+	var out_offset: float = TRACK_THICKNESS * 0.5 + 0.08
+
+	for ci in range(mm.instance_count):
+		var s: float = posmod((float(ci) / float(mm.instance_count)) * total_len - linear_travel, total_len)
+		var seg: int = 0
+		while seg < n - 1 and cum[seg + 1] < s:
+			seg += 1
+		var seg_len: float = maxf(0.001, cum[seg + 1] - cum[seg])
+		var t: float = clampf((s - cum[seg]) / seg_len, 0.0, 1.0)
+		var p0: Vector2 = loop[seg]
+		var p1: Vector2 = loop[(seg + 1) % n]
+		var pt: Vector2 = p0.lerp(p1, t)
+		var tang2: Vector2 = (p1 - p0).normalized()
+		var out_n2 := Vector2(tang2.y, -tang2.x).normalized()
+		var pos2: Vector2 = pt + out_n2 * out_offset
+
+		var z_axis := Vector3(0.0, tang2.y, tang2.x).normalized()
+		var y_axis := Vector3(0.0, out_n2.y, out_n2.x).normalized()
+		var x_axis := y_axis.cross(z_axis).normalized()
+		var basis := Basis(x_axis, y_axis, z_axis)
+		mm.set_instance_transform(ci, Transform3D(basis, Vector3(center_x, pos2.y, pos2.x)))
 
 func _build_curved_belt_mesh(loop: Array[Vector2], center_x: float, width: float, thickness: float) -> ArrayMesh:
 	var n: int = loop.size()
@@ -1054,7 +1192,7 @@ func get_exhaust_world_positions() -> Array[Vector3]:
 	if out.is_empty():
 		var half_l: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
 		for side in [-1.0, 1.0]:
-			out.append(sim.get_deck_world_pos(side * 13.5, 1.5, half_l + 9.0))
+			out.append(sim.get_deck_world_pos(side * 21.5, 1.5, half_l + 9.0))
 	return out
 
 func get_damaged_engine_fx_positions() -> Array[Dictionary]:
@@ -1083,7 +1221,7 @@ func get_bogie_dust_world_positions() -> Array[Vector3]:
 			var b: Dictionary = list[idx]
 			if not bool(b.get("in_contact", true)):
 				continue
-			var wp: Vector3 = sim.local_to_world(side_sign * (half_w + 2.8), 0.0, float(b["lz"]))
+			var wp: Vector3 = sim.local_to_world(side_sign * (half_w + 3.0), 0.0, float(b["lz"]))
 			wp.y = float(b["wheel_y"]) + 0.45
 			out.append(wp)
 	return out
@@ -1098,7 +1236,7 @@ func consume_bogie_impact_dust() -> Array[Dictionary]:
 			var imp: float = float(b.get("impact_dust", 0.0))
 			if imp > 0.05:
 				b["impact_dust"] = 0.0
-				var wp: Vector3 = sim.local_to_world(side_sign * (half_w + 2.8), 0.0, float(b["lz"]))
+				var wp: Vector3 = sim.local_to_world(side_sign * (half_w + 3.0), 0.0, float(b["lz"]))
 				wp.y = float(b["wheel_y"]) + 0.4
 				out.append({"pos": wp, "strength": imp})
 	return out

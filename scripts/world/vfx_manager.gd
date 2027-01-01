@@ -76,7 +76,7 @@ func spawn_explosion(pos: Vector3, scale_f: float = 1.0) -> void:
 	# 1. Animated 4x4 Cycles Explosion Flipbook
 	var mi := MeshInstance3D.new()
 	mi.mesh = _quad_mesh
-	mi.global_position = pos + Vector3(0.0, 0.8 * scale_f, 0.0)
+	mi.position = pos + Vector3(0.0, 0.8 * scale_f, 0.0)
 	mi.scale = Vector3.ONE * (4.5 * scale_f)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -101,7 +101,7 @@ func spawn_explosion(pos: Vector3, scale_f: float = 1.0) -> void:
 	# 2. Ground Shockwave Ring
 	var ring := MeshInstance3D.new()
 	ring.mesh = _quad_mesh
-	ring.global_position = pos + Vector3(0.0, 0.35, 0.0)
+	ring.position = pos + Vector3(0.0, 0.35, 0.0)
 	ring.rotation.x = -PI * 0.5
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var rmat := StandardMaterial3D.new()
@@ -139,7 +139,7 @@ func spawn_sparks(pos: Vector3, count: int = 6, scale_f: float = 1.0) -> void:
 	for _i in range(count):
 		var mi := MeshInstance3D.new()
 		mi.mesh = _quad_mesh
-		mi.global_position = pos
+		mi.position = pos
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var mat := StandardMaterial3D.new()
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
@@ -163,7 +163,7 @@ func spawn_smoke(pos: Vector3, vel: Vector3, base_scale: float = 2.6, life: floa
 		return
 	var mi := MeshInstance3D.new()
 	mi.mesh = _quad_mesh
-	mi.global_position = pos
+	mi.position = pos
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
@@ -185,7 +185,7 @@ func spawn_flash_light(pos: Vector3, col: Color, energy: float, rng: float, life
 	if _active_lights.size() >= 6:
 		return
 	var l := OmniLight3D.new()
-	l.global_position = pos
+	l.position = pos
 	l.light_color = col
 	l.light_energy = energy
 	l.omni_range = rng
@@ -274,7 +274,7 @@ func update_vfx(dt: float, sim: GameSim, crawler_rig: CrawlerRig) -> void:
 		if b["kind"] == "spark":
 			vel.y -= 18.0 * dt
 			b["vel"] = vel
-		node.global_position += vel * dt
+		node.position += vel * dt
 		var sc: float = lerpf(float(b["start_scale"]), float(b["end_scale"]), t)
 		node.scale = Vector3.ONE * sc
 		match String(b["kind"]):

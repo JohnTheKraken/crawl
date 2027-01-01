@@ -1,23 +1,28 @@
 class_name HudUI
 extends CanvasLayer
 
-## Complete Diesel-Dune Tactical HUD & Modal UI for CRAWL v2.0.0 (Godot 4.8 Forward+).
-## - v2.0.0 Colossal 4-Acre Crawler telemetry (Yellow Bow Helm Upper/Underbelly View, Belly Engine Room Alerts)
-## - Ballistic 90-Degree Blue Siege Cannon Sector & Elevation Scale Overlay
-## - Physical Corpse / Wreck Tarkov Loot Grid with instant "LOOT ALL" button
-## - Deck Architect [B], Tarkov Grid Inventory [I]/[G]/[E], Basin Radar/Engine Room/Chassis/Contracts [TAB],
-##   Trade, Armory, Smithy, Pause (with Save), and Game Over screens.
+## Complete Diesel-Dune Tactical HUD & 4-Tab Options Menu for CRAWL v2.1.0 (Godot 4.8 Forward+).
+## - Full 4-Tab Options & Settings Menu (Graphics, Audio & Footsteps, Gameplay & Camera, Controls & Manual)
+##   accessible from both Title Screen and Pause Menu [ESC]
+## - Live Tactical Flashlight [F] status indicator + optional Live FPS & Track Bogie Physics Telemetry
+## - Clean lower-sill Ballistic 90-Degree Siege Cannon HUD leaving the 3D Old-Tank Vision Slit 100% clear
+## - Physical Corpse / Wreck Tarkov Loot Grid, Deck Architect [B], Basin Radar/Engine Room/Contracts [TAB],
+##   Trade, Armory, Smithy, Pause, and Game Over screens.
 
 signal request_start_game(load_save: bool)
 signal request_resume()
 signal request_new_expedition()
 signal request_close_modal()
+signal request_open_settings()
+signal request_close_settings()
 signal request_toggle_mute()
 signal request_save_game()
 signal request_quit_game()
 
 var sim: GameSim
 var player_fps: PlayerFPS
+var settings: GameSettings
+var sound_mgr: SoundManager
 
 # Root Layers
 var _vignette: ColorRect
@@ -27,6 +32,7 @@ var _modal_backdrop: PanelContainer
 var _modal_scroll: ScrollContainer
 var _modal_body: VBoxContainer
 var _modal_title_lbl: Label
+var _modal_close_btn: Button
 var _radar_canvas: RadarCanvas
 
 # Live HUD dynamic labels/bars
@@ -46,6 +52,8 @@ var _notif_lbl: Label
 var _weather_lbl: Label
 var _backpack_lbl: Label
 var _quest_lbl: Label
+var _telemetry_box: PanelContainer
+var _telemetry_lbl: Label
 var _resources_lbl: Label
 var _reticle_lbl: Label
 var _cannon_hud_box: PanelContainer
@@ -61,6 +69,7 @@ var _station_lbl: Label
 var _vitals_bars: Dictionary = {}
 var _vitals_footer: Label
 var _weapon_lbl: Label
+var _flashlight_lbl: Label
 var _hotkey_lbl: Label
 
 # Tarkov Grid held-item selection
@@ -68,14 +77,19 @@ var held_src_id: String = "" # "pockets", "cache", "corpse", "ground", "second"
 var held_item_id: String = ""
 var held_rotated: bool = false
 
+# Options Menu active tab
+var _settings_tab: String = "graphics" # "graphics", "audio", "gameplay", "controls"
+
 var _hud_accum: float = 0.0
 var _last_modal_sig: String = ""
 var _hud_plate_tex: Texture2D = null
 var _item_icons: Dictionary = {} # kind -> Texture2D
 
-func setup(p_sim: GameSim, p_player: PlayerFPS) -> void:
+func setup(p_sim: GameSim, p_player: PlayerFPS, p_settings: GameSettings = null, p_sound: SoundManager = null) -> void:
 	sim = p_sim
 	player_fps = p_player
+	settings = p_settings
+	sound_mgr = p_sound
 	layer = 10
 	_load_2d_ui_art()
 	_build_ui_tree()
@@ -161,7 +175,7 @@ func _build_ui_tree() -> void:
 
 	var t_bg := ColorRect.new()
 	t_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	t_bg.color = Color(0.02, 0.02, 0.018, 0.44)
+	t_bg.color = Color(0.02, 0.02, 0.018, 0.42)
 	_title_panel.add_child(t_bg)
 
 	var t_center := CenterContainer.new()
@@ -169,15 +183,15 @@ func _build_ui_tree() -> void:
 	_title_panel.add_child(t_center)
 
 	var t_card := PanelContainer.new()
-	t_card.custom_minimum_size = Vector2(740, 0)
-	t_card.add_theme_stylebox_override("panel", _steel_panel_box(28, Color(0.95, 0.92, 0.88, 0.92)))
+	t_card.custom_minimum_size = Vector2(780, 0)
+	t_card.add_theme_stylebox_override("panel", _steel_panel_box(28, Color(0.95, 0.92, 0.88, 0.93)))
 	t_center.add_child(t_card)
 
 	var tv := VBoxContainer.new()
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("COLOSSAL 4-ACRE CRAWLER OVERHAUL · v2.0.0 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
+	var badge := _make_lbl("COLOSSAL 4-ACRE CRAWLER · v2.1.0 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 
@@ -185,28 +199,33 @@ func _build_ui_tree() -> void:
 	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(logo)
 
-	var sub := _make_lbl("Command a colossal 4-acre articulated tracked War-Rig from its panoramic Yellow Bow Helm (above & underbelly glass).\nMaintain your Belly Engine Room during combat & boulder impacts, man 90° Blue Siege Cannons, climb retractable boarding ladders, and physically loot every fallen foe.", 14, Color(0.84, 0.80, 0.70))
+	var sub := _make_lbl("Command a colossal 4-acre articulated tracked War-Rig from its panoramic Yellow Bow Helm (above & underbelly glass).\nWatch quad tank tracks & spoked wheels claw across the dunes, toggle your [F] Tactical Flashlight, man 90° Old-Tank Siege Cannons, maintain the Belly Engine Room, and salvage fallen foes.", 14, Color(0.84, 0.80, 0.70))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(sub)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 16)
+	btn_row.add_theme_constant_override("separation", 14)
 	tv.add_child(btn_row)
 
 	var start_btn := _make_btn("  BOARD THE CRAWLER  ", Color(0.90, 0.62, 0.22))
-	start_btn.custom_minimum_size = Vector2(240, 48)
+	start_btn.custom_minimum_size = Vector2(225, 48)
 	start_btn.pressed.connect(func(): request_start_game.emit(false))
 	btn_row.add_child(start_btn)
 
 	if FileAccess.file_exists(GameSim.SAVE_PATH):
-		var cont_btn := _make_btn("  CONTINUE SAVED EXPEDITION  ", Color(0.42, 0.74, 0.46))
-		cont_btn.custom_minimum_size = Vector2(260, 48)
+		var cont_btn := _make_btn("  CONTINUE EXPEDITION  ", Color(0.42, 0.74, 0.46))
+		cont_btn.custom_minimum_size = Vector2(235, 48)
 		cont_btn.pressed.connect(func(): request_start_game.emit(true))
 		btn_row.add_child(cont_btn)
 
-	var hints := _make_lbl("[WASD] Move/Climb · [E] Interact/Loot/Helm/Ladders · [C in Helm] Underbelly Glass View · [F] Repair/Weld · [B] Deck Architect · [G] Drop Pack · [I] Grid · [TAB] Radar", 12, Color(0.68, 0.64, 0.54))
+	var opt_btn := _make_btn("  OPTIONS & SETTINGS  ", Color(0.38, 0.72, 0.94))
+	opt_btn.custom_minimum_size = Vector2(215, 48)
+	opt_btn.pressed.connect(func(): request_open_settings.emit())
+	btn_row.add_child(opt_btn)
+
+	var hints := _make_lbl("[WASD] Move/Climb · [F] Tactical Flashlight · [E] Interact/Loot/Helm/Ladders/Weld/Repair · [C in Helm] Underbelly View · [B] Deck Architect · [I] Grid · [TAB] Radar", 12, Color(0.68, 0.64, 0.54))
 	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hints.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(hints)
@@ -283,7 +302,7 @@ func _build_ui_tree() -> void:
 	_boss_bar.show_percentage = false
 	boss_v.add_child(_boss_bar)
 
-	# Top-Left Stack (Weather, Wind, Backpack, Quest, Notifications)
+	# Top-Left Stack (Weather, Wind, Backpack, Quest, Optional Telemetry, Notifications)
 	var top_l := VBoxContainer.new()
 	top_l.offset_left = 16; top_l.offset_top = 16; top_l.custom_minimum_size = Vector2(310, 0)
 	top_l.add_theme_constant_override("separation", 6)
@@ -310,6 +329,13 @@ func _build_ui_tree() -> void:
 	_quest_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	q_card.add_child(_quest_lbl)
 
+	_telemetry_box = PanelContainer.new()
+	_telemetry_box.visible = false
+	_telemetry_box.add_theme_stylebox_override("panel", _style_box(Color(0.03, 0.05, 0.06, 0.88), Color(0.36, 0.76, 0.92, 0.80), 1, 4, 7))
+	top_l.add_child(_telemetry_box)
+	_telemetry_lbl = _make_lbl("", 11, Color(0.66, 0.90, 0.98))
+	_telemetry_box.add_child(_telemetry_lbl)
+
 	_notif_lbl = _make_lbl("", 13, Color(0.90, 0.78, 0.52))
 	_notif_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top_l.add_child(_notif_lbl)
@@ -332,30 +358,31 @@ func _build_ui_tree() -> void:
 	_reticle_lbl = _make_lbl("+", 24, Color(1.0, 0.96, 0.85, 0.85))
 	ret_c.add_child(_reticle_lbl)
 
-	# Ballistic 90-Degree Siege Cannon Traverse & Elevation Scale HUD (visible only when manning Cannon!)
+	# Lower-Sill Ballistic 90-Degree Siege Cannon Traverse & Elevation Scale HUD
+	# Positioned below the 3D bolted tank vision-slit window so the gunner's viewport is 100% unobstructed!
 	_cannon_hud_box = PanelContainer.new()
 	_cannon_hud_box.visible = false
-	_cannon_hud_box.anchor_left = 0.36; _cannon_hud_box.anchor_right = 0.64
-	_cannon_hud_box.anchor_top = 0.68; _cannon_hud_box.anchor_bottom = 0.68
-	_cannon_hud_box.offset_top = -12; _cannon_hud_box.offset_bottom = 76
-	_cannon_hud_box.add_theme_stylebox_override("panel", _style_box(Color(0.05, 0.06, 0.09, 0.86), Color(0.66, 0.32, 0.88, 0.90), 2, 4, 8))
+	_cannon_hud_box.anchor_left = 0.35; _cannon_hud_box.anchor_right = 0.65
+	_cannon_hud_box.anchor_top = 0.78; _cannon_hud_box.anchor_bottom = 0.78
+	_cannon_hud_box.offset_top = 0; _cannon_hud_box.offset_bottom = 78
+	_cannon_hud_box.add_theme_stylebox_override("panel", _style_box(Color(0.04, 0.05, 0.07, 0.84), Color(0.66, 0.32, 0.88, 0.88), 2, 4, 8))
 	_cannon_hud_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(_cannon_hud_box)
 	var chv := VBoxContainer.new()
 	chv.add_theme_constant_override("separation", 4)
 	_cannon_hud_box.add_child(chv)
-	_cannon_arc_lbl = _make_lbl("90° SECTOR TRAVERSE: 0°  |  ELEVATION: +3°", 12, Color(0.86, 0.68, 1.0))
+	_cannon_arc_lbl = _make_lbl("TANK TURRET 90° SECTOR: 0°  |  ELEVATION: +3°", 12, Color(0.88, 0.72, 1.0))
 	_cannon_arc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	chv.add_child(_cannon_arc_lbl)
 	_cannon_yaw_bar = ProgressBar.new()
-	_cannon_yaw_bar.custom_minimum_size = Vector2(280, 10)
+	_cannon_yaw_bar.custom_minimum_size = Vector2(280, 9)
 	_cannon_yaw_bar.show_percentage = false
 	var y_fill := StyleBoxFlat.new()
 	y_fill.bg_color = Color(0.62, 0.28, 0.88)
 	_cannon_yaw_bar.add_theme_stylebox_override("fill", y_fill)
 	chv.add_child(_cannon_yaw_bar)
 	_cannon_elev_bar = ProgressBar.new()
-	_cannon_elev_bar.custom_minimum_size = Vector2(280, 10)
+	_cannon_elev_bar.custom_minimum_size = Vector2(280, 9)
 	_cannon_elev_bar.show_percentage = false
 	var e_fill := StyleBoxFlat.new()
 	e_fill.bg_color = Color(0.28, 0.64, 0.96)
@@ -366,7 +393,7 @@ func _build_ui_tree() -> void:
 	var cb := VBoxContainer.new()
 	cb.anchor_left = 0.24; cb.anchor_right = 0.76
 	cb.anchor_top = 1.0; cb.anchor_bottom = 1.0
-	cb.offset_top = -175; cb.offset_bottom = -18
+	cb.offset_top = -175; cb.offset_bottom = -16
 	cb.alignment = BoxContainer.ALIGNMENT_END
 	cb.add_theme_constant_override("separation", 8)
 	cb.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -393,7 +420,7 @@ func _build_ui_tree() -> void:
 	_build_bar.custom_minimum_size = Vector2(360, 14)
 	bsv.add_child(_build_bar)
 
-	_station_lbl = _make_lbl("", 14, Color(0.90, 0.74, 0.36))
+	_station_lbl = _make_lbl("", 13, Color(0.90, 0.74, 0.36))
 	_station_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cb.add_child(_station_lbl)
 
@@ -439,20 +466,24 @@ func _build_ui_tree() -> void:
 	_vitals_footer = _make_lbl("", 12, Color(0.76, 0.72, 0.60))
 	v_box.add_child(_vitals_footer)
 
-	# Bottom-Right Weapon & Hotkeys
+	# Bottom-Right Weapon, Tactical Flashlight [F] & Hotkeys
 	var bot_r := PanelContainer.new()
 	bot_r.anchor_left = 1.0; bot_r.anchor_right = 1.0
 	bot_r.anchor_top = 1.0; bot_r.anchor_bottom = 1.0
-	bot_r.offset_left = -368; bot_r.offset_right = -16; bot_r.offset_top = -132; bot_r.offset_bottom = -16
+	bot_r.offset_left = -384; bot_r.offset_right = -16; bot_r.offset_top = -152; bot_r.offset_bottom = -16
 	bot_r.add_theme_stylebox_override("panel", _steel_panel_box(12, Color(0.95, 0.92, 0.86, 0.90)))
 	bot_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live_hud.add_child(bot_r)
 	var wrv := VBoxContainer.new()
+	wrv.add_theme_constant_override("separation", 3)
 	bot_r.add_child(wrv)
 	_weapon_lbl = _make_lbl("SCRAP CARBINE  12 / 48", 17, Color(0.92, 0.78, 0.48))
 	_weapon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wrv.add_child(_weapon_lbl)
-	_hotkey_lbl = _make_lbl("[1-4] Weapons · [R] Reload · [Q] Drink · [C] Eat/Helm View · [X] Medkit\n[G] Drop Pack · [I] Grid · [B] Build · [V] Drive · [TAB] Radar/Engine", 11, Color(0.68, 0.64, 0.54))
+	_flashlight_lbl = _make_lbl("☾ TACTICAL FLASHLIGHT [F]: OFF", 12, Color(0.62, 0.60, 0.54))
+	_flashlight_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	wrv.add_child(_flashlight_lbl)
+	_hotkey_lbl = _make_lbl("[F] Flashlight · [1-4] Weapons · [R] Reload · [Q] Drink · [C] Eat/View · [X] Medkit\n[E] Interact · [T] Field Weld · [G] Drop Pack · [I] Grid · [B] Build · [TAB] Radar", 11, Color(0.68, 0.64, 0.54))
 	_hotkey_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wrv.add_child(_hotkey_lbl)
 
@@ -471,9 +502,14 @@ func _build_ui_tree() -> void:
 	_modal_title_lbl = _make_lbl("MODAL", 22, Color(0.92, 0.76, 0.38))
 	_modal_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mhdr.add_child(_modal_title_lbl)
-	var close_btn := _make_btn("CLOSE [ESC]", Color(0.78, 0.30, 0.20))
-	close_btn.pressed.connect(func(): request_close_modal.emit())
-	mhdr.add_child(close_btn)
+	_modal_close_btn = _make_btn("CLOSE [ESC]", Color(0.78, 0.30, 0.20))
+	_modal_close_btn.pressed.connect(func():
+		if sim != null and sim.mode == "settings":
+			request_close_settings.emit()
+		else:
+			request_close_modal.emit()
+	)
+	mhdr.add_child(_modal_close_btn)
 
 	_modal_scroll = ScrollContainer.new()
 	_modal_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -506,10 +542,12 @@ func update_ui(dt: float) -> void:
 		_hud_accum = 0.0
 		_refresh_live_hud()
 
-	var is_modal: bool = sim.mode in ["build", "inventory", "ledger", "trade", "armory", "smithy", "paused", "gameover"]
+	var is_modal: bool = sim.mode in ["build", "inventory", "ledger", "trade", "armory", "smithy", "paused", "settings", "gameover"]
 	_modal_backdrop.visible = is_modal
 	if is_modal:
 		_position_modal_rect()
+		if _modal_close_btn != null:
+			_modal_close_btn.text = "BACK [ESC]" if sim.mode == "settings" else "CLOSE [ESC]"
 		var sig: String = _compute_modal_signature()
 		if sig != _last_modal_sig:
 			_last_modal_sig = sig
@@ -524,8 +562,11 @@ func _position_modal_rect() -> void:
 		_modal_backdrop.anchor_left = 0.58; _modal_backdrop.anchor_right = 0.99
 		_modal_backdrop.anchor_top = 0.03; _modal_backdrop.anchor_bottom = 0.97
 	elif sim.mode == "paused" or sim.mode == "gameover":
-		_modal_backdrop.anchor_left = 0.30; _modal_backdrop.anchor_right = 0.70
-		_modal_backdrop.anchor_top = 0.18; _modal_backdrop.anchor_bottom = 0.82
+		_modal_backdrop.anchor_left = 0.29; _modal_backdrop.anchor_right = 0.71
+		_modal_backdrop.anchor_top = 0.14; _modal_backdrop.anchor_bottom = 0.86
+	elif sim.mode == "settings":
+		_modal_backdrop.anchor_left = 0.11; _modal_backdrop.anchor_right = 0.89
+		_modal_backdrop.anchor_top = 0.06; _modal_backdrop.anchor_bottom = 0.94
 	else:
 		_modal_backdrop.anchor_left = 0.08; _modal_backdrop.anchor_right = 0.92
 		_modal_backdrop.anchor_top = 0.06; _modal_backdrop.anchor_bottom = 0.94
@@ -533,8 +574,30 @@ func _position_modal_rect() -> void:
 	_modal_backdrop.offset_top = 0; _modal_backdrop.offset_bottom = 0
 
 func _compute_modal_signature() -> String:
-	return "%s|%d|%d|%d|%d|%d|%s|%s|%d|%d|%s|%s|%s|%d|%d|%s|%d|%d" % [
-		sim.mode, int(sim.crawler["scrap"]), int(sim.crawler["credits"]), int(sim.crawler["tier"]),
+	var set_sig: String = _settings_tab
+	if sim.mode == "settings" and settings != null:
+		# Include discrete toggle/choice states only (never continuous HSlider floats so slider drags stay smooth!)
+		set_sig += "|%s|%d|%s|%s|%d|%s|%s|%s|%s|%s|%s|%s|%.0f|%s|%s|%s|%s" % [
+			String(settings.get_val("quality_preset", "High")),
+			int(settings.get_val("window_mode", 0)),
+			str(bool(settings.get_val("vsync", true))),
+			"%.2f" % float(settings.get_val("render_scale", 1.0)),
+			int(settings.get_val("msaa", 1)),
+			str(bool(settings.get_val("fxaa", true))),
+			str(bool(settings.get_val("sdfgi", true))),
+			str(bool(settings.get_val("volumetric_fog", true))),
+			str(bool(settings.get_val("ssao", true))),
+			str(bool(settings.get_val("ssil", true))),
+			str(bool(settings.get_val("ssr", true))),
+			str(bool(settings.get_val("bloom", true))),
+			float(settings.get_val("shadow_distance", 380.0)),
+			str(bool(settings.get_val("bass_boost", true))),
+			str(bool(settings.get_val("muted", false))),
+			str(bool(settings.get_val("invert_y", false))),
+			str(bool(settings.get_val("show_fps_telemetry", false))),
+		]
+	return "%s|%s|%d|%d|%d|%d|%d|%s|%s|%d|%d|%s|%s|%s|%d|%d|%s|%d|%d" % [
+		sim.mode, set_sig, int(sim.crawler["scrap"]), int(sim.crawler["credits"]), int(sim.crawler["tier"]),
 		sim.modules.size(), sim.deployed_backpacks.size(),
 		String(sim.crawler["fuel_mode"]), str(sim.selected_plot), sim.selected_rotation,
 		int(sim.player["ammo"]), String(sim.player["weapon"]), String(sim.player["armor"]),
@@ -561,6 +624,8 @@ func _refresh_live_hud() -> void:
 	var loc_txt: String = "ON FOOT · %dm FROM RIG" % int(dist_rig)
 	if sim.mode == "helm":
 		loc_txt = "YELLOW HELM · UNDERBELLY CUPOLA" if String(sim.player.get("helm_view_mode", "upper")) == "lower" else "YELLOW HELM · UPPER BRIDGE"
+	elif sim.mode == "cannon":
+		loc_txt = "ARMORED TANK SIEGE TURRET"
 	elif String(sim.player.get("on_ladder_id", "")) != "":
 		loc_txt = "CLIMBING BOARDING LADDER"
 	elif bool(sim.player.get("in_belly", false)):
@@ -647,6 +712,19 @@ func _refresh_live_hud() -> void:
 			break
 	_quest_lbl.text = q_txt
 
+	# Optional Live FPS & Quad-Track Physics Telemetry
+	var show_tel: bool = settings != null and bool(settings.get_val("show_fps_telemetry", false))
+	_telemetry_box.visible = show_tel
+	if show_tel:
+		var fps: int = int(Engine.get_frames_per_second())
+		var gb: int = int(sim.crawler.get("grounded_bogies", 0))
+		var tb: int = int(sim.crawler.get("total_bogies", 20))
+		var tl: float = float(sim.crawler.get("track_travel_left", 0.0))
+		var tr: float = float(sim.crawler.get("track_travel_right", 0.0))
+		var p_deg: float = rad_to_deg(float(sim.crawler.get("pitch", 0.0)))
+		var r_deg: float = rad_to_deg(float(sim.crawler.get("roll", 0.0)))
+		_telemetry_lbl.text = "FPS: %d  ·  TRACK WHEELS ON SAND: %d/%d\nTRACK TRAVEL: L %.1fm | R %.1fm  ·  PITCH %+.1f° | ROLL %+.1f°" % [fps, gb, tb, tl, tr, p_deg, r_deg]
+
 	# Notifications
 	var n_lines: PackedStringArray = []
 	for n in sim.notifications:
@@ -668,9 +746,9 @@ func _refresh_live_hud() -> void:
 		("   SOLAR: %d (%d%%)" % [solar_n, int(100.0 * float(sim.crawler["solar_charge"]) / maxf(1.0, float(sim.crawler["max_solar_charge"])))]) if solar_n > 0 else "",
 	]
 
-	# Reticle & Ballistic 90-Degree Blue Siege Cannon Overlay
-	_reticle_lbl.text = "◎" if sim.mode == "cannon" else "+"
-	_reticle_lbl.add_theme_color_override("font_color", Color(1.0, 0.25, 0.15) if float(sim.player["hit_flash"]) > 0.0 else Color(1.0, 0.96, 0.85, 0.85))
+	# Reticle & Lower-Sill Ballistic 90-Degree Siege Cannon Overlay
+	_reticle_lbl.text = "— ⊕ —" if sim.mode == "cannon" else "+"
+	_reticle_lbl.add_theme_color_override("font_color", Color(1.0, 0.25, 0.15) if float(sim.player["hit_flash"]) > 0.0 else Color(1.0, 0.96, 0.85, 0.88))
 	_cannon_hud_box.visible = (sim.mode == "cannon")
 	if _cannon_hud_box.visible:
 		var yaw_deg: float = -rad_to_deg(player_fps.cannon_yaw)
@@ -679,7 +757,7 @@ func _refresh_live_hud() -> void:
 		var p_min_d: float = rad_to_deg(GameData.CANNON_MIN_PITCH_RAD)
 		var p_max_d: float = rad_to_deg(GameData.CANNON_MAX_PITCH_RAD)
 		var stop_warn: String = " [SECTOR STOP]" if abs(yaw_deg) >= yaw_max_d - 1.5 else ""
-		_cannon_arc_lbl.text = "90° NODE ARC: %+0.0f° (±45°)%s   |   ELEV: %+0.0f°" % [yaw_deg, stop_warn, pitch_deg]
+		_cannon_arc_lbl.text = "TANK VIEWPORT · 90° ARC: %+0.0f° (±45°)%s   |   ELEV: %+0.0f°" % [yaw_deg, stop_warn, pitch_deg]
 		_cannon_yaw_bar.min_value = -yaw_max_d
 		_cannon_yaw_bar.max_value = yaw_max_d
 		_cannon_yaw_bar.value = yaw_deg
@@ -729,11 +807,11 @@ func _refresh_live_hud() -> void:
 
 	if sim.mode == "helm":
 		var vtag: String = "UNDERBELLY GLASS" if String(sim.player.get("helm_view_mode", "upper")) == "lower" else "UPPER BRIDGE"
-		_station_lbl.text = "HELM SEAT (%s) · [W/S] Throttle · [A/D] Steer · [C] Toggle Above/Underbelly View · [V] Drive · [H] Horn · [E/ESC] Stand" % vtag
+		_station_lbl.text = "HELM SEAT (%s) · [W/S] Throttle · [A/D] Steer · [C] Above/Underbelly View · [F] Flashlight · [V] Drive · [H] Horn · [E/ESC] Stand" % vtag
 	elif sim.mode == "cannon":
-		_station_lbl.text = "BLUE SIEGE CANNON (90° SECTOR BOUND) · [Mouse] Aim · [LMB] Fire 155mm HE Shell · [E/ESC] Dismount"
+		_station_lbl.text = "ARMORED TANK TURRET · [Mouse] Aim Out Vision Slit · [LMB] Fire 155mm HE · [F] Flashlight · [E/ESC] Exit"
 	elif not player_fps.pointer_locked:
-		_station_lbl.text = "Click anywhere to lock mouse look · [ESC] Pause"
+		_station_lbl.text = "Click anywhere to lock mouse look · [ESC] Pause & Options"
 	else:
 		_station_lbl.text = ""
 
@@ -753,13 +831,17 @@ func _refresh_live_hud() -> void:
 	var armor_spec: Dictionary = GameData.ARMOR_SPECS[sim.player["armor"]]
 	_vitals_footer.text = "ARMOR: %s (%d%% DR) · MEDKITS [X]: %d · %d Cr" % [String(armor_spec["name"]), int(round(float(armor_spec["dr"]) * 100.0)), int(sim.player["medkits"]), int(sim.crawler["credits"])]
 
-	# Weapon Display
+	# Weapon & Tactical Flashlight Display
 	if sim.mode == "cannon":
 		_weapon_lbl.text = "BLUE SIEGE CANNON   ∞ / 155mm HE"
 	else:
 		var wspec: Dictionary = GameData.WEAPON_SPECS[sim.player["weapon"]]
 		var rel_s: String = " [RELOADING...]" if float(sim.player["reload_timer"]) > 0.0 else ""
 		_weapon_lbl.text = "%s   %d / %d%s" % [String(wspec["name"]).to_upper(), int(sim.player["mag_ammo"]), int(sim.player["ammo"]), rel_s]
+
+	var fl_on: bool = bool(sim.player.get("flashlight_on", false))
+	_flashlight_lbl.text = "☀ TACTICAL FLASHLIGHT [F]: ON" if fl_on else "☾ TACTICAL FLASHLIGHT [F]: OFF"
+	_flashlight_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42) if fl_on else Color(0.62, 0.60, 0.54))
 
 func _set_vital(key: String, cur: float, mx: float, title: String) -> void:
 	var item: Dictionary = _vitals_bars[key]
@@ -786,6 +868,7 @@ func _rebuild_modal_contents() -> void:
 		"armory": _build_armory_modal()
 		"smithy": _build_smithy_modal()
 		"paused": _build_pause_modal()
+		"settings": _build_settings_modal()
 		"gameover": _build_gameover_modal()
 
 func _build_architect_modal() -> void:
@@ -817,6 +900,10 @@ func _build_architect_modal() -> void:
 			var cc := c; var rr := r
 			b.pressed.connect(func():
 				sim.selected_plot = Vector2i(cc, rr)
+				if cc == 0 and rr == 0: sim.selected_rotation = 0
+				elif cc == 0 and rr == rows - 1: sim.selected_rotation = 1
+				elif cc == cols - 1 and rr == rows - 1: sim.selected_rotation = 2
+				elif cc == cols - 1 and rr == 0: sim.selected_rotation = 3
 				force_refresh_modal()
 			)
 			grid.add_child(b)
@@ -1313,9 +1400,12 @@ func _build_smithy_modal() -> void:
 
 func _build_pause_modal() -> void:
 	_modal_title_lbl.text = "EXPEDITION PAUSED"
+	var fl_state: String = "ON" if bool(sim.player.get("flashlight_on", false)) else "OFF"
+	_modal_body.add_child(_make_lbl("Day %d  ·  4-Acre Crawler Hull %d/%d  ·  Tactical Flashlight [F]: %s" % [sim.days_elapsed, int(sim.crawler["hull"]), int(sim.crawler["max_hull"]), fl_state], 13, Color(0.86, 0.80, 0.68)))
 	for entry in [
-		["RESUME CRAWL", func(): request_resume.emit(), Color(0.38, 0.90, 0.54)],
-		["SAVE EXPEDITION TO DISK", func(): request_save_game.emit(), Color(0.94, 0.72, 0.24)],
+		["RESUME CRAWL [ESC]", func(): request_resume.emit(), Color(0.38, 0.90, 0.54)],
+		["OPTIONS & SETTINGS (GRAPHICS · AUDIO · GAMEPLAY · CONTROLS)", func(): request_open_settings.emit(), Color(0.38, 0.74, 0.96)],
+		["SAVE EXPEDITION TO DISK [F5]", func(): request_save_game.emit(), Color(0.94, 0.72, 0.24)],
 		["TOGGLE AUDIO MUTE [M]", func(): request_toggle_mute.emit(), Color(0.46, 0.74, 0.92)],
 		["START NEW EXPEDITION", func(): request_new_expedition.emit(), Color(0.92, 0.44, 0.22)],
 		["QUIT TO DESKTOP", func(): request_quit_game.emit(), Color(0.86, 0.24, 0.20)],
@@ -1324,6 +1414,320 @@ func _build_pause_modal() -> void:
 		b.custom_minimum_size = Vector2(0, 44)
 		b.pressed.connect(entry[1])
 		_modal_body.add_child(b)
+
+# ─── Full 4-Tab Options & Settings Menu ───────────────────────────────────────
+
+func _build_settings_modal() -> void:
+	_modal_title_lbl.text = "OPTIONS & SYSTEM CONFIGURATION"
+	if settings == null:
+		_modal_body.add_child(_make_lbl("Settings engine unavailable.", 14))
+		return
+
+	# Top 4-Tab Selector Bar
+	var tab_bar := HBoxContainer.new()
+	tab_bar.add_theme_constant_override("separation", 8)
+	_modal_body.add_child(tab_bar)
+
+	for tdef in [
+		["graphics", "GRAPHICS & DISPLAY"],
+		["audio", "AUDIO & FOOTSTEPS"],
+		["gameplay", "GAMEPLAY & CAMERA"],
+		["controls", "CONTROLS & MANUAL"],
+	]:
+		var tid: String = tdef[0]
+		var active: bool = (_settings_tab == tid)
+		var tb := _make_btn(tdef[1] + (" ★" if active else ""), Color(1.0, 0.80, 0.26) if active else Color(0.42, 0.38, 0.32))
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 40)
+		tb.pressed.connect(func():
+			_settings_tab = tid
+			if sound_mgr != null:
+				sound_mgr.play_sfx("ui_hit", -7.0)
+			force_refresh_modal()
+		)
+		tab_bar.add_child(tb)
+
+	var content_card := PanelContainer.new()
+	content_card.add_theme_stylebox_override("panel", _style_box(Color(0.055, 0.056, 0.048, 0.94), Color(0.68, 0.50, 0.24, 0.65), 1, 5, 14))
+	_modal_body.add_child(content_card)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 10)
+	content_card.add_child(cv)
+
+	match _settings_tab:
+		"graphics": _populate_graphics_settings(cv)
+		"audio": _populate_audio_settings(cv)
+		"gameplay": _populate_gameplay_settings(cv)
+		"controls": _populate_controls_manual(cv)
+
+	# Persistent Footer Actions
+	var ftr := HBoxContainer.new()
+	ftr.add_theme_constant_override("separation", 12)
+	_modal_body.add_child(ftr)
+
+	var rst_b := _make_btn("RESET ALL OPTIONS TO DEFAULTS", Color(0.88, 0.42, 0.22))
+	rst_b.custom_minimum_size = Vector2(260, 40)
+	rst_b.pressed.connect(func():
+		settings.reset_to_defaults(true)
+		if sound_mgr != null:
+			sound_mgr.play_sfx("ui_build", -6.0)
+		force_refresh_modal()
+	)
+	ftr.add_child(rst_b)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ftr.add_child(spacer)
+
+	var done_b := _make_btn("APPLY & BACK [ESC]", Color(0.38, 0.88, 0.52))
+	done_b.custom_minimum_size = Vector2(220, 40)
+	done_b.pressed.connect(func(): request_close_settings.emit())
+	ftr.add_child(done_b)
+
+func _add_settings_slider_row(
+	parent: VBoxContainer, label_txt: String, key: String,
+	min_v: float, max_v: float, step_v: float, fmt_mode: String
+) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+
+	var lbl := _make_lbl(label_txt, 14, Color(0.92, 0.88, 0.78))
+	lbl.custom_minimum_size = Vector2(310, 0)
+	row.add_child(lbl)
+
+	var cur_v: float = float(settings.get_val(key, min_v))
+	var slider := HSlider.new()
+	slider.min_value = min_v
+	slider.max_value = max_v
+	slider.step = step_v
+	slider.value = cur_v
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size = Vector2(200, 26)
+	row.add_child(slider)
+
+	var val_lbl := _make_lbl(_format_slider_val(cur_v, fmt_mode), 14, Color(1.0, 0.82, 0.36))
+	val_lbl.custom_minimum_size = Vector2(78, 0)
+	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(val_lbl)
+
+	slider.value_changed.connect(func(v: float):
+		val_lbl.text = _format_slider_val(v, fmt_mode)
+		settings.set_val(key, v, false)
+	)
+
+func _format_slider_val(v: float, fmt_mode: String) -> String:
+	match fmt_mode:
+		"deg": return "%d°" % int(round(v))
+		"mult": return "%.2f×" % v
+		_: return "%d%%" % int(round(v * 100.0))
+
+func _add_settings_choice_row(parent: VBoxContainer, label_txt: String, key: String, choices: Array, mark_gfx: bool = true) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+
+	var lbl := _make_lbl(label_txt, 14, Color(0.92, 0.88, 0.78))
+	lbl.custom_minimum_size = Vector2(270, 0)
+	row.add_child(lbl)
+
+	var cur_v: Variant = settings.get_val(key)
+	for ch in choices:
+		var c_val: Variant = ch[0]
+		var c_txt: String = ch[1]
+		var active: bool = (typeof(cur_v) == TYPE_FLOAT and typeof(c_val) == TYPE_FLOAT and is_equal_approx(float(cur_v), float(c_val))) or (str(cur_v) == str(c_val))
+		var b := _make_btn(c_txt + (" ★" if active else ""), Color(1.0, 0.78, 0.24) if active else Color(0.42, 0.38, 0.32))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var set_v: Variant = c_val
+		b.pressed.connect(func():
+			settings.set_val(key, set_v, mark_gfx)
+			if sound_mgr != null:
+				sound_mgr.play_sfx("ui_hit", -7.0)
+			force_refresh_modal()
+		)
+		row.add_child(b)
+
+func _make_toggle_chip(label_txt: String, key: String, mark_gfx: bool = true) -> Button:
+	var cur: bool = bool(settings.get_val(key, false))
+	var b := _make_btn("%s: %s" % [label_txt, "ON" if cur else "OFF"], Color(0.38, 0.88, 0.52) if cur else Color(0.50, 0.38, 0.30))
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 36)
+	b.pressed.connect(func():
+		settings.set_val(key, not cur, mark_gfx)
+		if sound_mgr != null:
+			sound_mgr.play_sfx("ui_hit", -7.0)
+		force_refresh_modal()
+	)
+	return b
+
+func _populate_graphics_settings(cv: VBoxContainer) -> void:
+	var cur_preset: String = String(settings.get_val("quality_preset", "High"))
+	cv.add_child(_make_lbl("GODOT 4.8 FORWARD+ RENDERING & DISPLAY  (Current Profile: %s)" % cur_preset.to_upper(), 15, Color(1.0, 0.80, 0.34)))
+
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 8)
+	cv.add_child(prow)
+	var plbl := _make_lbl("Overall Quality Preset", 14, Color(0.92, 0.88, 0.78))
+	plbl.custom_minimum_size = Vector2(270, 0)
+	prow.add_child(plbl)
+	for p_name in ["Low", "Medium", "High", "Ultra"]:
+		var act: bool = (cur_preset == p_name)
+		var pb := _make_btn(p_name.to_upper() + (" ★" if act else ""), Color(1.0, 0.80, 0.24) if act else Color(0.42, 0.38, 0.32))
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var pn: String = String(p_name)
+		pb.pressed.connect(func():
+			settings.apply_quality_preset(pn)
+			if sound_mgr != null:
+				sound_mgr.play_sfx("ui_build", -6.5)
+			force_refresh_modal()
+		)
+		prow.add_child(pb)
+
+	_add_settings_choice_row(cv, "Display Window Mode", "window_mode", [
+		[0, "Windowed"], [1, "Borderless"], [2, "Fullscreen"],
+	], false)
+
+	_add_settings_slider_row(cv, "Scene Brightness & HDR Exposure", "brightness", 0.65, 1.65, 0.02, "pct")
+
+	_add_settings_choice_row(cv, "3D Render Resolution Scale", "render_scale", [
+		[0.75, "75% (Fast)"], [0.85, "85% (Balanced)"], [1.00, "100% (Native)"],
+	], true)
+
+	_add_settings_choice_row(cv, "3D Multisample Anti-Aliasing", "msaa", [
+		[0, "MSAA Off"], [1, "2× MSAA"], [2, "4× MSAA"],
+	], true)
+
+	_add_settings_choice_row(cv, "Directional Sun Shadow Range", "shadow_distance", [
+		[160.0, "160m (Low)"], [260.0, "260m (Med)"], [380.0, "380m (High)"], [520.0, "520m (Ultra)"],
+	], true)
+
+	cv.add_child(_make_lbl("FORWARD+ LIGHTING & POST-PROCESSING FEATURES", 14, Color(0.96, 0.78, 0.34)))
+	var tgrid := GridContainer.new()
+	tgrid.columns = 2
+	tgrid.add_theme_constant_override("h_separation", 10)
+	tgrid.add_theme_constant_override("v_separation", 8)
+	cv.add_child(tgrid)
+
+	tgrid.add_child(_make_toggle_chip("Vertical Sync (V-Sync)", "vsync", false))
+	tgrid.add_child(_make_toggle_chip("Screen-Space Post FXAA", "fxaa", true))
+	tgrid.add_child(_make_toggle_chip("SDFGI Real-Time Global Illumination", "sdfgi", true))
+	tgrid.add_child(_make_toggle_chip("Volumetric Haboob Dust Fog", "volumetric_fog", true))
+	tgrid.add_child(_make_toggle_chip("SSAO Ambient Contact Shadows", "ssao", true))
+	tgrid.add_child(_make_toggle_chip("SSIL Indirect Bounce Lighting", "ssil", true))
+	tgrid.add_child(_make_toggle_chip("SSR Armored Steel Reflections", "ssr", true))
+	tgrid.add_child(_make_toggle_chip("ACES Filmic HDR Glow & Bloom", "bloom", true))
+
+func _populate_audio_settings(cv: VBoxContainer) -> void:
+	cv.add_child(_make_lbl("REAL RECORDED AUDIO MIXER & SAND FOOTSTEP ATTENUATION", 15, Color(1.0, 0.80, 0.34)))
+	cv.add_child(_make_lbl("Desert sand footsteps have been hushed by -10 dB at baseline and can be tuned independently below.", 12, Color(0.76, 0.72, 0.62)))
+
+	_add_settings_slider_row(cv, "Master Output Volume", "master_volume", 0.0, 1.25, 0.02, "pct")
+	_add_settings_slider_row(cv, "Weapons, Cannons & Combat SFX", "sfx_volume", 0.0, 1.25, 0.02, "pct")
+	_add_settings_slider_row(cv, "Footsteps Volume (Desert Sand & Steel Deck)", "footsteps_volume", 0.0, 1.25, 0.02, "pct")
+	_add_settings_slider_row(cv, "Crawler V16 Diesel Engine & Track Rumble", "engine_volume", 0.0, 1.25, 0.02, "pct")
+	_add_settings_slider_row(cv, "Desert Wind & Haboob Dust Storm", "wind_volume", 0.0, 1.25, 0.02, "pct")
+
+	var eq_row := HBoxContainer.new()
+	eq_row.add_theme_constant_override("separation", 10)
+	cv.add_child(eq_row)
+	eq_row.add_child(_make_toggle_chip("Analog Low-Shelf Bass Warmth EQ (+4.5 dB)", "bass_boost", false))
+	eq_row.add_child(_make_toggle_chip("Mute All Audio Output [M]", "muted", false))
+
+	cv.add_child(_make_lbl("LIVE AUDIO TEST BENCH", 14, Color(0.96, 0.78, 0.34)))
+	var test_row := HBoxContainer.new()
+	test_row.add_theme_constant_override("separation", 10)
+	cv.add_child(test_row)
+
+	var t_sand := _make_btn("▶ TEST SAND FOOTSTEP", Color(0.86, 0.66, 0.28))
+	t_sand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_sand.pressed.connect(func():
+		if sound_mgr != null:
+			sound_mgr.play_footstep(false)
+	)
+	test_row.add_child(t_sand)
+
+	var t_metal := _make_btn("▶ TEST STEEL DECK FOOTSTEP", Color(0.56, 0.74, 0.86))
+	t_metal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_metal.pressed.connect(func():
+		if sound_mgr != null:
+			sound_mgr.play_footstep(true)
+	)
+	test_row.add_child(t_metal)
+
+	var t_gun := _make_btn("▶ TEST CARBINE SHOT", Color(0.90, 0.46, 0.24))
+	t_gun.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_gun.pressed.connect(func():
+		if sound_mgr != null:
+			sound_mgr.play_sfx("weapon_carbine", -4.0, 0.03)
+	)
+	test_row.add_child(t_gun)
+
+func _populate_gameplay_settings(cv: VBoxContainer) -> void:
+	cv.add_child(_make_lbl("FIRST-PERSON OPTICS, TACTICAL FLASHLIGHT & TURRET CONTROLS", 15, Color(1.0, 0.80, 0.34)))
+
+	_add_settings_slider_row(cv, "First-Person Field of View (FOV)", "fov", 60.0, 105.0, 1.0, "deg")
+	_add_settings_slider_row(cv, "On-Foot & Helm Look Sensitivity", "mouse_sensitivity", 0.25, 2.50, 0.05, "pct")
+	_add_settings_slider_row(cv, "Blue Siege Cannon Aim Sensitivity", "cannon_sensitivity", 0.25, 2.50, 0.05, "pct")
+	_add_settings_slider_row(cv, "Tactical Flashlight [F] Beam Intensity", "flashlight_power", 0.40, 1.80, 0.05, "pct")
+	_add_settings_slider_row(cv, "Camera Shake (Boulder Impacts & Recoil)", "camera_shake", 0.0, 1.50, 0.05, "pct")
+	_add_settings_slider_row(cv, "Walking & Sprinting Head Bob", "head_bob", 0.0, 1.50, 0.05, "pct")
+
+	var g_toggles := HBoxContainer.new()
+	g_toggles.add_theme_constant_override("separation", 10)
+	cv.add_child(g_toggles)
+	g_toggles.add_child(_make_toggle_chip("Invert Vertical Mouse Look (Y-Axis)", "invert_y", false))
+	g_toggles.add_child(_make_toggle_chip("Show Live FPS & Quad-Track Physics Telemetry", "show_fps_telemetry", false))
+
+func _populate_controls_manual(cv: VBoxContainer) -> void:
+	cv.add_child(_make_lbl("KEYBINDS & 4-ACRE WAR-RIG OPERATOR MANUAL", 15, Color(1.0, 0.80, 0.34)))
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 16)
+	cv.add_child(cols)
+
+	var c_left := PanelContainer.new()
+	c_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c_left.add_theme_stylebox_override("panel", _style_box(Color(0.08, 0.08, 0.07, 0.90), Color(0.62, 0.46, 0.24, 0.55), 1, 4, 12))
+	cols.add_child(c_left)
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 6)
+	c_left.add_child(lv)
+	lv.add_child(_make_lbl("ON-FOOT, COMBAT & SURVIVAL", 14, Color(0.98, 0.80, 0.36)))
+	var left_txt := (
+		"• [W / A / S / D]  Move on Deck, Stairs, Sand, or Climb Ladders\n"
+		+ "• [SHIFT]  Sprint   ·   [SPACE]  Jump / Climb Up Ladder\n"
+		+ "• [F]  Toggle Tactical Halogen Flashlight (Foot / Helm / Cannon)\n"
+		+ "• [E]  Universal Interact: Sit in Helm Seat, Climb Ladders, Pull Ladder Winch Levers, Weld Scaffolds, Repair Belly Engine Stations, Loot Fallen Corpses & Caches\n"
+		+ "• [LMB]  Fire Weapon / 155mm Siege Cannon   ·   [R]  Reload\n"
+		+ "• [1 – 4]  Equip Unlocked Weapons (Carbine, Scattergun, Rail, Plasma)\n"
+		+ "• [Q]  Drink Canteen   ·   [C]  Eat Rations   ·   [X]  Use Medkit\n"
+		+ "• [T]  Emergency Field Hull Weld (+35 Hull for 8 Scrap)\n"
+		+ "• [G]  Drop / Deploy Worn Backpack   ·   [I]  Tarkov Grid Rig\n"
+		+ "• [F5]  Quick-Save Expedition   ·   [M]  Mute Audio"
+	)
+	var ll := _make_lbl(left_txt, 12, Color(0.86, 0.82, 0.74))
+	ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lv.add_child(ll)
+
+	var c_right := PanelContainer.new()
+	c_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c_right.add_theme_stylebox_override("panel", _style_box(Color(0.08, 0.08, 0.07, 0.90), Color(0.62, 0.46, 0.24, 0.55), 1, 4, 12))
+	cols.add_child(c_right)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 6)
+	c_right.add_child(rv)
+	rv.add_child(_make_lbl("4-ACRE CRAWLER & DECK SYSTEMS", 14, Color(0.98, 0.80, 0.36)))
+	var right_txt := (
+		"• YELLOW BOW HELM: Enter via port or starboard deck doors. Step forward into the Captain's Seat ([W/S] Throttle, [A/D] Steer, [C] Toggle Upper Panoramic vs Underbelly Chin Glass View, [H] War-Horn).\n"
+		+ "• BELLY ENGINE ROOM: Walk through the rear Helm bulkhead door down the enclosed companionway stairs to repair 6 Sea-of-Thieves engine & keel stations when damaged in combat or boulder impacts.\n"
+		+ "• BLUE 90° SIEGE CANNON: Press [E] on a Cannon node to step inside the armored tank turret and aim out the bolted tank vision slit (±45° purple sector lines).\n"
+		+ "• QUARTER-CRAWLER WALL NODE [B]: Walkable Orange Reinforced Blast Floor wrapped by towering Red L-Shaped Perimeter Steel Walls protecting that entire quarter of the rig.\n"
+		+ "• QUAD ARTICULATED TANK TRACKS & [V] MULTI-FUEL: Watch 4 independent track pods, spoked road wheels, and 3D cleats flex across the dunes. Stern exhausts plume smoke on Gas/Bio-Fuel and run clean on Solar/Fusion."
+	)
+	var rl := _make_lbl(right_txt, 12, Color(0.86, 0.82, 0.74))
+	rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rv.add_child(rl)
 
 func _build_gameover_modal() -> void:
 	_modal_title_lbl.text = "EXPEDITION LOST"

@@ -1,10 +1,11 @@
 extends Node3D
 
-## Root orchestrator for CRAWL v2.0.0 (Blender 4.0.2 + Godot 4.8 Forward+).
-## Wires AssetLibrary, GameSim, DesertWorld, CrawlerRig, EntitiesManager, VfxManager,
-## PlayerFPS, SoundManager, and HudUI with v2.0.0 Helm Upper/Lower View, Ladders/Winches,
-## Sea-of-Thieves Belly Engine Room repairs, Physical Corpse Looting, and RigidBody3D Debris.
+## Root orchestrator for CRAWL v2.1.0 (Blender 4.0.2 + Godot 4.8 Forward+).
+## Wires GameSettings, AssetLibrary, GameSim, DesertWorld, CrawlerRig, EntitiesManager, VfxManager,
+## PlayerFPS, SoundManager, and HudUI with v2.1.0 Tactical Flashlight [F], 4-Tab Options Menu,
+## Airtight Multi-Level Helm/Stairs/Belly Traversal, Old-Tank Cannon Cockpit, and Visible Moving Tracks.
 
+var settings: GameSettings
 var assets: AssetLibrary
 var sim: GameSim
 var desert_world: DesertWorld
@@ -15,7 +16,11 @@ var player_fps: PlayerFPS
 var sound_mgr: SoundManager
 var hud_ui: HudUI
 
+var _settings_return_mode: String = "paused"
+
 func _ready() -> void:
+	settings = GameSettings.new()
+
 	assets = AssetLibrary.new()
 	assets.load_all()
 
@@ -24,7 +29,7 @@ func _ready() -> void:
 	desert_world = DesertWorld.new()
 	desert_world.name = "DesertWorld"
 	add_child(desert_world)
-	desert_world.setup(assets, sim)
+	desert_world.setup(assets, sim, settings)
 
 	crawler_rig = CrawlerRig.new()
 	crawler_rig.name = "CrawlerRig"
@@ -44,30 +49,43 @@ func _ready() -> void:
 	player_fps = PlayerFPS.new()
 	player_fps.name = "PlayerFPS"
 	add_child(player_fps)
-	player_fps.setup(sim, assets)
+	player_fps.setup(sim, assets, settings, crawler_rig)
 
 	sound_mgr = SoundManager.new()
 	sound_mgr.name = "SoundManager"
 	add_child(sound_mgr)
-	sound_mgr.setup()
+	sound_mgr.setup(settings)
 	sim.audio_event.connect(sound_mgr.handle_sim_event)
 
 	hud_ui = HudUI.new()
 	hud_ui.name = "HudUI"
 	add_child(hud_ui)
-	hud_ui.setup(sim, player_fps)
+	hud_ui.setup(sim, player_fps, settings, sound_mgr)
+
+	settings.settings_changed.connect(_on_settings_changed)
 
 	hud_ui.request_start_game.connect(_on_start_game)
 	hud_ui.request_resume.connect(_on_resume)
 	hud_ui.request_new_expedition.connect(_on_new_expedition)
 	hud_ui.request_close_modal.connect(_close_modal_to_foot)
+	hud_ui.request_open_settings.connect(_on_open_settings)
+	hud_ui.request_close_settings.connect(_on_close_settings)
 	hud_ui.request_toggle_mute.connect(func(): sound_mgr.toggle_mute())
 	hud_ui.request_save_game.connect(func(): sim.save_to_disk())
 	hud_ui.request_quit_game.connect(func(): get_tree().quit())
 
 	crawler_rig.sync_from_sim(0.0)
+	player_fps.sync_camera_and_viewmodel(0.0)
 	entities_mgr.sync_all(0.0)
 	desert_world.update_atmosphere(Vector3(0.0, GameData.DECK_HEIGHT, 0.0))
+
+func _on_settings_changed() -> void:
+	if desert_world != null:
+		desert_world.apply_graphics_settings()
+	if sound_mgr != null:
+		sound_mgr.apply_settings()
+	if player_fps != null:
+		player_fps.apply_settings()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
@@ -98,6 +116,18 @@ func _on_new_expedition() -> void:
 	player_fps.set_pointer_lock(true)
 	sound_mgr.play_sfx("horn", -5.0, 0.02)
 
+func _on_open_settings() -> void:
+	_settings_return_mode = "title" if sim.mode == "title" else "paused"
+	_open_modal("settings")
+
+func _on_close_settings() -> void:
+	if _settings_return_mode == "title":
+		sim.mode = "title"
+		player_fps.set_pointer_lock(false)
+		hud_ui.force_refresh_modal()
+	else:
+		_open_modal("paused")
+
 func _open_modal(target_mode: String) -> void:
 	sim.mode = target_mode
 	sim.crawler["turn_input"] = 0.0
@@ -112,6 +142,18 @@ func _close_modal_to_foot() -> void:
 	hud_ui.held_item_id = ""
 	hud_ui.held_src_id = ""
 	player_fps.set_pointer_lock(true)
+
+func _suggest_corner_wall_rotation(plot: Vector2i) -> void:
+	var cols: int = int(sim.crawler["cols"])
+	var rows: int = int(sim.crawler["rows"])
+	if plot.x == 0 and plot.y == 0:
+		sim.selected_rotation = 0
+	elif plot.x == 0 and plot.y == rows - 1:
+		sim.selected_rotation = 1
+	elif plot.x == cols - 1 and plot.y == rows - 1:
+		sim.selected_rotation = 2
+	elif plot.x == cols - 1 and plot.y == 0:
+		sim.selected_rotation = 3
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
@@ -145,7 +187,9 @@ func _input(event: InputEvent) -> void:
 
 		# ESC handling
 		if code == KEY_ESCAPE:
-			if sim.mode in ["build", "armory", "smithy", "inventory", "trade", "ledger"]:
+			if sim.mode == "settings":
+				_on_close_settings()
+			elif sim.mode in ["build", "armory", "smithy", "inventory", "trade", "ledger"]:
 				_close_modal_to_foot()
 			elif sim.mode == "helm":
 				player_fps.exit_helm_seat()
@@ -161,7 +205,14 @@ func _input(event: InputEvent) -> void:
 				_on_resume()
 			return
 
-		if sim.mode == "title" or sim.mode == "gameover" or sim.mode == "paused":
+		if sim.mode in ["title", "gameover", "paused", "settings"]:
+			return
+
+		# Tactical Flashlight [F] works seamlessly across On-Foot, Helm Seat, and Siege Cannon!
+		if code == KEY_F and sim.mode in ["foot", "helm", "cannon"]:
+			var on_now: bool = player_fps.toggle_flashlight()
+			sound_mgr.play_sfx("ui_hit", -5.5, 0.03)
+			sim.push_notification("Tactical Flashlight: ON" if on_now else "Tactical Flashlight: OFF", "info")
 			return
 
 		# Modal toggle shortcuts
@@ -181,6 +232,7 @@ func _input(event: InputEvent) -> void:
 				var tile: Vector2i = sim.get_tile_at_local(loc.x, loc.z)
 				if tile.x >= 0:
 					sim.selected_plot = tile
+					_suggest_corner_wall_rotation(tile)
 				_open_modal("build")
 			else:
 				sim.push_notification("Board your Crawler deck to open the Deck Architect.", "warn")
@@ -233,6 +285,8 @@ func _input(event: InputEvent) -> void:
 				sim.cycle_fuel_mode()
 			elif code == KEY_H:
 				sound_mgr.play_sfx("horn", -4.0, 0.02)
+			elif code == KEY_M:
+				sound_mgr.toggle_mute()
 			elif code in [KEY_A, KEY_D, KEY_LEFT, KEY_RIGHT]:
 				player_fps.keys_held[code] = true
 			return
@@ -242,6 +296,8 @@ func _input(event: InputEvent) -> void:
 				sim.mode = "foot"
 				sim.active_cannon_module_id = ""
 				player_fps.halt_movement()
+			elif code == KEY_M:
+				sound_mgr.toggle_mute()
 			return
 
 		if sim.mode != "foot":
@@ -252,19 +308,8 @@ func _input(event: InputEvent) -> void:
 			KEY_E:
 				_handle_interact()
 				return
-			KEY_F:
-				var ikind: String = String(player_fps.current_interact.get("kind", ""))
-				if ikind == "scaffold":
-					player_fps.halt_movement()
-					sim.active_build_module_id = String(player_fps.current_interact["id"])
-					sim.push_notification("Welding deck structure...", "info")
-				elif ikind == "engine_station" and bool(player_fps.current_interact.get("damaged", false)):
-					player_fps.halt_movement()
-					sim.active_repair_station_id = String(player_fps.current_interact["id"])
-					sim._repair_tick_timer = 0.0
-					sim.push_notification("Repairing Engine Room station...", "info")
-				else:
-					sim.weld_hull_field()
+			KEY_T:
+				sim.weld_hull_field()
 				return
 			KEY_V: sim.cycle_fuel_mode(); return
 			KEY_Q: sim.drink_water(); return
@@ -337,7 +382,7 @@ func _handle_interact() -> void:
 			sim.player["helm_view_mode"] = "upper"
 			sim.player["yaw"] = float(sim.crawler["yaw"])
 			sim.player["pitch"] = -0.06
-			sim.push_notification("Seated at Helm. [W/S] Throttle · [A/D] Steer · [C] Underbelly Glass View · [E] Stand Up.", "info")
+			sim.push_notification("Seated at Helm. [W/S] Throttle · [A/D] Steer · [C] Underbelly View · [F] Flashlight · [E] Stand Up.", "info")
 		"radar":
 			_open_modal("ledger")
 		"cargo_locker":
@@ -364,7 +409,7 @@ func _handle_interact() -> void:
 					player_fps.cannon_yaw = GameSim.clamp_cannon_yaw(float(mod["turret_yaw"]))
 					player_fps.cannon_pitch = GameSim.clamp_cannon_pitch(float(mod["turret_pitch"]))
 					sim.mode = "cannon"
-					sim.push_notification("Manning Blue Siege Cannon (90 deg Sector Bound). [LMB] Fire · [E] Exit.", "info")
+					sim.push_notification("Inside Blue Siege Cannon Turret (90 deg Sector). [LMB] Fire · [F] Flashlight · [E] Exit.", "info")
 				"armory": _open_modal("armory")
 				"smithy": _open_modal("smithy")
 				"cargo":
@@ -375,7 +420,9 @@ func _handle_interact() -> void:
 				_:
 					sim.interact_with_module(mod)
 		"empty_plot":
-			sim.selected_plot = target["plot"]
+			var pt: Vector2i = target["plot"]
+			sim.selected_plot = pt
+			_suggest_corner_wall_rotation(pt)
 			_open_modal("build")
 		"node":
 			for n in sim.nodes:
@@ -417,8 +464,9 @@ func _process(dt: float) -> void:
 				vfx_mgr.spawn_sparks(evt["pos"], 7, 0.75)
 	sim.frame_events.clear()
 
-	# Sync 3D world, Crawler, entities, VFX, audio & HUD
+	# Sync 3D world, Crawler, camera (sub-frame locked to 3D cannon cockpit!), entities, VFX, audio & HUD
 	crawler_rig.sync_from_sim(dt)
+	player_fps.sync_camera_and_viewmodel(0.0)
 	entities_mgr.sync_all(dt)
 	vfx_mgr.update_vfx(dt, sim, crawler_rig)
 	desert_world.update_atmosphere(Vector3(float(sim.player["x"]), float(sim.player["y"]), float(sim.player["z"])))

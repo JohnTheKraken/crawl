@@ -13,7 +13,7 @@ const BELLY_KEEL_Y: float = 6.0 # Balanced 6.0m ground clearance (clears dunes, 
 const BOW_APRON: float = 14.0
 const RAMP_LENGTH: float = 32.0
 const RAMP_HALF_WIDTH: float = 7.5
-const LADDER_X_OFFSET: float = 22.0 # 2 front ladders + 2 rear ladders at lx = +-22m
+const LADDER_X_OFFSET: float = 11.6 # 2 front ladders + 2 rear ladders flanking Helm & Cargo Locker
 const MODULE_SCALE: float = 2.6
 const CANNON_SCALE: float = 3.55 # Colossal Blue Armored Siege Dome Cannon filling its node
 const CANNON_MAX_YAW_RAD: float = PI * 0.25 # Strict 90-degree total firing arc (+-45 deg per node)
@@ -94,20 +94,20 @@ const MODULE_ORDER: Array[String] = [
 
 const MODULE_DEFS: Dictionary = {
 	"cannon": {
-		"id": "cannon", "name": "Deck Cannon", "build_time": 60.0, "max_hp": 210.0,
+		"id": "cannon", "name": "Blue Siege Cannon", "build_time": 60.0, "max_hp": 240.0,
 		"cost": {"scrap": 45, "alloy": 12},
 		"hull_bonus": 35.0, "fuel_bonus": 0.0, "water_bonus": 0.0, "scrap_bonus": 0.0,
 		"shelter": false, "walk_in": false, "blocks_proj": true,
-		"interact_prompt": "[E] Mount Deck Cannon",
-		"summary": "Twin heavy artillery. Auto-fires at hostiles <=115m or mount manually.",
+		"interact_prompt": "[E] Enter Siege Cannon Turret (90° Sector)",
+		"summary": "Colossal 90°-sector armored dome cannon with tank vision-slit cabin.",
 	},
 	"wall": {
-		"id": "wall", "name": "Bulwark Wall", "build_time": 50.0, "max_hp": 380.0,
+		"id": "wall", "name": "Quarter Bastion Wall", "build_time": 50.0, "max_hp": 420.0,
 		"cost": {"scrap": 28, "timber": 14},
-		"hull_bonus": 150.0, "fuel_bonus": 0.0, "water_bonus": 0.0, "scrap_bonus": 0.0,
+		"hull_bonus": 165.0, "fuel_bonus": 0.0, "water_bonus": 0.0, "scrap_bonus": 0.0,
 		"shelter": true, "walk_in": false, "blocks_proj": true,
 		"interact_prompt": "",
-		"summary": "Reinforced blast wall. Intercepts gunfire & cuts storm hull damage -25%.",
+		"summary": "Orange reinforced blast floor + massive Red L-shaped steel walls shielding an entire quarter of the Crawler.",
 	},
 	"house": {
 		"id": "house", "name": "Crew House", "build_time": 55.0, "max_hp": 190.0,

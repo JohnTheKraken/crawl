@@ -8,6 +8,7 @@ extends Node3D
 
 var assets: AssetLibrary
 var sim: GameSim
+var settings: GameSettings
 
 var world_env: WorldEnvironment
 var env: Environment
@@ -16,14 +17,16 @@ var sun_light: DirectionalLight3D
 var haboob_particles: GPUParticles3D
 var _terrain_shader_mat: ShaderMaterial
 
-func setup(p_assets: AssetLibrary, p_sim: GameSim) -> void:
+func setup(p_assets: AssetLibrary, p_sim: GameSim, p_settings: GameSettings = null) -> void:
 	assets = p_assets
 	sim = p_sim
+	settings = p_settings
 	_setup_forward_plus_environment()
 	_build_terrain_mesh()
 	_build_mesas_and_props()
 	_build_all_pois()
 	_build_haboob_particles()
+	apply_graphics_settings()
 
 func _setup_forward_plus_environment() -> void:
 	world_env = WorldEnvironment.new()
@@ -35,49 +38,49 @@ func _setup_forward_plus_environment() -> void:
 	if assets.hdri_texture != null:
 		sky_mat = PanoramaSkyMaterial.new()
 		sky_mat.panorama = assets.hdri_texture
-		sky_mat.energy_multiplier = 0.78
+		sky_mat.energy_multiplier = 0.96
 		sky.sky_material = sky_mat
 	else:
 		var proc := ProceduralSkyMaterial.new()
-		proc.sky_top_color = Color(0.14, 0.16, 0.17)
-		proc.sky_horizon_color = Color(0.46, 0.36, 0.25)
-		proc.ground_bottom_color = Color(0.12, 0.09, 0.06)
-		proc.ground_horizon_color = Color(0.38, 0.28, 0.19)
+		proc.sky_top_color = Color(0.18, 0.20, 0.22)
+		proc.sky_horizon_color = Color(0.54, 0.42, 0.30)
+		proc.ground_bottom_color = Color(0.16, 0.12, 0.08)
+		proc.ground_horizon_color = Color(0.44, 0.33, 0.22)
 		sky.sky_material = proc
 
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.68
-	env.ambient_light_color = Color(0.14, 0.13, 0.11)
-	env.ambient_light_energy = 0.72
+	env.ambient_light_sky_contribution = 0.76
+	env.ambient_light_color = Color(0.22, 0.20, 0.17)
+	env.ambient_light_energy = 0.95
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	# ACES Filmic Tonemapping + Dark S.T.A.L.K.E.R. x Dune Cinematic Color Grading
+	# ACES Filmic Tonemapping + Tunable Brightness (clearer shadow readability!)
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.80
+	env.tonemap_exposure = 1.02
 	env.tonemap_white = 5.5
 	env.adjustment_enabled = true
-	env.adjustment_brightness = 0.92
-	env.adjustment_contrast = 1.18
-	env.adjustment_saturation = 0.76
+	env.adjustment_brightness = 1.02
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 0.82
 
-	# Forward+ Next-Gen Visual Features — Deep Gritty Shadows & Atmospheric Depth
+	# Forward+ Next-Gen Visual Features
 	env.sdfgi_enabled = true
 	env.sdfgi_use_occlusion = true
-	env.sdfgi_bounce_feedback = 0.45
+	env.sdfgi_bounce_feedback = 0.48
 	env.sdfgi_cascades = 4
 	env.sdfgi_min_cell_size = 0.5
-	env.sdfgi_energy = 0.72
+	env.sdfgi_energy = 0.88
 
 	env.ssao_enabled = true
 	env.ssao_radius = 2.0
-	env.ssao_intensity = 1.85
-	env.ssao_power = 1.8
+	env.ssao_intensity = 1.55
+	env.ssao_power = 1.65
 
 	env.ssil_enabled = true
 	env.ssil_radius = 4.2
-	env.ssil_intensity = 0.62
+	env.ssil_intensity = 0.65
 
 	env.ssr_enabled = true
 	env.ssr_max_steps = 48
@@ -86,38 +89,70 @@ func _setup_forward_plus_environment() -> void:
 	env.glow_normalized = true
 	env.glow_intensity = 0.68
 	env.glow_strength = 0.95
-	env.glow_bloom = 0.22
-	env.glow_hdr_threshold = 1.05
+	env.glow_bloom = 0.20
+	env.glow_hdr_threshold = 1.08
 
-	# Brooding Ash-Bronze Distance Haze + Volumetric Dust Fog (thickens violently during Haboobs)
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.48, 0.39, 0.29)
-	env.fog_sun_scatter = 0.42
-	env.fog_density = 0.00052
-	env.fog_aerial_perspective = 0.72
+	env.fog_light_color = Color(0.52, 0.43, 0.32)
+	env.fog_sun_scatter = 0.44
+	env.fog_density = 0.00046
+	env.fog_aerial_perspective = 0.68
 
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.0038
-	env.volumetric_fog_albedo = Color(0.54, 0.44, 0.33)
+	env.volumetric_fog_density = 0.0032
+	env.volumetric_fog_albedo = Color(0.56, 0.46, 0.35)
 	env.volumetric_fog_anisotropy = 0.64
 	env.volumetric_fog_length = 240.0
 
 	world_env.environment = env
 	add_child(world_env)
 
-	# 4-Cascade Soft PCF Directional Sun Light — Low, Harsh Veiled Arrakis Sun
+	# 4-Cascade Soft PCF Directional Sun Light
 	sun_light = DirectionalLight3D.new()
 	sun_light.name = "DesertSun"
-	sun_light.light_color = Color(0.92, 0.79, 0.62)
-	sun_light.light_energy = 1.75
+	sun_light.light_color = Color(0.95, 0.83, 0.66)
+	sun_light.light_energy = 2.05
 	sun_light.shadow_enabled = true
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun_light.directional_shadow_max_distance = 360.0
+	sun_light.directional_shadow_max_distance = 380.0
 	sun_light.directional_shadow_blend_splits = true
 	sun_light.shadow_blur = 1.8
 	sun_light.shadow_bias = 0.04
 	sun_light.shadow_normal_bias = 1.2
 	add_child(sun_light)
+
+func apply_graphics_settings() -> void:
+	if env == null or sun_light == null or settings == null:
+		return
+	var bright: float = clampf(float(settings.get_val("brightness", 1.08)), 0.55, 1.80)
+	env.tonemap_exposure = 0.96 * bright
+	env.adjustment_brightness = 0.94 + (bright - 1.0) * 0.45
+	env.sdfgi_enabled = bool(settings.get_val("sdfgi", true))
+	env.volumetric_fog_enabled = bool(settings.get_val("volumetric_fog", true))
+	env.ssao_enabled = bool(settings.get_val("ssao", true))
+	env.ssil_enabled = bool(settings.get_val("ssil", true))
+	env.ssr_enabled = bool(settings.get_val("ssr", true))
+	env.glow_enabled = bool(settings.get_val("bloom", true))
+	sun_light.directional_shadow_max_distance = clampf(float(settings.get_val("shadow_distance", 380.0)), 120.0, 600.0)
+
+	if is_inside_tree():
+		var vp: Viewport = get_viewport()
+		if vp != null:
+			vp.scaling_3d_scale = clampf(float(settings.get_val("render_scale", 1.0)), 0.50, 1.00)
+			var msaa_i: int = clampi(int(settings.get_val("msaa", 1)), 0, 2)
+			vp.msaa_3d = Viewport.MSAA_DISABLED if msaa_i == 0 else (Viewport.MSAA_2X if msaa_i == 1 else Viewport.MSAA_4X)
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if bool(settings.get_val("fxaa", true)) else Viewport.SCREEN_SPACE_AA_DISABLED
+
+	if DisplayServer.get_name() != "headless":
+		var vs: bool = bool(settings.get_val("vsync", true))
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vs else DisplayServer.VSYNC_DISABLED)
+		var wm: int = clampi(int(settings.get_val("window_mode", 0)), 0, 2)
+		if wm == 0:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		elif wm == 1:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
 
 func _build_terrain_mesh() -> void:
 	# High-resolution 220x220 rolling dune heightfield spanning 7400m x 7400m
@@ -463,10 +498,10 @@ func update_atmosphere(player_pos: Vector3) -> void:
 	var sun_col: Color = night_col.lerp(warm_dawn.lerp(noon_col, clampf(elev * 1.35, 0.0, 1.0)), day_f)
 	sun_col = sun_col.lerp(Color(0.58, 0.38, 0.22), storm_i * 0.72)
 	sun_light.light_color = sun_col
-	sun_light.light_energy = lerpf(0.16, 1.82, day_f) * (1.0 - storm_i * 0.68)
+	sun_light.light_energy = lerpf(0.32, 2.08, day_f) * (1.0 - storm_i * 0.62)
 
 	if sky_mat != null:
-		sky_mat.energy_multiplier = lerpf(0.10, 0.80, day_f) * (1.0 - storm_i * 0.54)
+		sky_mat.energy_multiplier = lerpf(0.24, 0.96, day_f) * (1.0 - storm_i * 0.50)
 
 	# Brooding Ash-Bronze Fog & Heavy Volumetric Haboob Dust
 	var clear_fog := Color(0.48, 0.39, 0.29).lerp(Color(0.05, 0.06, 0.08), 1.0 - day_f)

@@ -31,6 +31,7 @@ const MODEL_PATHS: Dictionary = {
 	"mod_cannon_base": "res://assets/models/modules/cannon_base.glb",
 	"mod_cannon_turret": "res://assets/models/modules/cannon_turret.glb",
 	"mod_cannon_barrels": "res://assets/models/modules/cannon_barrels.glb",
+	"mod_cannon_cockpit": "res://assets/models/modules/cannon_cockpit.glb",
 	"mod_wall": "res://assets/models/modules/wall.glb",
 	"mod_house": "res://assets/models/modules/house.glb",
 	"mod_armory": "res://assets/models/modules/armory.glb",
@@ -138,7 +139,8 @@ const BLENDER_MAT_RULES: Dictionary = {
 	"HelmYellow": {"set": "metal_painted_hull", "use_albedo": true, "tint": Color(1.0, 0.78, 0.22), "normal_scale": 1.05},
 	"SiegeBlue": {"set": "metal_painted_hull", "use_albedo": true, "tint": Color(0.28, 0.62, 0.94), "normal_scale": 1.15},
 	"SiegeBlueDark": {"set": "metal_gunmetal", "use_albedo": true, "tint": Color(0.24, 0.44, 0.68), "normal_scale": 1.2},
-	"BastionOrange": {"set": "metal_rust", "use_albedo": true, "tint": Color(1.0, 0.60, 0.28), "normal_scale": 1.2},
+	"BastionOrange": {"set": "metal_deck", "use_albedo": true, "tint": Color(1.0, 0.56, 0.18), "normal_scale": 1.25},
+	"BastionRed": {"set": "metal_painted_hull", "use_albedo": true, "tint": Color(0.92, 0.20, 0.16), "normal_scale": 1.2},
 	"ArcPurple": {"set": "metal_painted_hull", "use_albedo": false, "tint": Color(0.58, 0.28, 0.94), "normal_scale": 0.75},
 }
 

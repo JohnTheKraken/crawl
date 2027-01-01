@@ -1,10 +1,9 @@
 class_name SoundManager
 extends Node
 
-## Real Recorded CC0 Audio Pack Sound Engine for CRAWL v1.2.2 (Godot 4.8).
-## Uses 35 zero-latency uncompressed 16-bit 44.1 kHz PCM WAV one-shots (2 ms onset alignment,
-## rich bass & warm low-mid mastering) + 2 seamless stereo OGG ambient loops (diesel engine
-## & howling Arrakis wind), a Master Bus bass-warmth EQ, and real-time wind shelter muffling.
+## Real Recorded CC0 Audio Pack Sound Engine for CRAWL v2.1.0 (Godot 4.8).
+## - Reduced sand footstep volume (-17.5 dB hush) + dedicated live Footsteps Volume slider
+## - Live Master, SFX, Footsteps, Crawler Engine, Desert Wind & Bass Warmth EQ controls
 
 const CLIP_BANKS: Dictionary = {
 	"engine_loop": ["res://assets/audio/engine_loop.ogg"],
@@ -67,6 +66,7 @@ const CLIP_BANKS: Dictionary = {
 	"victory": ["res://assets/audio/victory.wav"],
 }
 
+var settings: GameSettings
 var muted: bool = false
 var loaded_file_count: int = 0
 var _initialized: bool = false
@@ -76,14 +76,17 @@ var _wind_player: AudioStreamPlayer
 var _wind_lpf: AudioEffectLowPassFilter = null
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_idx: int = 0
-var _banks: Dictionary = {} # key -> Array[AudioStream]
-var _last_variant: Dictionary = {} # key -> int
+var _banks: Dictionary = {}
+var _last_variant: Dictionary = {}
 
 func _ready() -> void:
 	setup()
 
-func setup() -> void:
+func setup(p_settings: GameSettings = null) -> void:
+	if p_settings != null:
+		settings = p_settings
 	if _initialized:
+		apply_settings()
 		return
 	_initialized = true
 	_setup_audio_buses()
@@ -118,23 +121,23 @@ func setup() -> void:
 		add_child(p)
 		_sfx_pool.append(p)
 
+	apply_settings()
+
 func _setup_audio_buses() -> void:
-	# 1. Warm Bass & Low-Mid Presence EQ on Master Bus (eliminates hollowness across the whole mix)
 	var master_idx: int = AudioServer.get_bus_index("Master")
 	if master_idx >= 0 and AudioServer.get_bus_effect_count(master_idx) == 0:
 		var eq := AudioEffectEQ6.new()
-		eq.set_band_gain_db(0, 3.0)  # 32 Hz deep sub rumble
-		eq.set_band_gain_db(1, 3.5)  # 100 Hz chest punch & weight
-		eq.set_band_gain_db(2, 1.5)  # 320 Hz warm body
-		eq.set_band_gain_db(3, -1.2) # 1000 Hz tame hollow boxy mids
-		eq.set_band_gain_db(4, 0.0)  # 3200 Hz presence
-		eq.set_band_gain_db(5, -0.5) # 10000 Hz smooth harsh hiss
+		eq.set_band_gain_db(0, 3.0)
+		eq.set_band_gain_db(1, 3.5)
+		eq.set_band_gain_db(2, 1.5)
+		eq.set_band_gain_db(3, -1.2)
+		eq.set_band_gain_db(4, 0.0)
+		eq.set_band_gain_db(5, -0.5)
 		AudioServer.add_bus_effect(master_idx, eq)
 		var lim := AudioEffectLimiter.new()
 		lim.ceiling_db = -0.5
 		AudioServer.add_bus_effect(master_idx, lim)
 
-	# 2. Dedicated Wind Bus with live Low-Pass Filter for physical cover shelter muffling
 	var idx: int = AudioServer.get_bus_index("Wind")
 	if idx < 0:
 		idx = AudioServer.bus_count
@@ -150,6 +153,19 @@ func _setup_audio_buses() -> void:
 		var eff := AudioServer.get_bus_effect(idx, 0)
 		if eff is AudioEffectLowPassFilter:
 			_wind_lpf = eff as AudioEffectLowPassFilter
+
+func apply_settings() -> void:
+	if settings == null:
+		AudioServer.set_bus_mute(0, muted)
+		return
+	muted = bool(settings.get_val("muted", false))
+	var master_v: float = clampf(float(settings.get_val("master_volume", 1.0)), 0.0, 1.0)
+	var master_idx: int = AudioServer.get_bus_index("Master")
+	if master_idx >= 0:
+		AudioServer.set_bus_mute(master_idx, muted or master_v <= 0.002)
+		AudioServer.set_bus_volume_db(master_idx, linear_to_db(maxf(0.001, master_v)))
+		if AudioServer.get_bus_effect_count(master_idx) >= 1:
+			AudioServer.set_bus_effect_enabled(master_idx, 0, bool(settings.get_val("bass_boost", true)))
 
 func _enable_stream_loop(stream: AudioStream) -> void:
 	if stream is AudioStreamOggVorbis:
@@ -173,10 +189,26 @@ func _load_audio_pack() -> void:
 
 func toggle_mute() -> void:
 	muted = not muted
-	AudioServer.set_bus_mute(0, muted)
+	if settings != null:
+		settings.set_val("muted", muted, false)
+	else:
+		AudioServer.set_bus_mute(0, muted)
+
+func _get_sfx_gain() -> float:
+	return clampf(float(settings.get_val("sfx_volume", 0.90)), 0.0, 1.5) if settings != null else 1.0
+
+func _get_footstep_gain() -> float:
+	return clampf(float(settings.get_val("footsteps_volume", 0.55)), 0.0, 1.5) if settings != null else 0.55
+
+func play_footstep_sfx(on_metal: bool) -> void:
+	var fg: float = _get_footstep_gain() * _get_sfx_gain()
+	if fg <= 0.005:
+		return
+	# Sand footsteps reduced by -10 dB relative to metal/combat so desert trekking is soft & natural!
+	var base_db: float = -10.5 if on_metal else -17.5
+	play_sfx("step_metal" if on_metal else "step_sand", base_db + linear_to_db(fg), 0.09, false)
 
 func handle_sim_event(evt: Dictionary) -> void:
-	# Synchronous 0-frame dispatch directly from GameSim.emit_event() so every action sounds instantaneous!
 	match String(evt.get("type", "")):
 		"rifle_shot":
 			play_weapon_shot(String(evt.get("weapon", "carbine")), -2.5)
@@ -193,7 +225,7 @@ func handle_sim_event(evt: Dictionary) -> void:
 		"construct_tick":
 			play_sfx("construct_tick", -6.0, 0.10)
 		"footstep":
-			play_sfx("step_metal" if bool(evt.get("on_metal", false)) else "step_sand", -7.5, 0.09)
+			play_footstep_sfx(bool(evt.get("on_metal", false)))
 		"victory_fanfare":
 			play_sfx("victory", -2.5, 0.0)
 		"ui_sound":
@@ -205,9 +237,16 @@ func play_weapon_shot(weapon_id: String, vol_db: float = -2.5, pitch_var: float 
 		bank_key = "weapon_carbine"
 	play_sfx(bank_key, vol_db, pitch_var)
 
-func play_sfx(clip_name: String, vol_db: float = -4.0, pitch_var: float = 0.06) -> void:
+func play_sfx(clip_name: String, vol_db: float = -4.0, pitch_var: float = 0.06, scale_by_sfx: bool = true) -> void:
 	if muted or _sfx_pool.is_empty() or not _banks.has(clip_name):
 		return
+	var final_db: float = vol_db
+	if scale_by_sfx:
+		var sg: float = _get_sfx_gain()
+		if sg <= 0.005:
+			return
+		final_db += linear_to_db(sg)
+
 	var arr: Array = _banks[clip_name]
 	if arr.is_empty():
 		return
@@ -223,12 +262,13 @@ func play_sfx(clip_name: String, vol_db: float = -4.0, pitch_var: float = 0.06) 
 	_sfx_idx = (_sfx_idx + 1) % _sfx_pool.size()
 	p.stop()
 	p.stream = arr[pick_idx]
-	p.volume_db = vol_db
+	p.volume_db = final_db
 	p.pitch_scale = randf_range(1.0 - pitch_var, 1.0 + pitch_var)
-	p.play()
+	if is_inside_tree():
+		p.play()
 
 func update_ambience(sim: GameSim) -> void:
-	if _engine_player == null or _wind_player == null:
+	if _engine_player == null or _wind_player == null or not is_inside_tree():
 		return
 	if muted or sim.mode == "title" or sim.mode == "paused":
 		_engine_player.volume_db = -80.0
@@ -240,18 +280,20 @@ func update_ambience(sim: GameSim) -> void:
 	if _wind_player.stream != null and not _wind_player.playing:
 		_wind_player.play()
 
+	var eng_mult: float = clampf(float(settings.get_val("engine_volume", 0.85)), 0.0, 1.5) if settings != null else 0.85
+	var wind_mult: float = clampf(float(settings.get_val("wind_volume", 0.80)), 0.0, 1.5) if settings != null else 0.80
+
 	var dist_rig: float = Vector2(float(sim.player["x"]) - float(sim.crawler["x"]), float(sim.player["z"]) - float(sim.crawler["z"])).length()
-	var falloff: float = clampf(1.0 - dist_rig / 150.0, 0.04, 1.0)
+	var falloff: float = clampf(1.0 - dist_rig / 170.0, 0.04, 1.0)
 	var th: float = abs(float(sim.crawler["throttle"]))
-	if sim.is_engine_running():
+	if sim.is_engine_running() and eng_mult > 0.005:
 		if sim.is_burnable_fuel_mode():
-			var gain_e: float = (0.18 + th * 0.16) * falloff
-			_engine_player.volume_db = linear_to_db(maxf(0.001, gain_e))
+			var gain_e: float = (0.18 + th * 0.16) * falloff * eng_mult
+			_engine_player.volume_db = linear_to_db(maxf(0.0005, gain_e))
 			_engine_player.pitch_scale = lerpf(0.84, 1.32, th / 3.0)
 		else:
-			# Quiet high-pitched electric / fusion drive hum when running clean energy
-			var gain_e: float = (0.06 + th * 0.06) * falloff
-			_engine_player.volume_db = linear_to_db(maxf(0.001, gain_e))
+			var gain_e: float = (0.06 + th * 0.06) * falloff * eng_mult
+			_engine_player.volume_db = linear_to_db(maxf(0.0005, gain_e))
 			_engine_player.pitch_scale = lerpf(1.22, 1.56, th / 3.0)
 	else:
 		_engine_player.volume_db = -80.0
@@ -260,8 +302,11 @@ func update_ambience(sim: GameSim) -> void:
 	var storm_i: float = float(sim.weather["intensity"])
 	var sheltered: bool = bool(sim.player["sheltered"])
 	var shelter_muffle: float = 0.36 if sheltered else 1.0
-	var gain_w: float = (0.14 + storm_i * 0.54) * shelter_muffle
-	_wind_player.volume_db = linear_to_db(maxf(0.001, gain_w))
+	if wind_mult > 0.005:
+		var gain_w: float = (0.13 + storm_i * 0.52) * shelter_muffle * wind_mult
+		_wind_player.volume_db = linear_to_db(maxf(0.0005, gain_w))
+	else:
+		_wind_player.volume_db = -80.0
 	_wind_player.pitch_scale = lerpf(0.92, 1.18, storm_i) * (0.88 if sheltered else 1.0)
 	if _wind_lpf != null:
 		var target_cut: float = 480.0 if sheltered else lerpf(2400.0, 5200.0, storm_i)

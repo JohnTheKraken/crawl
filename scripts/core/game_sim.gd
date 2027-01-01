@@ -145,6 +145,7 @@ func reset_world() -> void:
 		"grounded": true, "on_crawler": true, "in_belly": false,
 		"on_ladder_id": "", "ladder_y": GameData.DECK_HEIGHT,
 		"helm_view_mode": "upper", # "upper" (fitted driver seat panoramic) or "lower" (underbelly glass cupola)
+		"flashlight_on": false,
 		"health": 100.0, "max_health": 100.0,
 		"stamina": 100.0, "is_sprinting": false, "sprint_exhausted": false,
 		"hydration": 92.0, "nutrition": 90.0,
@@ -360,7 +361,7 @@ func get_helm_local_pos() -> Vector3:
 func get_helm_seat_local_pos() -> Vector3:
 	# Exact fitted ergonomic Captain's Driver Seat inside the panoramic glass nose
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
-	return Vector3(0.0, GameData.DECK_HEIGHT - 0.90, -half_l - 7.8)
+	return Vector3(0.0, GameData.DECK_HEIGHT - 0.85, -half_l - 7.8)
 
 func get_helm_lower_view_local_pos() -> Vector3:
 	# Under-floor Chin Glass Cupola camera position looking forward & underneath the Crawler bow!
@@ -370,14 +371,14 @@ func get_helm_lower_view_local_pos() -> Vector3:
 func get_helm_radar_local_pos() -> Vector3:
 	# Live Marine-Brass Radar Console mounted right beside the Driver's Seat!
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
-	return Vector3(1.72, GameData.DECK_HEIGHT - 0.90 + 1.48, -half_l - 8.82)
+	return Vector3(1.72, GameData.DECK_HEIGHT - 0.85 + 1.48, -half_l - 8.82)
 
 func get_cargo_locker_local_pos() -> Vector3:
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
 	return Vector3(0.0, GameData.DECK_HEIGHT, half_l - 3.6)
 
 func init_ladders() -> void:
-	# 4 Boarding Ladders: 2 Front (with deck winch levers to retract/release for defense) + 2 Rear!
+	# 4 Boarding Ladders: 2 Front (with deck winch levers beside Yellow Helm) + 2 Rear!
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
 	var lx_off: float = GameData.LADDER_X_OFFSET
 	ladders = [
@@ -385,13 +386,13 @@ func init_ladders() -> void:
 			"id": "front_left", "name": "Front-Port Ladder", "side": "front",
 			"lx": -lx_off, "lz": -half_l - 0.45, "out_dir": Vector2(0.0, -1.0),
 			"retractable": true, "retracted": false, "deploy_anim": 1.0,
-			"lever_lx": -lx_off + 3.2, "lever_lz": -half_l + 2.0,
+			"lever_lx": -lx_off + 2.0, "lever_lz": -half_l + 2.2,
 		},
 		{
 			"id": "front_right", "name": "Front-Starboard Ladder", "side": "front",
 			"lx": lx_off, "lz": -half_l - 0.45, "out_dir": Vector2(0.0, -1.0),
 			"retractable": true, "retracted": false, "deploy_anim": 1.0,
-			"lever_lx": lx_off - 3.2, "lever_lz": -half_l + 2.0,
+			"lever_lx": lx_off - 2.0, "lever_lz": -half_l + 2.2,
 		},
 		{
 			"id": "rear_left", "name": "Rear-Port Ladder", "side": "rear",
@@ -432,37 +433,37 @@ func init_engine_room() -> void:
 	engine_stations = [
 		{
 			"id": "engine_port", "name": "Port V16 Diesel Engine", "kind": "engine",
-			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 24.0,
+			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 26.0,
 			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
 			"repair_progress": 0.0, "repair_time": 2.6,
 		},
 		{
 			"id": "engine_stbd", "name": "Starboard V16 Diesel Engine", "kind": "engine",
-			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 24.0,
+			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 26.0,
 			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
 			"repair_progress": 0.0, "repair_time": 2.6,
 		},
 		{
 			"id": "fuel_manifold", "name": "High-Pressure Fuel Manifold", "kind": "manifold",
-			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 36.0,
+			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 37.5,
 			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
 			"repair_progress": 0.0, "repair_time": 2.2,
 		},
 		{
 			"id": "track_gearbox", "name": "Hydraulic Track Drive Gearbox", "kind": "gearbox",
-			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 36.0,
+			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 37.5,
 			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
 			"repair_progress": 0.0, "repair_time": 2.5,
 		},
 		{
 			"id": "keel_breach_port", "name": "Port Underbelly Keel Bulkhead", "kind": "keel",
-			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 47.0,
+			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 48.5,
 			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
 			"repair_progress": 0.0, "repair_time": 2.4,
 		},
 		{
 			"id": "keel_breach_stbd", "name": "Starboard Underbelly Keel Bulkhead", "kind": "keel",
-			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 47.0,
+			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 48.5,
 			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
 			"repair_progress": 0.0, "repair_time": 2.4,
 		},
@@ -538,14 +539,14 @@ func init_articulated_suspension() -> void:
 	flex_lattice_contact = PackedByteArray()
 	flex_lattice_contact.resize(n_nodes)
 
-	# Quad / Multi-Pod Articulated Tank Track Assemblies (2 pods/side on Mk I = 4 giant track pods!)
+	# Quad / Multi-Pod Articulated Tank Track Assemblies (2 distinct separated pods/side on Mk I = 4 giant track pods!)
 	track_bogies_left.clear()
 	track_bogies_right.clear()
 	var bogies_per_pod: int = 5
 	var pod_count: int = rows
 	for pod_i in range(pod_count):
-		var pod_z0: float = flex_lattice_z[pod_i + 1] + 5.0
-		var pod_z1: float = flex_lattice_z[pod_i + 2] - 5.0
+		var pod_z0: float = flex_lattice_z[pod_i + 1] + 9.5
+		var pod_z1: float = flex_lattice_z[pod_i + 2] - 9.5
 		for k in range(bogies_per_pod):
 			var frac: float = float(k) / maxf(1.0, float(bogies_per_pod - 1))
 			var lz: float = lerpf(pod_z0, pod_z1, frac)
@@ -558,6 +559,8 @@ func init_articulated_suspension() -> void:
 			track_bogies_left.append(b_template.duplicate())
 			track_bogies_right.append(b_template.duplicate())
 	crawler["total_bogies"] = pod_count * bogies_per_pod * 2
+	crawler["track_travel_left"] = 0.0
+	crawler["track_travel_right"] = 0.0
 
 	update_articulated_suspension(1.0, true)
 
@@ -802,9 +805,9 @@ func update_articulated_suspension(dt: float, snap: bool = false) -> void:
 				b["contact_force"] = c_force
 				if max_impact > 1.8:
 					b["impact_dust"] = maxf(float(b.get("impact_dust", 0.0)), clampf(max_impact * 0.35, 0.4, 1.5))
-				# Road wheels spin proportional to linear track velocity when gripping the desert
-				var spin_gain: float = 1.0 if touched else 0.35
-				b["wheel_spin"] = float(b.get("wheel_spin", 0.0)) + side_track_spd * dt * 0.85 * spin_gain
+				# Road wheels spin at true physical no-slip angular velocity (v / R, R = 1.55m) when gripping the desert!
+				var spin_gain: float = 1.0 if touched else 0.45
+				b["wheel_spin"] = float(b.get("wheel_spin", 0.0)) + (side_track_spd / 1.55) * dt * spin_gain
 
 			if bool(b["in_contact"]):
 				grounded_count += 1
@@ -911,30 +914,53 @@ func get_crawler_support_y(wx: float, wz: float, cur_y: float = 1e9) -> Dictiona
 	var belly_y: float = flex_g + GameData.BELLY_FLOOR_Y
 	var helm_z0: float = -half_l
 
-	# 1. Rear Helm Interior Companionway Staircase (smooth ramp down from rear helm door into Belly Engine Room!)
-	if abs(loc.x) <= 2.45 and loc.z >= helm_z0 + 5.2 and loc.z <= helm_z0 + 16.0:
-		var t_st: float = clampf((loc.z - (helm_z0 + 5.6)) / 10.0, 0.0, 1.0)
+	# 1. Enclosed Companionway Staircase (Rear Helm Door z=helm_z0+7.5 -> Belly Floor z=helm_z0+19.5)
+	# Outer doghouse walls block top-deck outsiders, so anyone inside |x| <= 2.55, z in [7.2..19.6]
+	# at or below top deck + 0.9m rides this continuous 12m stair ramp smoothly with ZERO gaps!
+	if abs(loc.x) <= 2.55 and loc.z >= helm_z0 + 7.2 and loc.z <= helm_z0 + 19.6:
+		var t_st: float = clampf((loc.z - (helm_z0 + 7.5)) / 12.0, 0.0, 1.0)
 		var stair_y: float = lerpf(deck_y, belly_y, t_st)
-		# Engage stairs whenever player is at or below top deck + 0.8 (or already inside stairwell/belly)
-		if cur_y <= deck_y + 0.9:
-			return {"on_surface": true, "surface_y": stair_y, "is_ramp": true, "in_belly": t_st > 0.35}
+		if cur_y <= deck_y + 1.0:
+			return {
+				"on_surface": true, "surface_y": stair_y, "is_ramp": true,
+				"in_belly": t_st > 0.28, "in_interior": true,
+			}
 
-	# 2. Under-Deck Belly Engine Room Floor (when player has walked down the companionway stairs!)
-	if cur_y < deck_y - 2.2:
-		if abs(loc.x) <= 18.0 and loc.z >= helm_z0 + 14.5 and loc.z <= helm_z0 + 53.8:
-			return {"on_surface": true, "surface_y": belly_y, "is_ramp": false, "in_belly": true}
+	# 2. Under-Deck Belly Engine Room Floor (seamless handoff at bottom of companionway stairs!)
+	if cur_y < deck_y - 1.6:
+		if abs(loc.x) <= 18.2 and loc.z >= helm_z0 + 18.5 and loc.z <= helm_z0 + 54.8:
+			return {
+				"on_surface": true, "surface_y": belly_y, "is_ramp": false,
+				"in_belly": true, "in_interior": true,
+			}
 
-	# 3. Pushed-Forward Yellow Panoramic Bow Helm Cockpit (recessed 0.9m via 3 smooth steps!)
-	if abs(loc.x) <= 7.6 and loc.z >= helm_z0 - 12.2 and loc.z <= helm_z0 - 4.0:
-		var step_t: float = clampf((-loc.z + helm_z0 - 4.2) / 1.6, 0.0, 1.0)
-		var helm_y: float = deck_y - 0.90 * step_t
-		return {"on_surface": true, "surface_y": helm_y, "is_ramp": step_t > 0.05 and step_t < 0.95, "in_belly": false}
+	# 3. Yellow Panoramic Split-Level Bow Helm (ZERO gaps from Rear Door z=helm_z0+7.6 all the way to Nose z=helm_z0-12.3!)
+	if abs(loc.x) <= 8.1 and loc.z >= helm_z0 - 12.35 and loc.z <= helm_z0 + 7.6:
+		# Side gallery catwalk wings (|x| > 4.15, z >= helm_z0 - 6.0) stay at deck_y; center aisle steps smoothly down -0.85m
+		if loc.z >= helm_z0 - 2.6 or (abs(loc.x) > 4.15 and loc.z >= helm_z0 - 6.0):
+			return {
+				"on_surface": true, "surface_y": deck_y, "is_ramp": false,
+				"in_belly": false, "in_interior": true,
+			}
+		var step_t: float = clampf((-(loc.z - (helm_z0 - 2.6))) / 2.0, 0.0, 1.0)
+		var helm_y: float = deck_y - 0.85 * step_t
+		return {
+			"on_surface": true, "surface_y": helm_y,
+			"is_ramp": step_t > 0.02 and step_t < 0.98,
+			"in_belly": false, "in_interior": true,
+		}
 
 	# 4. Main Colossal 4-Acre Articulated Top Deck (continuous bilinear height across all bays & flex seams!)
-	if abs(loc.x) <= half_w + 0.45 and loc.z >= -half_l - 0.55 and loc.z <= half_l + 0.45:
-		return {"on_surface": true, "surface_y": deck_y, "is_ramp": false, "in_belly": false}
+	if abs(loc.x) <= half_w + 0.55 and loc.z >= -half_l - 0.65 and loc.z <= half_l + 0.55:
+		return {
+			"on_surface": true, "surface_y": deck_y, "is_ramp": false,
+			"in_belly": false, "in_interior": false,
+		}
 
-	return {"on_surface": false, "surface_y": TerrainMath.get_height(wx, wz), "is_ramp": false, "in_belly": false}
+	return {
+		"on_surface": false, "surface_y": TerrainMath.get_height(wx, wz),
+		"is_ramp": false, "in_belly": false, "in_interior": false,
+	}
 
 func get_tile_at_local(lx: float, lz: float) -> Vector2i:
 	var cols: int = int(crawler["cols"])
@@ -1404,8 +1430,10 @@ func _update_crawler(dt: float) -> Dictionary:
 	var track_gauge: float = half_w + 2.8
 	var left_spd: float = spd - yaw_rate * track_gauge
 	var right_spd: float = spd + yaw_rate * track_gauge
-	crawler["tread_scroll_left"] = float(crawler.get("tread_scroll_left", 0.0)) + left_spd * dt * 0.18
-	crawler["tread_scroll_right"] = float(crawler.get("tread_scroll_right", 0.0)) + right_spd * dt * 0.18
+	crawler["track_travel_left"] = float(crawler.get("track_travel_left", 0.0)) + left_spd * dt
+	crawler["track_travel_right"] = float(crawler.get("track_travel_right", 0.0)) + right_spd * dt
+	crawler["tread_scroll_left"] = float(crawler.get("tread_scroll_left", 0.0)) + left_spd * dt * 0.25
+	crawler["tread_scroll_right"] = float(crawler.get("tread_scroll_right", 0.0)) + right_spd * dt * 0.25
 	crawler["tread_scroll"] = (float(crawler["tread_scroll_left"]) + float(crawler["tread_scroll_right"])) * 0.5
 	crawler["distance_traveled"] = float(crawler["distance_traveled"]) + abs(spd) * dt
 
@@ -2025,8 +2053,8 @@ func _update_projectiles(dt: float) -> void:
 							continue
 						var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
 						var rot: float = float(int(mod["rotation"])) * PI * 0.5
-						var c: float = cos(-rot)
-						var s: float = sin(-rot)
+						var c: float = cos(rot)
+						var s: float = sin(rot)
 						var rx: float = (loc.x - tc.x) * c - (loc.z - tc.y) * s
 						var rz: float = (loc.x - tc.x) * s + (loc.z - tc.y) * c
 						for box in CollisionMath.get_module_local_boxes(mod["type"], true):

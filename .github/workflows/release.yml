@@ -94,10 +94,10 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Colossal 4-Acre Crawler Redesign: expanded the articulated War-Rig to 128m × 128m (~4.05 sq acres) with quad articulated tank track pods lifting the keel to a balanced 6.0m ground clearance (glides over dunes without scraping, yet tall >6.0m desert boulders crunch the underbelly & jolt the suspension)",
-              "Yellow Split-Level Panoramic Bow Helm & Live 3D Radar: pushed forward with unobstructed glass views both above the deck and through an under-floor chin glass cupola ([C] perspective toggle in the fitted Driver's Seat), two opposite top side doors, a live 3D marine-brass Radar Panel beside the seat, and a rear door descending into the Belly Engine Room",
-              "Sea-of-Thieves Belly Engine Room Maintenance: walkable under-deck Engine Room with 6 repairable Blender stations (Twin V16 Diesel Engines, Fuel Manifold, Hydraulic Track Gearbox, 2 Underbelly Keel Bulkheads) that catch fire or breach during heavy combat & boulder impacts until repaired hands-on",
-              "Colossal Blue 90-Degree Siege Dome Cannon & 4 Retractable Boarding Ladders: weathered-blue armored dome cannon strictly bounded to a 90° (±45°) node firing sector (with painted purple deck boundary lines & ballistic HUD arc/elevation gauges), 4 steel boarding ladders (2 front with deck winch levers to retract/lower for boarding safety + 2 rear), twin massive aft-pluming stern exhausts (burnable fuel only), physical corpse/wreck looting (no auto-loot on kill), and real Godot RigidBody3D tumbling debris + camera trauma shake"
+              "Airtight Yellow Helm, Driver's Seat & Belly Engine Room Traversal: reconfigured the Yellow Bow Helm so both opposite side doors open squarely onto solid top deck, eliminated every floor gap across the Helm gallery, cockpit steps, and 12m enclosed companionway stairs, and separated aboard-rig state from jump/step ground contact so players never fall through walls or floors",
+              "Visible Moving Quad Tank Tracks, Spinning Spoked Wheels & 3D Marching Cleats: lifted the side hull fascia for 10.3m of open daylight, replaced oversized stationary drums with 1:1 dual-rim spoked road wheels, upper return rollers, and 14-tooth drive sprockets that visibly spin at no-slip ground speed inside 4 live-bowing caterpillar belts with 136 marching 3D steel grouser cleats",
+              "3D Old-Tank Vision-Slit Siege Cannon Cockpit & [F] Tactical Flashlight: eliminated cannon camera clipping by building a 1:1 riveted old-tank gunner interior compartment looking out a bolted armored tank viewport right past the massive recoiling barrel, plus added a toggleable warm-halogen Tactical Flashlight on [F] and brighter baseline desert readability",
+              "Quarter-Crawler Bastion Wall Node, Hushed Sand Footsteps & Full 4-Tab Options Menu: rebuilt the Wall Node with a walkable Orange Reinforced Blast-Steel Floor wrapped by towering Red L-Shaped Perimeter Steel Walls protecting that quarter of the rig, hushed sand footsteps by -10 dB with a dedicated Footsteps Volume slider, and added a full 4-Tab Options Menu (Graphics, Audio, Gameplay, Controls) on the Title & Pause screens"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -120,11 +120,12 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Colossal 4-Acre Articulated Crawler (128m × 128m, ~4.05 sq acres) with Quad Articulated Tank Track Pods & balanced 6.0m underbelly clearance (passes over dunes cleanly while tall >6.0m boulders crunch the keel & damage the Engine Room)
-          - Yellow Split-Level Panoramic Bow Helm: pushed forward with above-deck & under-floor chin glass views ([C] toggle in fitted Captain's Seat), two opposite top side doors, live 3D SubViewport Marine-Brass Radar Panel next to the seat, and rear interior companionway door to the Belly Engine Room
-          - Sea-of-Thieves Belly Engine Room: 6 interactive hands-on repair stations (Twin V16 Engines, Fuel Manifold, Track Gearbox, 2 Keel Bulkheads) with pulsing emergency alarm lighting, fire/breach VFX, and real speed/steering/hull penalties until repaired
-          - Colossal Blue Armored Siege Cannon: strictly clamped to its node's 90° (±45°) horizontal arc (with painted purple deck sector boundary lines) and [-12°..+38°] vertical pitch, plus ballistic HUD traverse/elevation gauges & suspension recoil
-          - 4 Steel Boarding Ladders (2 Front with Retract/Lower Winch Levers + 2 Rear) & Twin Massive Stern Exhaust Turbines (heavy aft smoke plumes ONLY on burnable Gasoline/Bio-Fuel while running; OFF on Solar/Fusion or engine off)
-          - Physical Corpse & Wreck Looting (no auto-loot on kill) + Real Godot RigidBody3D tumbling shrapnel/rock debris & dynamic camera shake trauma" \
+              --notes "- Airtight Multi-Level Traversal (Yellow Bow Helm, Driver's Seat, Enclosed Companionway Doghouse & Belly Engine Room): both opposite Helm doors now open over wide solid top deck with zero floor gaps, pre-resolved interior wall clamping, and stair slope-sticking so walking, sprinting, or jumping never drops you through the rig
+          - Visible Moving Quad Tank Tracks, Spinning Spoked Road Wheels & 136 Marching 3D Cleats: raised upper side fascia for 10.3m open track visibility and rebuilt 1:1 spoked road wheels, return rollers, and toothed sprockets spinning inside 4 articulated bowing caterpillar belts with 34 physical 3D marching steel cleats per pod
+          - 3D Old-Tank Gunner Vision-Slit Cockpit: stepping into the Blue 90° Siege Cannon places you inside a riveted steel tank turret compartment looking cleanly out a rectangular bolted tank viewport past the recoiling barrel with zero camera clipping
+          - Toggleable Tactical Halogen Flashlight on [F] (works On-Foot, at the Helm, and in the Siege Cannon) + brighter baseline desert exposure
+          - Quarter-Crawler Bastion Wall Node: walkable Orange Reinforced Blast-Steel Floor wrapped by massive Red L-Shaped Perimeter Steel Walls protecting that entire quarter of the Crawler
+          - Hushed Desert Sand Footsteps (-10 dB quieter baseline + dedicated Footsteps Volume slider & live audio preview buttons)
+          - Full 4-Tab Options & Settings Menu (Graphics & Display, Audio & Footsteps, Gameplay & Camera, Controls & Operator Manual) accessible from both the Title Screen and Pause Menu [ESC]" \
               "${ASSETS[@]}"
           fi
