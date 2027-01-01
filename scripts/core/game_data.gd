@@ -321,3 +321,32 @@ static func get_tile_center(col: int, row: int, cols: int, rows: int) -> Vector2
 	var lx: float = -float(cols) * (TILE_SIZE * 0.5) + (float(col) + 0.5) * TILE_SIZE
 	var lz: float = -float(rows) * (TILE_SIZE * 0.5) + (float(row) + 0.5) * TILE_SIZE
 	return Vector2(lx, lz)
+
+static func get_track_row_specs(cols: int) -> Array[Dictionary]:
+	# 4 evenly spaced longitudinal track rows supporting the colossal 4-acre+ platform:
+	# Outer Port, Inner Port, Inner Starboard, and Outer Starboard (clear of +-18.3m Belly Engine Room!)
+	var half_w: float = get_deck_half_w(cols)
+	var outer_x: float = half_w + 3.0
+	var inner_x: float = maxf(26.5, half_w * 0.40)
+	return [
+		{
+			"row_idx": 0, "id": "outer_left", "side_sign": -1.0, "is_inner": false,
+			"lx": -outer_x, "mount_lx": -half_w,
+			"travel_key": "track_travel_left", "scroll_key": "tread_scroll_left",
+		},
+		{
+			"row_idx": 1, "id": "inner_left", "side_sign": -1.0, "is_inner": true,
+			"lx": -inner_x, "mount_lx": -inner_x,
+			"travel_key": "track_travel_inner_left", "scroll_key": "tread_scroll_inner_left",
+		},
+		{
+			"row_idx": 2, "id": "inner_right", "side_sign": 1.0, "is_inner": true,
+			"lx": inner_x, "mount_lx": inner_x,
+			"travel_key": "track_travel_inner_right", "scroll_key": "tread_scroll_inner_right",
+		},
+		{
+			"row_idx": 3, "id": "outer_right", "side_sign": 1.0, "is_inner": false,
+			"lx": outer_x, "mount_lx": half_w,
+			"travel_key": "track_travel_right", "scroll_key": "tread_scroll_right",
+		},
+	]

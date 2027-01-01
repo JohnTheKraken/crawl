@@ -38,8 +38,7 @@ var _exhaust_glow_lights: Array[OmniLight3D] = []
 var _module_nodes: Dictionary = {}
 
 var beacon_spinner: Node3D
-var _tread_shader_mat_left: ShaderMaterial
-var _tread_shader_mat_right: ShaderMaterial
+var _tread_shader_mats: Array[ShaderMaterial] = [] # 4 independent per-row scrolling tread shaders!
 var _cleat_mesh: BoxMesh
 var _cleat_mat: StandardMaterial3D
 var _helm_radar_viewport: SubViewport
@@ -53,8 +52,9 @@ func setup(p_assets: AssetLibrary, p_sim: GameSim) -> void:
 	add_child(chassis_root)
 
 	var sh := load("res://shaders/scrolling_tread.gdshader") as Shader
-	_tread_shader_mat_left = _make_tread_material(sh)
-	_tread_shader_mat_right = _make_tread_material(sh)
+	_tread_shader_mats.clear()
+	for _ri in range(4):
+		_tread_shader_mats.append(_make_tread_material(sh))
 
 	_cleat_mesh = BoxMesh.new()
 	_cleat_mesh.size = Vector3(TRACK_WIDTH + 0.32, 0.24, 0.52)
@@ -147,10 +147,20 @@ func rebuild_chassis() -> void:
 			if r == rows - 1:
 				_add_box(bay, Vector3(slab_w - 1.0, fascia_h + 1.6, 3.6), Vector3(off_x, -1.9 - (fascia_h + 1.6) * 0.5, bl * 0.5 - 1.9), hull_mat)
 
-			# Recessed inboard armored keel pan (inset 11m from outer track flanks so side silhouette stays wide open!)
-			var keel_w: float = maxf(12.0, slab_w - 16.0)
-			var keel_off_x: float = off_x + (5.5 if c == 0 else (-5.5 if c == cols - 1 else 0.0))
-			_add_box(bay, Vector3(keel_w, 1.1, slab_l - 10.0), Vector3(keel_off_x, -hull_depth + 0.55, off_z), rust_mat)
+			# High-clearance under-deck steel suspension cross-girders (y = -2.6m -> 11.9m above sand!)
+			# Leaves 5m+ of open hydraulic suspension daylight above the 2 inner track rows while keeping
+			# the central Belly Engine Room's 6.0m armored keel wide open and unobstructed!
+			var x_min_bay: float = float(pose["cx"]) - bw * 0.5
+			var x_max_bay: float = float(pose["cx"]) + bw * 0.5
+			for row_spec in GameData.get_track_row_specs(cols):
+				if bool(row_spec["is_inner"]):
+					var rlx: float = float(row_spec["lx"])
+					if rlx >= x_min_bay - 2.0 and rlx <= x_max_bay + 2.0:
+						var rel_beam_x: float = rlx - float(pose["cx"])
+						_add_box(bay, Vector3(6.2, 1.25, slab_l - 6.0), Vector3(rel_beam_x, -2.55, off_z), rust_mat)
+						_add_box(bay, Vector3(7.4, 0.38, slab_l - 6.0), Vector3(rel_beam_x, -3.20, off_z), hull_mat)
+			for rib_z in [-slab_l * 0.30, 0.0, slab_l * 0.30]:
+				_add_box(bay, Vector3(slab_w - 4.0, 0.95, 1.85), Vector3(off_x, -2.35, off_z + rib_z), rust_mat)
 
 			# Centered 42m x 42m Buildable Node Pad
 			var tc: Vector2 = GameData.get_tile_center(c, r, cols, rows)
@@ -288,25 +298,30 @@ func rebuild_chassis() -> void:
 	# ── 5. 4 INDUSTRIAL BOARDING LADDERS (2 FRONT WITH RETRACT LEVERS + 2 REAR) ─
 	_build_boarding_ladders()
 
-	# ── 6. VISIBLE QUAD ARTICULATED TANK TRACK PODS + 3D MARCHING CLEATS! ────
+	# ── 6. 4 EVENLY SPACED ARTICULATED TANK TRACK ROWS (8 PODS, 40 WHEELS, 272 CLEATS ON Mk I!) ─
 	var bogies_per_pod: int = 5
-	for side_idx in [0, 1]:
-		var side_sign: float = -1.0 if side_idx == 0 else 1.0
-		var track_x: float = side_sign * (half_w + 3.0)
-		var bogie_list: Array[Dictionary] = sim.track_bogies_left if side_idx == 0 else sim.track_bogies_right
+	for row_info in sim.track_rows:
+		var row_idx: int = int(row_info["row_idx"])
+		var row_id: String = String(row_info["id"])
+		var side_sign: float = float(row_info["side_sign"])
+		var is_inner: bool = bool(row_info["is_inner"])
+		var track_x: float = float(row_info["lx"])
+		var travel_key: String = String(row_info["travel_key"])
+		var bogie_list: Array[Dictionary] = row_info["bogies"]
 		var pod_count: int = maxi(1, bogie_list.size() / bogies_per_pod)
+		var tread_mat: ShaderMaterial = _tread_shader_mats[row_idx % _tread_shader_mats.size()]
 
 		for pod_i in range(pod_count):
 			var start_idx: int = pod_i * bogies_per_pod
 			var end_idx: int = mini(bogie_list.size(), start_idx + bogies_per_pod)
 
 			var pod_root := Node3D.new()
-			pod_root.name = "TrackPod_%s_%d" % ["Port" if side_idx == 0 else "Starboard", pod_i]
+			pod_root.name = "TrackPod_%s_%d" % [row_id, pod_i]
 			chassis_root.add_child(pod_root)
 
 			var belt_mi := MeshInstance3D.new()
 			belt_mi.name = "CurvedTrackBelt"
-			belt_mi.material_override = _tread_shader_mat_left if side_idx == 0 else _tread_shader_mat_right
+			belt_mi.material_override = tread_mat
 			belt_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			pod_root.add_child(belt_mi)
 
@@ -349,7 +364,7 @@ func rebuild_chassis() -> void:
 				var wheel_node: Node3D = assets.instantiate_model("crawler_track_bogie", Vector3.ONE)
 				b_yoke.add_child(wheel_node)
 
-				var outrigger := _add_box(pod_root, Vector3(3.6, 1.15, 2.2), Vector3.ZERO, rust_mat)
+				var outrigger := _add_box(pod_root, Vector3(4.6 if is_inner else 3.6, 1.15, 2.2), Vector3.ZERO, rust_mat)
 				var jacket := _add_cyl(pod_root, 0.52, 0.52, 1.0, hydro_jacket_mat)
 				var piston := _add_cyl(pod_root, 0.32, 0.32, 1.0, chrome_mat)
 				var arm := _add_box(pod_root, Vector3(0.46, 0.55, 4.4), Vector3.ZERO, rail_mat)
@@ -360,10 +375,14 @@ func rebuild_chassis() -> void:
 				})
 
 			var pod_dict := {
-				"side_idx": side_idx,
+				"row_idx": row_idx,
+				"row_id": row_id,
+				"side_idx": 0 if side_sign < 0.0 else 1,
 				"pod_idx": pod_i,
 				"side_sign": side_sign,
+				"is_inner": is_inner,
 				"track_x": track_x,
+				"travel_key": travel_key,
 				"start_idx": start_idx,
 				"end_idx": end_idx,
 				"root": pod_root,
@@ -929,12 +948,11 @@ func sync_from_sim(dt: float) -> void:
 	position = Vector3(float(sim.crawler["x"]), base_y, float(sim.crawler["z"]))
 	rotation = Vector3(0.0, float(sim.crawler["yaw"]), 0.0)
 
-	var travel_l: float = float(sim.crawler.get("track_travel_left", 0.0))
-	var travel_r: float = float(sim.crawler.get("track_travel_right", 0.0))
-	if _tread_shader_mat_left != null:
-		_tread_shader_mat_left.set_shader_parameter("scroll_offset", travel_l * 0.25)
-	if _tread_shader_mat_right != null:
-		_tread_shader_mat_right.set_shader_parameter("scroll_offset", travel_r * 0.25)
+	for row_info in sim.track_rows:
+		var r_idx: int = int(row_info["row_idx"])
+		if r_idx >= 0 and r_idx < _tread_shader_mats.size() and _tread_shader_mats[r_idx] != null:
+			var r_travel: float = float(sim.crawler.get(String(row_info["travel_key"]), 0.0))
+			_tread_shader_mats[r_idx].set_shader_parameter("scroll_offset", r_travel * 0.25)
 
 	if beacon_spinner != null:
 		beacon_spinner.rotation.y += dt * 1.4
@@ -1102,18 +1120,18 @@ func _sync_engine_room_visuals() -> void:
 			lbl.modulate = Color(0.42, 0.94, 0.56)
 
 func _update_articulated_tracks(base_y: float) -> void:
-	var travel_l: float = float(sim.crawler.get("track_travel_left", 0.0))
-	var travel_r: float = float(sim.crawler.get("track_travel_right", 0.0))
-
 	for pod in _track_pods:
-		var side_idx: int = int(pod["side_idx"])
+		var row_idx: int = int(pod["row_idx"])
+		if row_idx < 0 or row_idx >= sim.track_rows.size():
+			continue
 		var start_idx: int = int(pod["start_idx"])
 		var end_idx: int = int(pod["end_idx"])
-		var full_list: Array[Dictionary] = sim.track_bogies_left if side_idx == 0 else sim.track_bogies_right
+		var full_list: Array[Dictionary] = sim.track_rows[row_idx]["bogies"]
 		var bogie_vis: Array = pod["bogies"]
 		var track_x: float = float(pod["track_x"])
 		var side_sign: float = float(pod["side_sign"])
-		var linear_travel: float = travel_l if side_idx == 0 else travel_r
+		var is_inner: bool = bool(pod.get("is_inner", false))
+		var linear_travel: float = float(sim.crawler.get(String(pod["travel_key"]), 0.0))
 		# Negative X rotation rolls top of wheel forward (-Z) when linear_travel increases!
 		var sprocket_rot_x: float = -(linear_travel / SPROCKET_RADIUS)
 		var count: int = mini(end_idx - start_idx, bogie_vis.size())
@@ -1135,12 +1153,13 @@ func _update_articulated_tracks(base_y: float) -> void:
 		rsp.position = Vector3(track_x, rear_sp_y, rear_z)
 		rsp.rotation = Vector3(sprocket_rot_x, 0.0, 0.0)
 
-		# Upper Pod Girder & Spinning Return Rollers
+		# Upper Pod Girder & Spinning Return Rollers (centered over inner rows, inboard-anchored on outer flanks!)
 		var mid_z: float = (front_z + rear_z) * 0.5
 		var mid_top_y: float = (front_sp_y + rear_sp_y) * 0.5 + 1.05
 		var pod_pitch: float = clampf(atan2(front_sp_y - rear_sp_y, maxf(1.0, rear_z - front_z)), -0.45, 0.45)
 		var girder: MeshInstance3D = pod["girder"]
-		girder.position = Vector3(track_x - side_sign * 1.15, mid_top_y, mid_z)
+		var girder_x: float = track_x if is_inner else (track_x - side_sign * 1.15)
+		girder.position = Vector3(girder_x, mid_top_y, mid_z)
 		girder.rotation = Vector3(-pod_pitch, 0.0, 0.0)
 
 		var r_rollers: Array = pod["return_rollers"]
@@ -1175,24 +1194,28 @@ func _update_articulated_tracks(base_y: float) -> void:
 			var wheel: Node3D = vis["wheel"]
 			wheel.rotation = Vector3(-wspin - bpitch, 0.0, 0.0)
 
+			var outrigger_x: float = track_x if is_inner else (track_x - side_sign * 1.45)
+			var strut_x: float = track_x if is_inner else (track_x - side_sign * 0.65)
+			var arm_x: float = (track_x + side_sign * 1.05) if is_inner else (track_x - side_sign * 1.55)
+
 			var outrigger: MeshInstance3D = vis["outrigger"]
-			outrigger.position = Vector3(track_x - side_sign * 1.45, mount_y_local + 0.35, lz)
+			outrigger.position = Vector3(outrigger_x, mount_y_local + 0.35, lz)
 
 			var strut_len: float = maxf(1.8, mount_y_local - axle_y)
 			var jacket_h: float = minf(strut_len * 0.56, 4.8)
 			var piston_h: float = maxf(0.8, strut_len - jacket_h * 0.42)
 
 			var jacket: MeshInstance3D = vis["jacket"]
-			jacket.position = Vector3(track_x - side_sign * 0.65, mount_y_local - jacket_h * 0.5, lz)
+			jacket.position = Vector3(strut_x, mount_y_local - jacket_h * 0.5, lz)
 			jacket.scale = Vector3(1.0, jacket_h, 1.0)
 
 			var piston: MeshInstance3D = vis["piston"]
-			piston.position = Vector3(track_x - side_sign * 0.65, axle_y + piston_h * 0.5, lz)
+			piston.position = Vector3(strut_x, axle_y + piston_h * 0.5, lz)
 			piston.scale = Vector3(1.0, piston_h, 1.0)
 
 			var arm: MeshInstance3D = vis["arm"]
 			var arm_top_y: float = mount_y_local - 1.2
-			arm.position = Vector3(track_x - side_sign * 1.55, (arm_top_y + axle_y) * 0.5, lz - 1.35)
+			arm.position = Vector3(arm_x, (arm_top_y + axle_y) * 0.5, lz - 1.35)
 			arm.rotation = Vector3(atan2(arm_top_y - axle_y, 2.9), 0.0, 0.0)
 
 			bottom_pts.append(Vector2(lz, wheel_y_local + TRACK_THICKNESS * 0.5))
@@ -1347,10 +1370,9 @@ func get_damaged_engine_fx_positions() -> Array[Dictionary]:
 
 func get_bogie_dust_world_positions() -> Array[Vector3]:
 	var out: Array[Vector3] = []
-	var half_w: float = GameData.get_deck_half_w(int(sim.crawler["cols"]))
-	for side_idx in [0, 1]:
-		var side_sign: float = -1.0 if side_idx == 0 else 1.0
-		var list: Array[Dictionary] = sim.track_bogies_left if side_idx == 0 else sim.track_bogies_right
+	for row_info in sim.track_rows:
+		var track_lx: float = float(row_info["lx"])
+		var list: Array[Dictionary] = row_info["bogies"]
 		if list.is_empty():
 			continue
 		for idx in [list.size() - 1, list.size() / 2, 1]:
@@ -1359,22 +1381,21 @@ func get_bogie_dust_world_positions() -> Array[Vector3]:
 			var b: Dictionary = list[idx]
 			if not bool(b.get("in_contact", true)):
 				continue
-			var wp: Vector3 = sim.local_to_world(side_sign * (half_w + 3.0), 0.0, float(b["lz"]))
+			var wp: Vector3 = sim.local_to_world(track_lx, 0.0, float(b["lz"]))
 			wp.y = float(b["wheel_y"]) + 0.45
 			out.append(wp)
 	return out
 
 func consume_bogie_impact_dust() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var half_w: float = GameData.get_deck_half_w(int(sim.crawler["cols"]))
-	for side_idx in [0, 1]:
-		var side_sign: float = -1.0 if side_idx == 0 else 1.0
-		var list: Array[Dictionary] = sim.track_bogies_left if side_idx == 0 else sim.track_bogies_right
+	for row_info in sim.track_rows:
+		var track_lx: float = float(row_info["lx"])
+		var list: Array[Dictionary] = row_info["bogies"]
 		for b in list:
 			var imp: float = float(b.get("impact_dust", 0.0))
 			if imp > 0.05:
 				b["impact_dust"] = 0.0
-				var wp: Vector3 = sim.local_to_world(side_sign * (half_w + 3.0), 0.0, float(b["lz"]))
+				var wp: Vector3 = sim.local_to_world(track_lx, 0.0, float(b["lz"]))
 				wp.y = float(b["wheel_y"]) + 0.4
 				out.append({"pos": wp, "strength": imp})
 	return out

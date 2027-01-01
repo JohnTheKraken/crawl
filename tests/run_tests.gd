@@ -29,7 +29,7 @@ func _has_ph_textured_mesh(node: Node) -> bool:
 	return false
 
 func _initialize() -> void:
-	print("=== CRAWL v2.3.0 (Godot 4.8 Forward+ · Precision 3D Mesh Physics) Automated Verification ===")
+	print("=== CRAWL v2.4.0 (Godot 4.8 Forward+ · 4-Row Articulated Tracks & Precision 3D Physics) Automated Verification ===")
 
 	# 1. Asset Library check (79 Blender/Poly Haven .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
 	var assets := AssetLibrary.new()
@@ -183,49 +183,69 @@ func _initialize() -> void:
 	var sup_a: Dictionary = sim.get_crawler_support_y(wp_a.x, wp_a.z)
 	var sup_b: Dictionary = sim.get_crawler_support_y(wp_b.x, wp_b.z)
 	_check(abs(float(sup_a["surface_y"]) - float(sup_b["surface_y"])) < 0.25, "Continuous bilinear deck height across flex seams")
-	_check(sim.track_bogies_left.size() == 10 and sim.track_bogies_right.size() == 10, "Mk I Crawler has 20 independent hydraulic bogies across 4 separated track pods")
+	_check(
+		sim.track_rows.size() == 4
+		and sim.track_bogies_left.size() == 10
+		and sim.track_bogies_inner_left.size() == 10
+		and sim.track_bogies_inner_right.size() == 10
+		and sim.track_bogies_right.size() == 10
+		and int(sim.crawler["total_bogies"]) == 40,
+		"Mk I Crawler has 40 independent hydraulic bogies across 4 evenly spaced track rows (8 separated pods)"
+	)
+	var inner_lx: float = abs(float(sim.track_rows[1]["lx"]))
+	var outer_lx: float = abs(float(sim.track_rows[0]["lx"]))
+	_check(
+		inner_lx >= 23.0 and outer_lx > inner_lx + 25.0,
+		"Inner track rows evenly support mid-platform at +-%.1fm (clear of +-18.3m Belly Engine Room; outer rows +-%.1fm)" % [inner_lx, outer_lx]
+	)
 	var min_wy: float = 1e9
 	var max_wy: float = -1e9
 	for b in sim.track_bogies_left:
 		min_wy = minf(min_wy, float(b["wheel_y"]))
 		max_wy = maxf(max_wy, float(b["wheel_y"]))
-	_check(max_wy - min_wy > 0.5, "Quad tank track bogie suspension bows smoothly over dune contours (travel=%.2fm)" % (max_wy - min_wy))
+	_check(max_wy - min_wy > 0.5, "4-row tank track bogie suspension bows smoothly over dune contours (travel=%.2fm)" % (max_wy - min_wy))
 
 	# Test downward gravity pulling elevated Crawler & colliding tank tracks back onto desert ground
 	var rest_y: float = float(sim.crawler["y"])
 	for i in range(sim.flex_lattice_y.size()):
 		sim.flex_lattice_y[i] += 4.5
 		sim.flex_lattice_vy[i] = 0.0
-	for b in sim.track_bogies_left:
-		b["wheel_y"] = float(b["wheel_y"]) + 4.5
-		b["wheel_vy"] = 0.0
-	for b in sim.track_bogies_right:
-		b["wheel_y"] = float(b["wheel_y"]) + 4.5
-		b["wheel_vy"] = 0.0
+	for r_info in sim.track_rows:
+		for b in (r_info["bogies"] as Array):
+			b["wheel_y"] = float(b["wheel_y"]) + 4.5
+			b["wheel_vy"] = 0.0
 	sim.update_articulated_suspension(0.05, false)
 	var fall_vy: float = float(sim.crawler["vertical_vel"])
 	for _i in range(45):
 		sim.update_articulated_suspension(0.04, false)
 	var landed_y: float = float(sim.crawler["y"])
 	var bogie_floor_ok: bool = true
-	for b in sim.track_bogies_left:
-		if float(b["wheel_y"]) < float(b["ground_y"]) - 0.05:
-			bogie_floor_ok = false
+	for r_info in sim.track_rows:
+		for b in (r_info["bogies"] as Array):
+			if float(b["wheel_y"]) < float(b["ground_y"]) - 0.05:
+				bogie_floor_ok = false
 	_check(fall_vy < -0.5 and abs(landed_y - rest_y) < 1.2, "Downward gravity pulls elevated 4-acre Crawler back onto desert (fall_vy=%.2f, delta=%.2fm)" % [fall_vy, abs(landed_y - rest_y)])
-	_check(bogie_floor_ok and int(sim.crawler["grounded_bogies"]) >= 16, "Tank track bogies collide solidly with terrain surface (%d/%d grounded)" % [int(sim.crawler["grounded_bogies"]), int(sim.crawler["total_bogies"])])
+	_check(bogie_floor_ok and int(sim.crawler["grounded_bogies"]) >= 32, "All 4 track rows' bogies collide solidly with terrain surface (%d/%d grounded)" % [int(sim.crawler["grounded_bogies"]), int(sim.crawler["total_bogies"])])
 
-	# Test differential left/right tank track counter-rotation when steering
+	# Test radius-proportional differential tank steering across ALL 4 rows!
 	sim.crawler["x"] = 0.0
 	sim.crawler["z"] = 0.0
 	sim.update_articulated_suspension(1.0, true)
 	sim.crawler["throttle"] = 0
 	sim.crawler["speed"] = 0.0
-	sim.crawler["tread_scroll_left"] = 0.0
-	sim.crawler["tread_scroll_right"] = 0.0
+	for r_info in sim.track_rows:
+		sim.crawler[String(r_info["scroll_key"])] = 0.0
 	sim.crawler["turn_input"] = 1.0
 	for _i in range(5):
 		sim.step(0.05, false, false)
-	_check(float(sim.crawler["tread_scroll_left"]) < -0.01 and float(sim.crawler["tread_scroll_right"]) > 0.01, "Differential tank steering counter-rotates Port & Starboard tracks")
+	var sc_ol: float = float(sim.crawler["tread_scroll_left"])
+	var sc_il: float = float(sim.crawler["tread_scroll_inner_left"])
+	var sc_ir: float = float(sim.crawler["tread_scroll_inner_right"])
+	var sc_or: float = float(sim.crawler["tread_scroll_right"])
+	_check(
+		sc_ol < sc_il and sc_il < -0.005 and sc_ir > 0.005 and sc_or > sc_ir,
+		"Differential tank steering counter-rotates all 4 track rows proportionally (OL=%.3f < IL=%.3f < 0 < IR=%.3f < OR=%.3f)" % [sc_ol, sc_il, sc_ir, sc_or]
+	)
 	sim.crawler["turn_input"] = 0.0
 	sim.crawler["speed"] = 0.0
 
@@ -394,15 +414,18 @@ func _initialize() -> void:
 
 		var belt_mesh: Mesh = inst.crawler_rig._track_sides[0]["belt_mi"].mesh
 		_check(belt_mesh != null and belt_mesh.get_surface_count() > 0, "Curved dynamic caterpillar track belt mesh generated cleanly")
-		_check(inst.crawler_rig._track_pods.size() == 4, "Quad articulated tank track pods built for Mk I Crawler (%d pods)" % inst.crawler_rig._track_pods.size())
+		_check(
+			inst.crawler_rig._track_pods.size() == 8 and inst.crawler_rig._track_sides.size() == 4,
+			"4 evenly spaced articulated tank track rows built for Mk I Crawler (%d rows, %d separated pods)" % [inst.crawler_rig._track_sides.size(), inst.crawler_rig._track_pods.size()]
+		)
 
-		# 8a. Verify Visible Moving Tank Tracks, Spinning Spoked Wheels & 136 Marching 3D Cleats!
+		# 8a. Verify Visible Moving 4-Row Tank Tracks, Spinning Spoked Wheels & 272 Marching 3D Cleats!
 		var total_cleats: int = 0
 		for pod in inst.crawler_rig._track_pods:
 			var mm: MultiMesh = pod["cleats_mm"]
 			if mm != null:
 				total_cleats += mm.instance_count
-		_check(total_cleats == 136, "All 4 track pods mount 34 physical 3D marching steel grouser cleats (%d total)" % total_cleats)
+		_check(total_cleats == 272, "All 8 track pods across 4 rows mount 34 physical 3D marching steel grouser cleats (%d total)" % total_cleats)
 
 		inst.sim.crawler["fuel_mode"] = "gasoline"
 		inst.sim.crawler["fuel"] = 100.0
@@ -412,13 +435,17 @@ func _initialize() -> void:
 			inst._process(0.05)
 		var w0_node: Node3D = inst.crawler_rig._track_pods[0]["bogies"][0]["wheel"]
 		var sp0_node: Node3D = inst.crawler_rig._track_pods[0]["front_sprocket"]
+		var w_inner_node: Node3D = inst.crawler_rig._track_pods[2]["bogies"][0]["wheel"]
 		_check(
 			float(inst.sim.crawler["track_travel_left"]) > 0.5
+			and float(inst.sim.crawler["track_travel_inner_left"]) > 0.5
 			and float(inst.sim.track_bogies_left[0]["wheel_spin"]) > 0.3
+			and float(inst.sim.track_bogies_inner_left[0]["wheel_spin"]) > 0.3
 			and w0_node.rotation.x < -0.3
+			and w_inner_node.rotation.x < -0.3
 			and sp0_node.rotation.x < -0.2,
-			"Driving Crawler visibly spins spoked road wheels (rot=%.2f rad) & sprockets (rot=%.2f rad) with %.2fm track travel" % [
-				w0_node.rotation.x, sp0_node.rotation.x, float(inst.sim.crawler["track_travel_left"])
+			"Driving Crawler visibly spins outer & inner spoked road wheels (outer=%.2f, inner=%.2f rad) & sprockets (rot=%.2f rad)" % [
+				w0_node.rotation.x, w_inner_node.rotation.x, sp0_node.rotation.x
 			]
 		)
 		inst.sim.crawler["throttle"] = 0

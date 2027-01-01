@@ -191,7 +191,7 @@ func _build_ui_tree() -> void:
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("PRECISION 3D MESH PHYSICS · v2.3.0 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
+	var badge := _make_lbl("4-ROW ARTICULATED TRACKS · v2.4.0 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 

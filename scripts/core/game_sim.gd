@@ -71,7 +71,10 @@ var flex_lattice_y: PackedFloat32Array = PackedFloat32Array()
 var flex_lattice_vy: PackedFloat32Array = PackedFloat32Array()
 var flex_lattice_contact: PackedByteArray = PackedByteArray()
 var track_bogies_left: Array[Dictionary] = []
+var track_bogies_inner_left: Array[Dictionary] = []
+var track_bogies_inner_right: Array[Dictionary] = []
 var track_bogies_right: Array[Dictionary] = []
+var track_rows: Array[Dictionary] = [] # 4 evenly spaced longitudinal track rows!
 
 # Frame event queues consumed by visuals & audio
 var frame_events: Array[Dictionary] = []
@@ -131,6 +134,8 @@ func reset_world() -> void:
 		"food_reserve": 55.0, "max_food_reserve": 120.0,
 		"tread_scroll": 0.0,
 		"tread_scroll_left": 0.0,
+		"tread_scroll_inner_left": 0.0,
+		"tread_scroll_inner_right": 0.0,
 		"tread_scroll_right": 0.0,
 		"distance_traveled": 0.0,
 		"horn_timer": 0.0,
@@ -540,9 +545,13 @@ func init_articulated_suspension() -> void:
 	flex_lattice_contact = PackedByteArray()
 	flex_lattice_contact.resize(n_nodes)
 
-	# Quad / Multi-Pod Articulated Tank Track Assemblies (2 distinct separated pods/side on Mk I = 4 giant track pods!)
+	# 4 Evenly Spaced Longitudinal Track Rows (Outer Port, Inner Port, Inner Starboard, Outer Starboard)
+	# = 8 giant separated articulated track pods & 40 independent hydraulic bogies on Mk I!
 	track_bogies_left.clear()
+	track_bogies_inner_left.clear()
+	track_bogies_inner_right.clear()
 	track_bogies_right.clear()
+	track_rows.clear()
 	var bogies_per_pod: int = 5
 	var pod_count: int = rows
 	for pod_i in range(pod_count):
@@ -558,10 +567,25 @@ func init_articulated_suspension() -> void:
 				"wheel_spin": 0.0, "impact_dust": 0.0,
 			}
 			track_bogies_left.append(b_template.duplicate())
+			track_bogies_inner_left.append(b_template.duplicate())
+			track_bogies_inner_right.append(b_template.duplicate())
 			track_bogies_right.append(b_template.duplicate())
-	crawler["total_bogies"] = pod_count * bogies_per_pod * 2
-	crawler["track_travel_left"] = 0.0
-	crawler["track_travel_right"] = 0.0
+
+	var bogie_lists: Array = [
+		track_bogies_left,
+		track_bogies_inner_left,
+		track_bogies_inner_right,
+		track_bogies_right,
+	]
+	var row_specs: Array[Dictionary] = GameData.get_track_row_specs(cols)
+	for ri in range(row_specs.size()):
+		var spec: Dictionary = row_specs[ri].duplicate()
+		spec["bogies"] = bogie_lists[ri]
+		track_rows.append(spec)
+		crawler[String(spec["travel_key"])] = 0.0
+		crawler[String(spec["scroll_key"])] = 0.0
+
+	crawler["total_bogies"] = pod_count * bogies_per_pod * row_specs.size()
 
 	update_articulated_suspension(1.0, true)
 
@@ -727,12 +751,11 @@ func update_articulated_suspension(dt: float, snap: bool = false) -> void:
 	var b_substeps: int = 1 if snap else 3
 	var b_dt: float = clampf(dt, 0.001, 0.05) / float(b_substeps)
 
-	for side_idx in [0, 1]:
-		var side_sign: float = -1.0 if side_idx == 0 else 1.0
-		var track_lx: float = side_sign * (half_w + 2.5)
-		var edge_lx: float = side_sign * half_w
-		var side_track_spd: float = spd + side_sign * y_rate * (half_w + 2.5)
-		var list: Array[Dictionary] = track_bogies_left if side_idx == 0 else track_bogies_right
+	for row_info in track_rows:
+		var track_lx: float = float(row_info["lx"])
+		var mount_lx: float = float(row_info["mount_lx"])
+		var side_track_spd: float = spd + y_rate * track_lx
+		var list: Array[Dictionary] = row_info["bogies"]
 		for b in list:
 			total_bogie_count += 1
 			var lz: float = float(b["lz"])
@@ -744,7 +767,7 @@ func update_articulated_suspension(dt: float, snap: bool = false) -> void:
 			# Dual road-wheel contact surface: never clips through sharp dune crests!
 			var gy: float = maxf(gy_c, (gy_ahead + gy_behind) * 0.5)
 			var slope_pitch: float = clampf(atan2(gy_ahead - gy_behind, 4.4), -0.48, 0.48)
-			var mount_y: float = sample_flex_ground_y(edge_lx, lz) + nominal_strut
+			var mount_y: float = sample_flex_ground_y(mount_lx, lz) + nominal_strut
 
 			b["ground_y"] = gy
 			b["mount_y"] = mount_y
@@ -1427,15 +1450,15 @@ func _update_crawler(dt: float) -> Dictionary:
 	crawler["x"] = nx
 	crawler["z"] = nz
 
-	# Differential left/right caterpillar tread belt travel (counter-rotates cleanly when turning!)
-	var track_gauge: float = half_w + 2.8
-	var left_spd: float = spd - yaw_rate * track_gauge
-	var right_spd: float = spd + yaw_rate * track_gauge
-	crawler["track_travel_left"] = float(crawler.get("track_travel_left", 0.0)) + left_spd * dt
-	crawler["track_travel_right"] = float(crawler.get("track_travel_right", 0.0)) + right_spd * dt
-	crawler["tread_scroll_left"] = float(crawler.get("tread_scroll_left", 0.0)) + left_spd * dt * 0.25
-	crawler["tread_scroll_right"] = float(crawler.get("tread_scroll_right", 0.0)) + right_spd * dt * 0.25
-	crawler["tread_scroll"] = (float(crawler["tread_scroll_left"]) + float(crawler["tread_scroll_right"])) * 0.5
+	# Differential caterpillar tread belt travel across all 4 evenly spaced track rows (true turn-radius kinematics!)
+	for row_info in track_rows:
+		var row_lx: float = float(row_info["lx"])
+		var row_spd: float = spd + yaw_rate * row_lx
+		var t_key: String = String(row_info["travel_key"])
+		var s_key: String = String(row_info["scroll_key"])
+		crawler[t_key] = float(crawler.get(t_key, 0.0)) + row_spd * dt
+		crawler[s_key] = float(crawler.get(s_key, 0.0)) + row_spd * dt * 0.25
+	crawler["tread_scroll"] = (float(crawler.get("tread_scroll_left", 0.0)) + float(crawler.get("tread_scroll_right", 0.0))) * 0.5
 	crawler["distance_traveled"] = float(crawler["distance_traveled"]) + abs(spd) * dt
 
 	# Articulated terrain-conforming bay lattice & multi-bogie gravity/collision track suspension

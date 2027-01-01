@@ -651,10 +651,10 @@ func _update_foot_movement(dt: float) -> void:
 			var hl: float = GameData.get_deck_half_l(int(sim.crawler["rows"]))
 			var ux: float = loc_u.x
 			var uz: float = loc_u.z
-			var p_l: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, -hw - 6.8, -hw + 1.4, -hl + 1.5, hl - 1.5)
-			ux = p_l.x; uz = p_l.y
-			var p_r: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, hw - 1.4, hw + 6.8, -hl + 1.5, hl - 1.5)
-			ux = p_r.x; uz = p_r.y
+			for tr_spec in GameData.get_track_row_specs(int(sim.crawler["cols"])):
+				var tlx: float = float(tr_spec["lx"])
+				var p_tr: Vector2 = CollisionMath.push_circle_out_of_aabb(ux, uz, GameData.PLAYER_RADIUS, tlx - 3.6, tlx + 3.6, -hl + 1.5, hl - 1.5)
+				ux = p_tr.x; uz = p_tr.y
 			if prev_py + GameData.PLAYER_EYE_HEIGHT <= flex_keel_y + 0.45:
 				if abs(ux) < hw - 1.0 and abs(uz) < hl and py + GameData.PLAYER_EYE_HEIGHT > flex_keel_y - 0.15:
 					py = minf(py, flex_keel_y - GameData.PLAYER_EYE_HEIGHT - 0.15)
