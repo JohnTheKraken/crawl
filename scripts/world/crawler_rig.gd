@@ -842,6 +842,7 @@ func rebuild_modules() -> void:
 			"turret": null, "turret_ext": null, "barrels": null,
 			"cockpit_pivot": null, "cockpit_root": null,
 			"sails": null, "scaffold": null, "progress_lbl": null,
+			"status_lbl": null, "dmg_light": null,
 		}
 
 		if mtype == "cannon":
@@ -937,6 +938,19 @@ func rebuild_modules() -> void:
 				mod_excludes
 			)
 		else:
+			var s_lbl := _make_label3d("", 42, Color(1.0, 0.55, 0.20))
+			s_lbl.position = Vector3(0.0, 10.4, 0.0)
+			s_lbl.visible = false
+			root.add_child(s_lbl)
+			var d_light := OmniLight3D.new()
+			d_light.light_color = Color(1.0, 0.26, 0.10)
+			d_light.light_energy = 0.0
+			d_light.omni_range = 16.0
+			d_light.position = Vector3(0.0, 5.2, 0.0)
+			root.add_child(d_light)
+			refs["status_lbl"] = s_lbl
+			refs["dmg_light"] = d_light
+
 			assets.attach_tight_colliders(
 				holder,
 				AssetLibrary.LAYER_CRAWLER,
@@ -1098,14 +1112,16 @@ func sync_from_sim(dt: float) -> void:
 	# 6. Update Visible Quad Articulated Tank Track Pods, Spinning Wheels & 3D Marching Cleats!
 	_update_articulated_tracks(base_y)
 
-	# 7. Animate Deck Modules & Toggle 3D Old-Tank Vision-Slit Cockpit when manning Siege Cannon!
+	# 7. Animate Deck Modules, Toggle 3D Old-Tank Vision-Slit Cockpit & Sync 2-Tier Damage Visuals!
 	var wind_speed: float = 1.4 + float(sim.weather["intensity"]) * 4.5
+	var mod_pulse: float = 0.5 + 0.5 * sin(sim.total_time * 7.5)
 	for mod in sim.modules:
 		var mid: String = mod["id"]
 		if not _module_nodes.has(mid):
 			continue
 		var refs: Dictionary = _module_nodes[mid]
 		var manned_here: bool = (sim.mode == "cannon" and sim.active_cannon_module_id == mid)
+		var mod_broken: bool = bool(mod.get("broken", false))
 		if refs["turret"] != null:
 			(refs["turret"] as Node3D).rotation.y = float(mod["turret_yaw"])
 		if refs["barrels"] != null:
@@ -1115,7 +1131,7 @@ func sync_from_sim(dt: float) -> void:
 		if refs["cockpit_pivot"] != null and refs["cockpit_root"] != null:
 			(refs["cockpit_pivot"] as Node3D).rotation.x = float(mod["turret_pitch"])
 			(refs["cockpit_root"] as Node3D).visible = manned_here
-		if refs["sails"] != null:
+		if refs["sails"] != null and not mod_broken:
 			(refs["sails"] as Node3D).rotation.y += dt * wind_speed
 		if not bool(mod["completed"]) and refs["holder"] != null:
 			var frac: float = clampf(float(mod["build_progress"]) / maxf(1.0, float(mod["build_duration"])), 0.08, 1.0)
@@ -1125,15 +1141,46 @@ func sync_from_sim(dt: float) -> void:
 				var pct: int = int(round(frac * 100.0))
 				var rem: int = int(ceil(float(mod["build_duration"]) - float(mod["build_progress"])))
 				(refs["progress_lbl"] as Label3D).text = "%s\n%d%% (%ds)\n[E] WELD" % [String(def["name"]).to_upper(), pct, rem]
+		elif bool(mod["completed"]):
+			var s_lbl: Label3D = refs.get("status_lbl", null) as Label3D
+			var d_light: OmniLight3D = refs.get("dmg_light", null) as OmniLight3D
+			var is_dmg_m: bool = sim.is_module_damaged(mod)
+			if s_lbl != null:
+				s_lbl.visible = is_dmg_m
+				if is_dmg_m:
+					var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
+					if mod_broken:
+						var o_pct: int = int(round((float(mod.get("repair_progress", 0.0)) / maxf(0.1, float(mod.get("repair_time", 12.0)))) * 100.0))
+						var o_cost_s: String = "PARTS FITTED" if bool(mod.get("parts_committed", false)) else GameSim.format_cost_short(GameSim.get_module_overhaul_cost(String(mod["type"])))
+						s_lbl.text = "%s\nBROKEN (0%% HP) — OFFLINE!\n[E] OVERHAUL (%s · %d%%)" % [String(def["name"]).to_upper(), o_cost_s, o_pct]
+						s_lbl.modulate = Color(1.0, 0.24, 0.16)
+					else:
+						var hp_pct: int = int(round(100.0 * float(mod["hp"]) / maxf(1.0, float(mod["max_hp"]))))
+						var key_h: String = "[E]" if (String(def["interact_prompt"]) == "" and mod["type"] != "cargo") else "[T]"
+						s_lbl.text = "%s\nDAMAGED (%d%% HP)\n%s WRENCH REPAIR (FREE)" % [String(def["name"]).to_upper(), hp_pct, key_h]
+						s_lbl.modulate = Color(1.0, 0.76, 0.26)
+			if d_light != null:
+				if mod_broken:
+					d_light.light_color = Color(1.0, 0.18, 0.10)
+					d_light.light_energy = 3.2 + mod_pulse * 3.0
+				elif is_dmg_m:
+					d_light.light_color = Color(1.0, 0.58, 0.16)
+					d_light.light_energy = 1.4 + mod_pulse * 1.2
+				else:
+					d_light.light_energy = 0.0
 
 func _sync_engine_room_visuals() -> void:
 	var damaged_cnt: int = sim.count_damaged_engine_stations()
+	var broken_cnt: int = sim.count_broken_engine_stations()
 	var pulse: float = 0.5 + 0.5 * sin(sim.total_time * 7.5)
 	for al in _belly_alarm_lights:
 		if is_instance_valid(al):
-			if damaged_cnt > 0:
-				al.light_color = Color(1.0, 0.22, 0.12).lerp(Color(1.0, 0.65, 0.25), pulse * 0.35)
-				al.light_energy = 3.0 + pulse * 2.8
+			if broken_cnt > 0:
+				al.light_color = Color(1.0, 0.12, 0.08).lerp(Color(1.0, 0.42, 0.18), pulse * 0.35)
+				al.light_energy = 3.6 + pulse * 3.4
+			elif damaged_cnt > 0:
+				al.light_color = Color(1.0, 0.46, 0.14).lerp(Color(1.0, 0.72, 0.28), pulse * 0.35)
+				al.light_energy = 3.0 + pulse * 2.2
 			else:
 				al.light_color = Color(1.0, 0.78, 0.42)
 				al.light_energy = 3.8
@@ -1143,17 +1190,25 @@ func _sync_engine_room_visuals() -> void:
 		if not _engine_station_nodes.has(sid):
 			continue
 		var vis: Dictionary = _engine_station_nodes[sid]
-		var dmgd: bool = bool(st["damaged"])
+		var is_brk: bool = bool(st.get("broken", false))
+		var dmgd: bool = bool(st["damaged"]) or is_brk
 		var lbl: Label3D = vis["lbl"]
 		var fl: OmniLight3D = vis["fire_light"]
 		var bg: MeshInstance3D = vis["breach_glow"]
-		bg.visible = dmgd and (bool(st["breach"]) or bool(st["fire"]))
-		fl.light_energy = (3.4 + pulse * 2.6) if dmgd else 0.0
-		if dmgd:
+		bg.visible = dmgd and (is_brk or bool(st["breach"]) or bool(st["fire"]))
+		fl.light_color = Color(1.0, 0.18, 0.10) if is_brk else Color(1.0, 0.56, 0.18)
+		fl.light_energy = ((4.0 + pulse * 3.0) if is_brk else (2.2 + pulse * 1.6)) if dmgd else 0.0
+		if is_brk:
 			var pct: int = int(round((float(st["repair_progress"]) / maxf(0.1, float(st["repair_time"]))) * 100.0))
-			var tag: String = "KEEL BREACH!" if bool(st["breach"]) else "ON FIRE / FAULT!"
-			lbl.text = "%s\n%s (%d%%)\n[E] REPAIR" % [String(st["name"]).to_upper(), tag, pct]
-			lbl.modulate = Color(1.0, 0.32, 0.20)
+			var cost_s: String = "PARTS FITTED" if bool(st.get("parts_committed", false)) else GameSim.format_cost_short(st.get("overhaul_cost", {}))
+			lbl.text = "%s\nBROKEN (0%% HP) — OFFLINE!\n[E] OVERHAUL (%s · %d%%)" % [String(st["name"]).to_upper(), cost_s, pct]
+			lbl.modulate = Color(1.0, 0.22, 0.16)
+		elif dmgd:
+			var hp_pct: int = int(round(100.0 * float(st["hp"]) / maxf(1.0, float(st["max_hp"]))))
+			var pct: int = int(round((float(st["repair_progress"]) / maxf(0.1, float(st["repair_time"]))) * 100.0))
+			var tag: String = "KEEL BREACH" if bool(st["breach"]) else ("ON FIRE" if bool(st["fire"]) else "DAMAGED")
+			lbl.text = "%s\n%s (%d%% HP · %d%%)\n[E] WRENCH REPAIR (FREE)" % [String(st["name"]).to_upper(), tag, hp_pct, pct]
+			lbl.modulate = Color(1.0, 0.72, 0.24)
 		else:
 			lbl.text = "%s\nONLINE · %d%%" % [String(st["name"]).to_upper(), int(round(float(st["hp"])))]
 			lbl.modulate = Color(0.42, 0.94, 0.56)

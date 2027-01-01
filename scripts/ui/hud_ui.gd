@@ -191,7 +191,7 @@ func _build_ui_tree() -> void:
 	tv.add_theme_constant_override("separation", 12)
 	t_card.add_child(tv)
 
-	var badge := _make_lbl("4-ROW ARTICULATED TRACKS · v2.4.1 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
+	var badge := _make_lbl("BASE CRAWLER · 2-TIER REPAIRS · v2.5.0 · BLENDER 4 + GODOT 4 FORWARD+", 12, Color(0.96, 0.74, 0.28))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(badge)
 
@@ -636,11 +636,22 @@ func _refresh_live_hud() -> void:
 	var mn: int = int(fmod(sim.time_of_day * 24.0, 1.0) * 60.0)
 	_meta_lbl.text = "%s · DAY %d (%02d:%02d) · PLOTS %d/%d" % [loc_txt, sim.days_elapsed, hr, mn, sim.modules.size(), int(sim.crawler["cols"]) * int(sim.crawler["rows"])]
 
-	# Belly Engine Room Fault Alarm Pill
+	# Belly Engine Room & Deck Node Fault Alarm Pill
 	var dmg_eng: int = sim.count_damaged_engine_stations()
-	_engine_alert_box.visible = dmg_eng > 0
+	var brk_eng: int = sim.count_broken_engine_stations()
+	var dmg_mod: int = sim.count_damaged_modules()
+	var brk_mod: int = sim.count_broken_modules()
+	var hull_crippled: bool = float(sim.crawler["hull"]) <= 0.0
+	_engine_alert_box.visible = hull_crippled or dmg_eng > 0 or dmg_mod > 0
 	if _engine_alert_box.visible:
-		_engine_alert_lbl.text = "⚠ BELLY ENGINE ROOM: %d DAMAGED STATION%s — ENTER REAR HELM DOOR TO REPAIR!" % [dmg_eng, "S" if dmg_eng > 1 else ""]
+		var alert_parts: PackedStringArray = []
+		if hull_crippled:
+			alert_parts.append("HULL AT 0 HP (DRIVE LOCKED — WELD [T] / REPAIR KEEL)")
+		if dmg_eng > 0:
+			alert_parts.append("ENGINE ROOM: %d FAULT%s%s" % [dmg_eng, "S" if dmg_eng > 1 else "", (" (%d BROKEN 0%%)" % brk_eng) if brk_eng > 0 else " (WRENCH)"])
+		if dmg_mod > 0:
+			alert_parts.append("DECK NODES: %d DAMAGED%s" % [dmg_mod, (" (%d BROKEN 0%%)" % brk_mod) if brk_mod > 0 else ""])
+		_engine_alert_lbl.text = "⚠ " + "  ·  ".join(alert_parts)
 
 	# Discovery / Conquest Banner
 	_banner_box.visible = not sim.banner_alert.is_empty()
@@ -769,7 +780,7 @@ func _refresh_live_hud() -> void:
 	if _interact_box.visible:
 		_interact_lbl.text = String(player_fps.current_interact["prompt"])
 
-	# Unified Construction Scaffold / Belly Engine Room Repair Bar
+	# Unified Construction Scaffold / Belly Engine Room Repair / Deck Node Repair Progress Bar
 	var build_mod: Dictionary = {}
 	if sim.active_build_module_id != "":
 		build_mod = sim.get_module_by_id(sim.active_build_module_id)
@@ -782,15 +793,37 @@ func _refresh_live_hud() -> void:
 	elif player_fps.current_interact.get("kind") == "engine_station" and bool(player_fps.current_interact.get("damaged", false)):
 		rep_st = sim.get_engine_station_by_id(String(player_fps.current_interact["id"]))
 
-	if not rep_st.is_empty() and bool(rep_st["damaged"]):
+	var rep_mod: Dictionary = {}
+	if sim.active_repair_module_id != "":
+		rep_mod = sim.get_module_by_id(sim.active_repair_module_id)
+	elif player_fps.current_interact.get("kind") == "module" and bool(player_fps.current_interact.get("damaged", false)):
+		rep_mod = sim.get_module_by_id(String(player_fps.current_interact["id"]))
+
+	if not rep_st.is_empty() and (bool(rep_st["damaged"]) or bool(rep_st.get("broken", false))):
 		_build_bar_box.visible = true
 		var rprog: float = float(rep_st["repair_progress"])
 		var rdur: float = maxf(0.1, float(rep_st["repair_time"]))
 		var rpct: int = int(round(100.0 * rprog / rdur))
+		var rrem: int = int(ceil(maxf(0.0, rdur - rprog)))
 		var active_r: bool = (sim.active_repair_station_id == String(rep_st["id"]))
-		_build_bar_lbl.text = "%s %s — %d%%" % ["REPAIRING" if active_r else "DAMAGED", String(rep_st["name"]).to_upper(), rpct]
+		var is_brk_s: bool = bool(rep_st.get("broken", false))
+		var verb: String = ("OVERHAULING BROKEN" if is_brk_s else "WRENCHING") if active_r else ("BROKEN (0% HP)" if is_brk_s else "DAMAGED")
+		_build_bar_lbl.text = "%s %s — %d%% (%ds left)" % [verb, String(rep_st["name"]).to_upper(), rpct, rrem]
 		_build_bar.max_value = rdur
 		_build_bar.value = rprog
+	elif not rep_mod.is_empty() and sim.is_module_damaged(rep_mod):
+		_build_bar_box.visible = true
+		var mdef: Dictionary = GameData.MODULE_DEFS[rep_mod["type"]]
+		var mprog: float = float(rep_mod.get("repair_progress", 0.0))
+		var mdur: float = maxf(0.1, float(rep_mod.get("repair_time", sim.get_module_repair_time(rep_mod))))
+		var mpct: int = int(round(100.0 * mprog / mdur))
+		var mrem: int = int(ceil(maxf(0.0, mdur - mprog)))
+		var active_rm: bool = (sim.active_repair_module_id == String(rep_mod["id"]))
+		var is_brk_m: bool = bool(rep_mod.get("broken", false))
+		var mverb: String = ("OVERHAULING BROKEN" if is_brk_m else "WRENCHING") if active_rm else ("BROKEN (0% HP)" if is_brk_m else "DAMAGED")
+		_build_bar_lbl.text = "%s %s — %d%% (%ds left)" % [mverb, String(mdef["name"]).to_upper(), mpct, mrem]
+		_build_bar.max_value = mdur
+		_build_bar.value = mprog
 	elif (not build_mod.is_empty()) and (not bool(build_mod["completed"])):
 		_build_bar_box.visible = true
 		var def: Dictionary = GameData.MODULE_DEFS[build_mod["type"]]
@@ -820,7 +853,7 @@ func _refresh_live_hud() -> void:
 	_set_vital("stamina", float(sim.player["stamina"]), 100.0, "STAMINA (WINDED)" if bool(sim.player["sprint_exhausted"]) else "STAMINA")
 	_set_vital("hydration", float(sim.player["hydration"]), 100.0, "HYDRATION")
 	_set_vital("nutrition", float(sim.player["nutrition"]), 100.0, "NUTRITION")
-	_set_vital("hull", float(sim.crawler["hull"]), float(sim.crawler["max_hull"]), "CRAWLER HULL")
+	_set_vital("hull", float(sim.crawler["hull"]), float(sim.crawler["max_hull"]), "CRAWLER HULL (CRIPPLED — WELD [T])" if hull_crippled else "CRAWLER HULL")
 
 	match fm:
 		"gasoline": _set_vital("fuel", float(sim.crawler["fuel"]), float(sim.crawler["max_fuel"]), "GASOLINE")
@@ -891,11 +924,15 @@ func _build_architect_modal() -> void:
 			if not mod.is_empty():
 				var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
 				if bool(mod["completed"]):
-					txt = "%s\nHP %d/%d" % [String(def["name"]), int(mod["hp"]), int(mod["max_hp"])]
+					if bool(mod.get("broken", false)):
+						txt = "%s\nBROKEN (0 HP)\nOVERHAUL REQ" % String(def["name"])
+					else:
+						txt = "%s\nHP %d/%d" % [String(def["name"]), int(mod["hp"]), int(mod["max_hp"])]
 				else:
 					var pct: int = int(round(100.0 * float(mod["build_progress"]) / maxf(1.0, float(mod["build_duration"]))))
 					txt = "%s\n⚙ %d%% BUILT" % [String(def["name"]), pct]
-			var b := _make_btn(txt, Color(1.0, 0.82, 0.28) if sel else Color(0.55, 0.45, 0.35))
+			var btn_col: Color = Color(1.0, 0.82, 0.28) if sel else (Color(0.95, 0.28, 0.22) if (not mod.is_empty() and bool(mod.get("broken", false))) else Color(0.55, 0.45, 0.35))
+			var b := _make_btn(txt, btn_col)
 			b.custom_minimum_size = Vector2(115, 58)
 			var cc := c; var rr := r
 			b.pressed.connect(func():
@@ -934,8 +971,11 @@ func _build_architect_modal() -> void:
 			force_refresh_modal()
 		)
 		act_row.add_child(d_btn)
+		if bool(cur_mod.get("broken", false)):
+			var oc_txt: String = GameSim.format_cost_short(GameSim.get_module_overhaul_cost(String(cur_mod["type"])))
+			act_row.add_child(_make_lbl("BROKEN (0 HP) — Walk to node & press [E] to Overhaul (%s + %ds)" % [oc_txt, int(round(sim.get_module_repair_time(cur_mod)))], 12, Color(1.0, 0.40, 0.28)))
 
-	var rep_btn := _make_btn("REPAIR ALL DAMAGED STRUCTURES", Color(0.42, 0.78, 0.96))
+	var rep_btn := _make_btn("WRENCH-PATCH DAMAGED NODES >0 HP (FREE)", Color(0.42, 0.78, 0.96))
 	rep_btn.pressed.connect(func():
 		sim.repair_all_modules()
 		force_refresh_modal()
@@ -1261,16 +1301,21 @@ func _build_ledger_modal() -> void:
 
 	# Belly Engine Room Live Diagnostics
 	var dmg_n: int = sim.count_damaged_engine_stations()
-	right.add_child(_make_lbl("BELLY ENGINE ROOM DIAGNOSTICS (%s)" % ("ALL SYSTEMS NOMINAL" if dmg_n == 0 else "%d FAULTS — GO BELOW DECK TO REPAIR" % dmg_n), 15, Color(0.45, 0.94, 0.56) if dmg_n == 0 else Color(1.0, 0.38, 0.24)))
+	var brk_n: int = sim.count_broken_engine_stations()
+	var diag_sub: String = "ALL SYSTEMS NOMINAL" if dmg_n == 0 else ("%d FAULTS (%d BROKEN 0%% — OVERHAUL)" % [dmg_n, brk_n] if brk_n > 0 else "%d DAMAGED — QUICK WRENCH REPAIR" % dmg_n)
+	right.add_child(_make_lbl("BELLY ENGINE ROOM DIAGNOSTICS (%s)" % diag_sub, 15, Color(0.45, 0.94, 0.56) if dmg_n == 0 else (Color(1.0, 0.24, 0.18) if brk_n > 0 else Color(1.0, 0.68, 0.24))))
 	var eng_grid := GridContainer.new()
 	eng_grid.columns = 2
 	eng_grid.add_theme_constant_override("h_separation", 14)
 	eng_grid.add_theme_constant_override("v_separation", 3)
 	right.add_child(eng_grid)
 	for st in sim.engine_stations:
-		var dmgd: bool = bool(st["damaged"])
-		var s_txt: String = "• %s: %s" % [String(st["name"]), ("BREACH/FAULT" if dmgd else "ONLINE")]
-		eng_grid.add_child(_make_lbl(s_txt, 12, Color(1.0, 0.40, 0.26) if dmgd else Color(0.62, 0.90, 0.66)))
+		var is_brk: bool = bool(st.get("broken", false))
+		var dmgd: bool = bool(st["damaged"]) or is_brk
+		var hp_pct: int = int(round(100.0 * float(st["hp"]) / maxf(1.0, float(st["max_hp"]))))
+		var s_state: String = ("BROKEN 0%% (OVERHAUL)" if is_brk else ("DAMAGED %d%% (WRENCH)" % hp_pct if dmgd else "ONLINE 100%%"))
+		var s_col: Color = Color(1.0, 0.26, 0.18) if is_brk else (Color(1.0, 0.72, 0.26) if dmgd else Color(0.62, 0.90, 0.66))
+		eng_grid.add_child(_make_lbl("• %s: %s" % [String(st["name"]), s_state], 12, s_col))
 
 	# Engine & Multi-Fuel Bay
 	right.add_child(_make_lbl("ENGINE & MULTI-FUEL BAY", 15, Color(1.0, 0.78, 0.32)))
@@ -1379,7 +1424,7 @@ func _build_smithy_modal() -> void:
 	var hp_b := _make_btn("FORGE HULL PLATING (+95 Hull — 14S, 5A)", Color(0.95, 0.66, 0.22))
 	hp_b.pressed.connect(func(): sim.forge_hull_plating(); force_refresh_modal())
 	hrow.add_child(hp_b)
-	var rep_b := _make_btn("REPAIR ALL DECK STRUCTURES", Color(0.38, 0.82, 0.94))
+	var rep_b := _make_btn("WRENCH-PATCH DAMAGED NODES >0 HP (FREE)", Color(0.38, 0.82, 0.94))
 	rep_b.pressed.connect(func(): sim.repair_all_modules(); force_refresh_modal())
 	hrow.add_child(rep_b)
 

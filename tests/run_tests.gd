@@ -29,7 +29,7 @@ func _has_ph_textured_mesh(node: Node) -> bool:
 	return false
 
 func _initialize() -> void:
-	print("=== CRAWL v2.4.1 (Godot 4.8 Forward+ · Open Helm-to-Belly Stairwell & 4-Row Articulated Tracks) Automated Verification ===")
+	print("=== CRAWL v2.5.0 (Godot 4.8 Forward+ · Indestructible Base Crawler & 2-Tier Repair System) Automated Verification ===")
 
 	# 1. Asset Library check (79 Blender/Poly Haven .glb + 20x3 2K HD PBR + 6 VFX + HDRI + 2D UI Art & 14 Item Icons)
 	var assets := AssetLibrary.new()
@@ -85,16 +85,32 @@ func _initialize() -> void:
 	_check(deck_area_m2 >= 16000.0, "Mk I Crawler deck surface area is ~4 square acres (%.0f m^2 = %.2f acres)" % [deck_area_m2, deck_area_m2 / 4046.86])
 	_check(sim.pois.size() == 9, "All 9 named desert POIs initialized")
 	_check(
-		sim.modules.size() == 3
-		and sim.get_module_at(0, 0)["type"] == "wall"
-		and sim.get_module_at(1, 0)["type"] == "cannon"
-		and sim.get_module_at(0, 1)["type"] == "condenser"
+		sim.modules.is_empty()
+		and sim.get_module_at(0, 0).is_empty()
+		and sim.get_module_at(1, 0).is_empty()
+		and sim.get_module_at(0, 1).is_empty()
 		and sim.get_module_at(1, 1).is_empty(),
-		"Starter 4-acre deck matches concept art (Quarter-Wall 0,0 · Blue Cannon 1,0 · Condenser 0,1 · Open Plot 1,1)"
+		"Base Mk I Crawler starts bare with 0 pre-built deck nodes (all 4 plots open to build)"
 	)
 	_check(sim.enemies.size() >= 18, "Initial POI garrisons & Apex Wurms seeded (%d enemies)" % sim.enemies.size())
 
-	# 2a. Quarter-Crawler Wall Node (Walkable Orange Reinforced Blast Floor + Red L-Shaped Perimeter Walls!)
+	# 2-indestructible: Crawler hull at 0 HP NEVER triggers Game Over — immobilizes drive until welded/repaired!
+	sim.crawler["hull"] = 0.0
+	sim.crawler["throttle"] = 2
+	sim.step(0.05, false, false)
+	var stayed_alive_at_zero: bool = (sim.mode != "gameover" and bool(sim.crawler["crippled"]) and int(sim.crawler["throttle"]) == 0)
+	sim.crawler["scrap"] = 60.0
+	var welded_back: bool = sim.weld_hull_field()
+	sim.step(0.05, false, false)
+	_check(
+		stayed_alive_at_zero and welded_back and float(sim.crawler["hull"]) > 0.0 and not bool(sim.crawler["crippled"]),
+		"Crawler cannot be permanently destroyed at 0 Hull (cripples drive, no Game Over; hull weld restores operation)"
+	)
+
+	# 2a. Build a Quarter-Crawler Wall Node on (0,0) & Blue Cannon on (1,0) to verify Walls, Cannons & 2-Tier Deck Node Repairs!
+	sim._add_module_internal("wall", 0, 0, 0, true)
+	var test_cannon: Dictionary = sim._add_module_internal("cannon", 1, 0, 0, true)
+	sim.recompute_crawler_caps()
 	var tc_wall: Vector2 = GameData.get_tile_center(0, 0, int(sim.crawler["cols"]), int(sim.crawler["rows"]))
 	var orange_res: Vector2 = CollisionMath.resolve_deck_collisions(
 		tc_wall.x, GameData.DECK_HEIGHT, tc_wall.y, GameData.PLAYER_RADIUS,
@@ -124,6 +140,43 @@ func _initialize() -> void:
 	_check(
 		blocked_after_front == blocked_before + 1 and blocked_after_flank == blocked_before + 2,
 		"Quarter-Crawler L-Shaped Red Steel Bastion Walls physically intercept enemy fire on BOTH Front & Outer Flank arms"
+	)
+
+	# 2a-repair: Two-Tier Building Node Repair (Free Quick Wrench >0 HP vs Parts + Extended Overhaul at 0 HP!)
+	var tc_can: Vector2 = GameData.get_tile_center(1, 0, int(sim.crawler["cols"]), int(sim.crawler["rows"]))
+	var wp_can: Vector3 = sim.local_to_world(tc_can.x, GameData.DECK_HEIGHT, tc_can.y)
+	sim.player["x"] = wp_can.x; sim.player["y"] = wp_can.y; sim.player["z"] = wp_can.z
+	sim.player["on_crawler"] = true; sim.player["in_belly"] = false
+	sim.apply_damage_to_module(test_cannon, 80.0, "Test Hit")
+	var sc_before_w: float = float(sim.crawler["scrap"])
+	var al_before_w: float = float(sim.crawler["alloy"])
+	var wrench_started: bool = sim.start_or_toggle_module_repair(String(test_cannon["id"]))
+	for _i in range(90):
+		sim.step(0.05, false, false)
+		if not sim.is_module_damaged(test_cannon):
+			break
+	_check(
+		wrench_started and not sim.is_module_damaged(test_cannon) and abs(float(sim.crawler["scrap"]) - sc_before_w) < 0.01 and abs(float(sim.crawler["alloy"]) - al_before_w) < 0.01,
+		"Damaged (>0 HP) Building Node repairs via quick FREE wrenching (0 parts spent)"
+	)
+	sim.apply_damage_to_module(test_cannon, 9999.0, "Heavy Salvo")
+	var mod_kept_at_zero: bool = (not sim.get_module_at(1, 0).is_empty() and float(test_cannon["hp"]) == 0.0 and bool(test_cannon["broken"]) and sim.count_completed_modules("cannon") == 0)
+	sim.crawler["scrap"] = 0.0; sim.crawler["alloy"] = 0.0
+	var blocked_no_parts: bool = not sim.start_or_toggle_module_repair(String(test_cannon["id"]))
+	sim.crawler["scrap"] = 80.0; sim.crawler["alloy"] = 40.0
+	var o_cost_c: Dictionary = GameSim.get_module_overhaul_cost("cannon")
+	var ov_started: bool = sim.start_or_toggle_module_repair(String(test_cannon["id"]))
+	var parts_charged: bool = (abs(float(sim.crawler["scrap"]) - (80.0 - float(o_cost_c["scrap"]))) < 0.01 and abs(float(sim.crawler["alloy"]) - (40.0 - float(o_cost_c["alloy"]))) < 0.01)
+	for _i in range(80):
+		sim.step(0.05, false, false)
+	var still_overhauling_at_4s: bool = bool(test_cannon["broken"]) and sim.active_repair_module_id == String(test_cannon["id"])
+	for _i in range(300):
+		sim.step(0.05, false, false)
+		if not bool(test_cannon["broken"]):
+			break
+	_check(
+		mod_kept_at_zero and blocked_no_parts and ov_started and parts_charged and still_overhauling_at_4s and not bool(test_cannon["broken"]) and sim.count_completed_modules("cannon") == 1,
+		"Broken (0 HP) Building Node stays intact offline and requires spare parts + extended Major Overhaul time to restore"
 	)
 
 	# 2b. Strict 90-Degree Horizontal (+-45 deg) & Vertical Pitch Clamping on Blue Siege Cannon
@@ -269,25 +322,58 @@ func _initialize() -> void:
 	sim.scenic_props.erase(tall_rock)
 	sim.crawler["speed"] = 0.0
 
-	# Repair the damaged Belly Engine Room station hands-on
+	# Repair the damaged Belly Engine Room station hands-on (Tier 1: >0 HP Free Quick Wrench; Tier 2: 0 HP Parts + Extended Overhaul!)
 	var dmg_st: Dictionary = {}
 	for st in sim.engine_stations:
 		if bool(st["damaged"]):
 			dmg_st = st
 			break
 	if not dmg_st.is_empty():
+		# Ensure >0 HP so we verify Tier 1 free quick wrenching first
+		dmg_st["hp"] = 55.0
+		dmg_st["damaged"] = true
+		dmg_st["broken"] = false
+		dmg_st["repair_progress"] = 0.0
 		var st_wp: Vector3 = sim.local_to_world(float(dmg_st["lx"]), float(dmg_st["ly"]), float(dmg_st["lz"]))
 		sim.player["x"] = st_wp.x
 		sim.player["y"] = st_wp.y
 		sim.player["z"] = st_wp.z
 		sim.player["on_crawler"] = true
 		sim.player["in_belly"] = true
-		sim.active_repair_station_id = String(dmg_st["id"])
-		for _i in range(90):
+		sim.crawler["scrap"] = 50.0
+		sim.crawler["alloy"] = 20.0
+		sim.crawler["timber"] = 20.0
+		var sc_pre_eng: float = float(sim.crawler["scrap"])
+		var eng_w_started: bool = sim.start_or_toggle_engine_repair(String(dmg_st["id"]))
+		for _i in range(80):
 			sim.step(0.05, false, false)
 			if not bool(dmg_st["damaged"]):
 				break
-	_check(not dmg_st.is_empty() and not bool(dmg_st["damaged"]) and int(sim.stats["engine_repairs"]) >= 1, "Hands-on Sea-of-Thieves Belly Engine Room repair restores damaged station to 100%")
+		_check(
+			eng_w_started and not bool(dmg_st["damaged"]) and abs(float(sim.crawler["scrap"]) - sc_pre_eng) < 0.01 and int(sim.stats["engine_repairs"]) >= 1,
+			"Damaged (>0 HP) Belly Engine Room station repairs via quick FREE wrenching (0 parts spent)"
+		)
+		# Now drive station to 0 HP (broken) -> must require spare parts + extended Major Overhaul time!
+		sim.damage_engine_station(dmg_st, 999.0, "Critical Blowout")
+		sim.crawler["scrap"] = 0.0; sim.crawler["alloy"] = 0.0; sim.crawler["timber"] = 0.0
+		var eng_blocked_no_parts: bool = not sim.start_or_toggle_engine_repair(String(dmg_st["id"]))
+		sim.crawler["scrap"] = 60.0; sim.crawler["alloy"] = 30.0; sim.crawler["timber"] = 30.0
+		var eng_ov_started: bool = sim.start_or_toggle_engine_repair(String(dmg_st["id"]))
+		var eng_parts_spent: bool = float(sim.crawler["scrap"]) < 60.0
+		for _i in range(80):
+			sim.step(0.05, false, false)
+		var eng_still_overhauling_at_4s: bool = bool(dmg_st["broken"]) and sim.active_repair_station_id == String(dmg_st["id"])
+		for _i in range(200):
+			sim.step(0.05, false, false)
+			if not bool(dmg_st["broken"]):
+				break
+		_check(
+			eng_blocked_no_parts and eng_ov_started and eng_parts_spent and eng_still_overhauling_at_4s and not bool(dmg_st["broken"]) and not bool(dmg_st["damaged"]),
+			"Broken (0 HP) Belly Engine Room station requires spare parts + extended Major Overhaul time to restore"
+		)
+	else:
+		_check(false, "Damaged (>0 HP) Belly Engine Room station repairs via quick FREE wrenching (0 parts spent)")
+		_check(false, "Broken (0 HP) Belly Engine Room station requires spare parts + extended Major Overhaul time to restore")
 
 	# 2g. Fuel- & Engine-Reactive Massive Rear Stern Exhausts
 	sim.crawler["fuel_mode"] = "gasoline"
@@ -542,8 +628,12 @@ func _initialize() -> void:
 			"End-to-end walk/sprint/jump traversal (Side Door -> Helm -> Driver's Seat -> Stairs -> Belly Engine Room -> Back Up) 100% airtight (0 fall-throughs)"
 		)
 
-		# 8d. Verify 3D Old-Tank Vision-Slit Cannon Cockpit (Zero Camera Clipping!)
-		var cannon_mod: Dictionary = inst.sim.get_module_at(1, 0)
+		# 8d. Verify fresh live scene starts bare (0 built nodes), then build Wall & Cannon to verify 3D Tank Cockpit & 3D Wall Colliders!
+		_check(inst.sim.modules.is_empty(), "Fresh live CrawlMain scene starts with bare base Crawler (0 pre-built deck nodes)")
+		inst.sim._add_module_internal("wall", 0, 0, 0, true)
+		var cannon_mod: Dictionary = inst.sim._add_module_internal("cannon", 1, 0, 0, true)
+		inst.sim.recompute_crawler_caps()
+		inst.crawler_rig.rebuild_modules()
 		inst.sim.active_cannon_module_id = String(cannon_mod["id"])
 		inst.sim.mode = "cannon"
 		inst._physics_process(0.016)

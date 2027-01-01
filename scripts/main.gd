@@ -19,6 +19,8 @@ var hud_ui: HudUI
 var _settings_return_mode: String = "paused"
 
 func _ready() -> void:
+	if sim != null:
+		return
 	settings = GameSettings.new()
 
 	assets = AssetLibrary.new()
@@ -268,12 +270,23 @@ func _input(event: InputEvent) -> void:
 		# Helm Seat Controls (Throttle + Steer + Above/Underbelly Glass Perspective Toggle [C]!)
 		if sim.mode == "helm":
 			if code == KEY_W or code == KEY_UP:
-				var mx: int = sim.get_max_throttle_for_mode()
-				sim.crawler["throttle"] = mini(mx, int(sim.crawler["throttle"]) + 1)
-				sound_mgr.play_sfx("ui_hit", -6.0)
+				if float(sim.crawler["hull"]) <= 0.0:
+					sim.push_notification("DRIVE LOCKED: Crawler Hull is at 0 HP! Weld Hull [T] or repair Belly Keel Bulkheads.", "danger")
+					sound_mgr.play_sfx("ui_warn", -6.0)
+				elif sim.are_both_engines_broken():
+					sim.push_notification("DRIVE LOCKED: Both V16 Diesel Engines are BROKEN (0 HP)! Overhaul an engine in the Belly Engine Room.", "danger")
+					sound_mgr.play_sfx("ui_warn", -6.0)
+				else:
+					var mx: int = sim.get_max_throttle_for_mode()
+					sim.crawler["throttle"] = mini(mx, int(sim.crawler["throttle"]) + 1)
+					sound_mgr.play_sfx("ui_hit", -6.0)
 			elif code == KEY_S or code == KEY_DOWN:
-				sim.crawler["throttle"] = maxi(-1, int(sim.crawler["throttle"]) - 1)
-				sound_mgr.play_sfx("ui_hit", -6.0)
+				if float(sim.crawler["hull"]) <= 0.0 or sim.are_both_engines_broken():
+					sim.crawler["throttle"] = 0
+					sound_mgr.play_sfx("ui_warn", -6.0)
+				else:
+					sim.crawler["throttle"] = maxi(-1, int(sim.crawler["throttle"]) - 1)
+					sound_mgr.play_sfx("ui_hit", -6.0)
 			elif code == KEY_C:
 				var cur_v: String = String(sim.player.get("helm_view_mode", "upper"))
 				var nxt_v: String = "lower" if cur_v == "upper" else "upper"
@@ -313,7 +326,12 @@ func _input(event: InputEvent) -> void:
 				_handle_interact()
 				return
 			KEY_T:
-				sim.weld_hull_field()
+				var cur_t: Dictionary = player_fps.current_interact
+				if cur_t.get("kind", "") == "module" and bool(cur_t.get("damaged", false)):
+					player_fps.halt_movement()
+					sim.start_or_toggle_module_repair(String(cur_t["id"]))
+				else:
+					sim.weld_hull_field()
 				return
 			KEY_V: sim.cycle_fuel_mode(); return
 			KEY_Q: sim.drink_water(); return
@@ -361,20 +379,7 @@ func _handle_interact() -> void:
 				player_fps.set_pointer_lock(false)
 				hud_ui.force_refresh_modal()
 		"engine_station":
-			var sid: String = String(target["id"])
-			var st: Dictionary = sim.get_engine_station_by_id(sid)
-			if st.is_empty():
-				return
-			if bool(st["damaged"]):
-				if sim.active_repair_station_id == sid:
-					sim.active_repair_station_id = ""
-					sim.push_notification("Paused repairing %s." % String(st["name"]), "info")
-				else:
-					sim.active_repair_station_id = sid
-					sim._repair_tick_timer = 0.0
-					sim.push_notification("Repairing %s (Sea-of-Thieves Engine Bay)..." % String(st["name"]), "info")
-			else:
-				sim.push_notification("%s operating normally at 100%% integrity." % String(st["name"]), "good")
+			sim.start_or_toggle_engine_repair(String(target["id"]))
 		"backpack":
 			sim.active_ground_pack_id = String(target["id"])
 			sim.active_cache_node_id = ""
@@ -401,11 +406,16 @@ func _handle_interact() -> void:
 				sim.push_notification("Paused construction (progress saved).", "info")
 			else:
 				sim.active_build_module_id = mid
+				sim.active_repair_module_id = ""
+				sim.active_repair_station_id = ""
 				sim._construct_tick_timer = 0.0
 				sim.push_notification("Welding deck structure...", "info")
 		"module":
 			var mod: Dictionary = sim.get_module_by_id(String(target["id"]))
 			if mod.is_empty():
+				return
+			if bool(mod.get("broken", false)) or bool(target.get("repair_only", false)):
+				sim.start_or_toggle_module_repair(String(mod["id"]))
 				return
 			match String(mod["type"]):
 				"cannon":

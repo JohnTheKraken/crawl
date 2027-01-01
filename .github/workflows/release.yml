@@ -94,9 +94,10 @@ jobs:
             "date": "${DATE}",
             "size": ${SIZE},
             "notes": [
-              "Open Helm-to-Engine-Room Companionway Stairwell Hatchway: carved a clean 5.24m x 12.30m open stairwell hatchway through the center bow longitudinal flex seam (FlexSeam_X_0_0), flanking bow bay deck slabs, under-deck cross-ribs, and build pads across all Crawler tiers (Mk I-V) so no deck floor or steel seam covers the stairs",
-              "Verified Seamless 3D Physics Walkthrough: players can now walk cleanly straight from the Yellow Bow Helm gallery, through the Rear Engine-Room Bulkhead Door, down the open 12m companionway stairs, and into the Belly Engine Room with zero floor obstruction",
-              "Includes all v2.4.0 4-Row Articulated Crawler Tracks (8 pods, 40 bogies, 272 marching 3D steel grouser cleats, high-clearance suspension trusses, proportional 4-row differential steering) and v2.3.0 Zero-Shift 6-DOF terrain physics with triangle-tight 3D trimesh colliders"
+              "Indestructible Core Crawler Chassis (No Permanent Loss): reaching 0 Hull HP no longer ends your run or forces a new Crawler — instead the rig becomes crippled/immobilized until you weld hull plating [T] or repair Belly Keel bulkheads",
+              "Two-Tier Engine Room Repair System: catching damaged stations above 0% HP allows a quick, FREE Wrench Repair (~1.2-2.8s); letting a station drop to 0 HP breaks it completely and requires spare parts (Scrap/Alloy/Timber) plus an extended Major Overhaul (~8.5-9.5s)",
+              "Matching Two-Tier Building Node Repair System: deck modules never vanish on 0 HP — damaged (>0 HP) nodes can be wrench-repaired for FREE ([E] or [T]), while broken (0 HP) nodes go offline and require spare parts (~35% build cost) + extended Major Overhaul (~10-16s) to bring back online",
+              "Bare Base Crawler Starting Deck: new expeditions now begin with a clean base Mk I Crawler with 0 pre-built deck nodes (all 4 buildable plots open via [B] so you design your rig from scratch)"
             ],
             "download": "https://github.com/JohnTheKraken/crawl/releases/download/${RELEASE_TAG}/Crawl-Portable.zip",
             "hash": "${HASH}"
@@ -119,8 +120,9 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "Crawl ${VERSION}" \
-              --notes "- Open Helm-to-Engine-Room Stairwell Hatchway: cut a clean 5.24m x 12.30m open stairwell cutout through the bow center longitudinal flex seam (FlexSeam_X_0_0), flanking bow deck slabs, under-deck cross-ribs, and odd-column build pads across Mk I-V so no floor plate covers the companionway stairs
-          - Verified 3D Physics Helm-to-Belly Traversal: walk straight out the Rear Helm Door and down the open companionway steps into the Belly Engine Room with 0 visual or physical floor obstruction (verified by 15-ray stairwell clearance check + live 3D physics walkthrough)
-          - Full v2.4.0 4-Row Articulated Tracks & v2.3.0 Zero-Shift 6-DOF Precision Physics retained intact" \
+              --notes "- Indestructible Core Crawler Chassis: Crawler hull hitting 0 HP no longer causes Game Over or permanent Crawler loss — it cripples/locks main drive until you weld hull plating [T] or seal Belly Keel bulkheads
+          - Two-Tier Belly Engine Room Repairs: catch damage before 0 HP for a quick, FREE Wrench Repair (~1.2-2.8s); let a station hit 0 HP and it breaks completely, requiring spare parts + an extended Major Overhaul (~8.5-9.5s)
+          - Two-Tier Deck Building Node Repairs: built modules stay on deck at 0 HP (offline) instead of vanishing — damaged (>0 HP) nodes take quick FREE wrenching ([E]/[T]), while broken (0 HP) nodes require spare parts + extended Major Overhaul (~10-16s) with 3D alarm beacons & HUD progress bars
+          - Bare Base Crawler Start: new games start with a clean bare Mk I Crawler (0 pre-built deck nodes, all 4 build plots open via [B])" \
               "${ASSETS[@]}"
           fi

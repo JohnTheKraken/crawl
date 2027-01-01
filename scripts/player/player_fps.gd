@@ -1070,17 +1070,28 @@ func find_interact_target() -> Dictionary:
 					best_sd = d
 					best_st = st
 			if not best_st.is_empty():
-				if bool(best_st["damaged"]):
-					var active_rep: bool = (sim.active_repair_station_id == String(best_st["id"]))
-					var fault: String = "KEEL BREACH" if bool(best_st["breach"]) else "ENGINE FAULT"
+				var st_id: String = String(best_st["id"])
+				var st_name: String = String(best_st["name"])
+				var is_brk: bool = bool(best_st.get("broken", false))
+				var is_dmg: bool = bool(best_st["damaged"]) or is_brk
+				if is_dmg:
+					var active_rep: bool = (sim.active_repair_station_id == st_id)
+					if is_brk:
+						var o_dur: int = int(round(float(best_st.get("overhaul_time", 9.0))))
+						var p_txt: String = "PARTS FITTED · %ds" % o_dur if bool(best_st.get("parts_committed", false)) else "%s · %ds" % [GameSim.format_cost_short(best_st.get("overhaul_cost", {})), o_dur]
+						return {
+							"kind": "engine_station", "id": st_id, "damaged": true, "broken": true,
+							"prompt": ("[E] Pause Overhaul on %s" % st_name) if active_rep else ("[E] Overhaul BROKEN %s (0%% HP · %s)" % [st_name, p_txt]),
+						}
+					var hp_pct: int = int(round(100.0 * float(best_st["hp"]) / maxf(1.0, float(best_st["max_hp"]))))
 					return {
-						"kind": "engine_station", "id": String(best_st["id"]), "damaged": true,
-						"prompt": ("[E] Pause Repairing %s" % String(best_st["name"])) if active_rep else ("[E] Repair %s (%s)" % [String(best_st["name"]), fault]),
+						"kind": "engine_station", "id": st_id, "damaged": true, "broken": false,
+						"prompt": ("[E] Pause Wrenching %s" % st_name) if active_rep else ("[E] Wrench Repair %s (%d%% HP · Free · Fast)" % [st_name, hp_pct]),
 					}
 				else:
 					return {
-						"kind": "engine_station", "id": String(best_st["id"]), "damaged": false,
-						"prompt": "[E] Inspect %s (ONLINE · 100%%)" % String(best_st["name"]),
+						"kind": "engine_station", "id": st_id, "damaged": false, "broken": false,
+						"prompt": "[E] Inspect %s (ONLINE · 100%%)" % st_name,
 					}
 			return {}
 
@@ -1133,14 +1144,15 @@ func find_interact_target() -> Dictionary:
 				"prompt": ("[E] Pause Welding %s" if active else "[E] Weld & Construct %s") % String(def["name"]),
 			}
 
-		# Priority 2b: Completed Interactive Deck Modules
+		# Priority 2b: Completed Deck Modules (Interactive OR Damaged/Broken for 2-Tier Repair!)
 		var best_mod: Dictionary = {}
 		var best_mod_d: float = 21.5
 		for mod in sim.modules:
 			if not bool(mod["completed"]):
 				continue
 			var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
-			if String(def["interact_prompt"]) == "" and mod["type"] != "cargo":
+			var is_dmg_m: bool = sim.is_module_damaged(mod)
+			if String(def["interact_prompt"]) == "" and mod["type"] != "cargo" and not is_dmg_m:
 				continue
 			var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), cols, rows)
 			var d: float = Vector2(loc.x, loc.z).distance_to(tc)
@@ -1149,7 +1161,36 @@ func find_interact_target() -> Dictionary:
 				best_mod = mod
 		if not best_mod.is_empty():
 			var def: Dictionary = GameData.MODULE_DEFS[best_mod["type"]]
-			return {"kind": "module", "id": best_mod["id"], "mod_type": best_mod["type"], "prompt": String(def["interact_prompt"])}
+			var mid: String = String(best_mod["id"])
+			var mname: String = String(def["name"])
+			var is_brk_m: bool = bool(best_mod.get("broken", false))
+			var is_dmg_m: bool = sim.is_module_damaged(best_mod)
+			var active_rm: bool = (sim.active_repair_module_id == mid)
+			if is_brk_m:
+				var o_dur: int = int(round(sim.get_module_repair_time(best_mod)))
+				var o_cost: Dictionary = GameSim.get_module_overhaul_cost(String(best_mod["type"]))
+				var p_txt: String = "PARTS FITTED · %ds" % o_dur if bool(best_mod.get("parts_committed", false)) else "%s · %ds" % [GameSim.format_cost_short(o_cost), o_dur]
+				return {
+					"kind": "module", "id": mid, "mod_type": best_mod["type"],
+					"damaged": true, "broken": true, "repair_only": true,
+					"prompt": ("[E] Pause Overhaul on %s" % mname) if active_rm else ("[E] Overhaul BROKEN %s (0%% HP · %s)" % [mname, p_txt]),
+				}
+			if is_dmg_m:
+				var hp_pct: int = int(round(100.0 * float(best_mod["hp"]) / maxf(1.0, float(best_mod["max_hp"]))))
+				var base_p: String = String(def["interact_prompt"])
+				if base_p == "" and best_mod["type"] != "cargo":
+					return {
+						"kind": "module", "id": mid, "mod_type": best_mod["type"],
+						"damaged": true, "broken": false, "repair_only": true,
+						"prompt": ("[E] Pause Wrenching %s" % mname) if active_rm else ("[E] Wrench Repair %s (%d%% HP · Free · Fast)" % [mname, hp_pct]),
+					}
+				var w_tag: String = ("[T] Pause Wrenching" if active_rm else "[T] Wrench Repair (%d%% · Free)" % hp_pct)
+				return {
+					"kind": "module", "id": mid, "mod_type": best_mod["type"],
+					"damaged": true, "broken": false, "repair_only": false,
+					"prompt": "%s  |  %s" % [base_p, w_tag],
+				}
+			return {"kind": "module", "id": mid, "mod_type": best_mod["type"], "damaged": false, "broken": false, "repair_only": false, "prompt": String(def["interact_prompt"])}
 
 		# Priority 3: Empty Buildable Deck Plot Pad
 		var plot: Vector2i = sim.get_tile_at_local(loc.x, loc.z)

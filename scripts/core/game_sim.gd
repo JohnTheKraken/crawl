@@ -49,7 +49,8 @@ var cargo_locker_open: bool = false
 var active_cannon_module_id: String = ""
 var active_build_module_id: String = ""
 var active_repair_station_id: String = ""
-var selected_plot: Vector2i = Vector2i(1, 1)
+var active_repair_module_id: String = ""
+var selected_plot: Vector2i = Vector2i(0, 0)
 var selected_blueprint: String = "solar"
 var selected_rotation: int = 0
 var banner_alert: Dictionary = {} # {"title", "subtitle", "color", "timer"}
@@ -108,7 +109,8 @@ func reset_world() -> void:
 	active_cannon_module_id = ""
 	active_build_module_id = ""
 	active_repair_station_id = ""
-	selected_plot = Vector2i(1, 1)
+	active_repair_module_id = ""
+	selected_plot = Vector2i(0, 0)
 	selected_blueprint = "solar"
 	selected_rotation = 0
 
@@ -122,6 +124,7 @@ func reset_world() -> void:
 		"throttle": 0, "turn_input": 0.0,
 		"tier": 1, "cols": 2, "rows": 2,
 		"hull": 450.0, "max_hull": 450.0,
+		"crippled": false,
 		"scrap": 85.0, "max_scrap": 250.0,
 		"timber": 38.0, "alloy": 22.0, "cloth": 24.0,
 		"credits": 65, "relics": 0,
@@ -177,6 +180,8 @@ func reset_world() -> void:
 		"enemies_defeated": 0,
 		"corpses_looted": 0,
 		"engine_repairs": 0,
+		"module_repairs": 0,
+		"major_overhauls": 0,
 		"buildings_completed": 0,
 		"items_crafted": 0,
 		"trades_completed": 0,
@@ -190,13 +195,8 @@ func reset_world() -> void:
 	world_colliders = CollisionMath.build_world_static_colliders(pois, scenic_props)
 	nodes = TerrainMath.generate_initial_nodes(pois)
 
-	# Starter 4-Acre Deck (Concept Art Layout!):
-	# (0,0) Front-Left: Armored Bulwark Wall Node · (1,0) Front-Right: Colossal Blue Siege Cannon (90 deg arc)
-	# (0,1) Rear-Left: Moisture Condenser · (1,1) Rear-Right: Open Buildable Node!
+	# Base 4-Acre Crawler starts bare with ZERO pre-built deck nodes (all 4 Mk I plots open to build!)
 	modules.clear()
-	_add_module_internal("wall", 0, 0, 0, true)
-	_add_module_internal("cannon", 1, 0, 0, true)
-	_add_module_internal("condenser", 0, 1, 0, true)
 	recompute_crawler_caps()
 	init_ladders()
 	init_engine_room()
@@ -228,7 +228,7 @@ func reset_world() -> void:
 	projectiles.clear()
 	_seed_initial_enemies()
 
-	push_notification("Boarded 4-Acre Mk I Sand Mule. Yellow Helm forward, Belly Engine Room below, 4 Ladders fore & aft.", "info")
+	push_notification("Boarded bare 4-Acre Mk I Sand Mule (4 open deck plots). Press [B] on deck to build nodes, Yellow Helm forward, Belly Engine Room below.", "info")
 
 func _add_module_internal(mtype: String, col: int, row: int, rot: int, completed: bool) -> Dictionary:
 	var def: Dictionary = GameData.MODULE_DEFS[mtype]
@@ -243,6 +243,10 @@ func _add_module_internal(mtype: String, col: int, row: int, rot: int, completed
 		"hp": max_hp if completed else maxf(25.0, round(max_hp * 0.25)),
 		"max_hp": max_hp,
 		"completed": completed,
+		"broken": false,
+		"repair_progress": 0.0,
+		"repair_time": 2.4,
+		"parts_committed": false,
 		"build_progress": build_time if completed else 0.0,
 		"build_duration": build_time,
 		"turret_yaw": 0.0,
@@ -434,46 +438,59 @@ func toggle_ladder(lid: String) -> bool:
 
 func init_engine_room() -> void:
 	# 6 Sea-of-Thieves-style interactive repair & maintenance stations inside the Belly Engine Room!
+	# Two-tier repair: >0 HP = free quick Wrench Repair (~1.4-2.8s); 0 HP (broken) = Major Overhaul (parts + 8.5-10s)!
 	var half_l: float = GameData.get_deck_half_l(int(crawler["rows"]))
 	var z0: float = -half_l
 	engine_stations = [
 		{
 			"id": "engine_port", "name": "Port V16 Diesel Engine", "kind": "engine",
 			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 26.0,
-			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
-			"repair_progress": 0.0, "repair_time": 2.6,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "broken": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.4, "wrench_time": 2.4, "overhaul_time": 9.5,
+			"overhaul_cost": {"scrap": 18, "alloy": 6}, "parts_committed": false,
 		},
 		{
 			"id": "engine_stbd", "name": "Starboard V16 Diesel Engine", "kind": "engine",
 			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 26.0,
-			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
-			"repair_progress": 0.0, "repair_time": 2.6,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "broken": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.4, "wrench_time": 2.4, "overhaul_time": 9.5,
+			"overhaul_cost": {"scrap": 18, "alloy": 6}, "parts_committed": false,
 		},
 		{
 			"id": "fuel_manifold", "name": "High-Pressure Fuel Manifold", "kind": "manifold",
 			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 37.5,
-			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
-			"repair_progress": 0.0, "repair_time": 2.2,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "broken": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.1, "wrench_time": 2.1, "overhaul_time": 8.5,
+			"overhaul_cost": {"scrap": 14, "alloy": 5}, "parts_committed": false,
 		},
 		{
 			"id": "track_gearbox", "name": "Hydraulic Track Drive Gearbox", "kind": "gearbox",
 			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 37.5,
-			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
-			"repair_progress": 0.0, "repair_time": 2.5,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "broken": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.3, "wrench_time": 2.3, "overhaul_time": 9.0,
+			"overhaul_cost": {"scrap": 16, "alloy": 6}, "parts_committed": false,
 		},
 		{
 			"id": "keel_breach_port", "name": "Port Underbelly Keel Bulkhead", "kind": "keel",
 			"lx": -10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 48.5,
-			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
-			"repair_progress": 0.0, "repair_time": 2.4,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "broken": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.2, "wrench_time": 2.2, "overhaul_time": 8.8,
+			"overhaul_cost": {"scrap": 18, "timber": 6}, "parts_committed": false,
 		},
 		{
 			"id": "keel_breach_stbd", "name": "Starboard Underbelly Keel Bulkhead", "kind": "keel",
 			"lx": 10.4, "ly": GameData.BELLY_FLOOR_Y, "lz": z0 + 48.5,
-			"hp": 100.0, "max_hp": 100.0, "damaged": false, "fire": false, "breach": false,
-			"repair_progress": 0.0, "repair_time": 2.4,
+			"hp": 100.0, "max_hp": 100.0, "damaged": false, "broken": false, "fire": false, "breach": false,
+			"repair_progress": 0.0, "repair_time": 2.2, "wrench_time": 2.2, "overhaul_time": 8.8,
+			"overhaul_cost": {"scrap": 18, "timber": 6}, "parts_committed": false,
 		},
 	]
+
+static func format_cost_short(cost: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for k in cost.keys():
+		parts.append("%d %s" % [int(cost[k]), String(k).capitalize()])
+	return ", ".join(parts)
 
 func get_engine_station_by_id(sid: String) -> Dictionary:
 	for st in engine_stations:
@@ -481,12 +498,64 @@ func get_engine_station_by_id(sid: String) -> Dictionary:
 			return st
 	return {}
 
+func get_engine_station_repair_time(st: Dictionary) -> float:
+	if bool(st.get("broken", false)):
+		return float(st.get("overhaul_time", 9.0))
+	var missing: float = 1.0 - clampf(float(st["hp"]) / maxf(1.0, float(st["max_hp"])), 0.0, 1.0)
+	var base_w: float = float(st.get("wrench_time", 2.4))
+	return clampf(1.1 + missing * base_w, 1.2, base_w + 0.6)
+
 func count_damaged_engine_stations() -> int:
 	var n: int = 0
 	for st in engine_stations:
-		if bool(st["damaged"]):
+		if bool(st["damaged"]) or bool(st.get("broken", false)):
 			n += 1
 	return n
+
+func count_broken_engine_stations() -> int:
+	var n: int = 0
+	for st in engine_stations:
+		if bool(st.get("broken", false)):
+			n += 1
+	return n
+
+func are_both_engines_broken() -> bool:
+	var p_st: Dictionary = get_engine_station_by_id("engine_port")
+	var s_st: Dictionary = get_engine_station_by_id("engine_stbd")
+	return (not p_st.is_empty() and bool(p_st.get("broken", false))) and (not s_st.is_empty() and bool(s_st.get("broken", false)))
+
+func damage_engine_station(st: Dictionary, dmg: float, reason: String = "Heavy Combat") -> void:
+	if st.is_empty():
+		return
+	var was_damaged: bool = bool(st["damaged"])
+	var was_broken: bool = bool(st.get("broken", false))
+	st["hp"] = maxf(0.0, float(st["hp"]) - maxf(0.0, dmg))
+	if float(st["hp"]) < float(st["max_hp"]) - 0.5:
+		st["damaged"] = true
+	if float(st["hp"]) < 65.0:
+		if st["kind"] == "keel":
+			st["breach"] = true
+		elif st["kind"] == "engine" or st["kind"] == "manifold":
+			st["fire"] = true
+	if float(st["hp"]) <= 0.0:
+		st["hp"] = 0.0
+		st["damaged"] = true
+		if not was_broken:
+			st["broken"] = true
+			st["repair_progress"] = 0.0
+			st["parts_committed"] = false
+			st["repair_time"] = float(st.get("overhaul_time", 9.0))
+			if active_repair_station_id == String(st["id"]):
+				active_repair_station_id = ""
+			push_notification("ENGINE ROOM BROKEN (0 HP · %s): %s failed completely! Overhaul needs %s + %ds!" % [reason, String(st["name"]), format_cost_short(st["overhaul_cost"]), int(round(float(st["repair_time"])))], "danger")
+			emit_event("ui_sound", {"kind": "warn"})
+	elif bool(st["damaged"]):
+		if active_repair_station_id != String(st["id"]):
+			st["repair_time"] = get_engine_station_repair_time(st)
+		if not was_damaged:
+			st["repair_progress"] = 0.0
+			push_notification("BELLY ENGINE ROOM (%s): %s damaged (%d%% HP) — quick free Wrench Repair before it hits 0%%!" % [reason, String(st["name"]), int(round(float(st["hp"])))], "warn")
+			emit_event("ui_sound", {"kind": "warn"})
 
 func damage_random_engine_station(dmg: float, prefer_keel: bool = false, reason: String = "Heavy Combat") -> Dictionary:
 	var candidates: Array[Dictionary] = []
@@ -497,24 +566,153 @@ func damage_random_engine_station(dmg: float, prefer_keel: bool = false, reason:
 		candidates = engine_stations.duplicate()
 	if candidates.is_empty():
 		return {}
-	# Prefer a currently healthy station so damage spreads across the Engine Room realistically!
+	# Prefer non-broken stations so damage spreads across the Engine Room and pushes damaged ones toward 0 HP!
+	var non_broken: Array[Dictionary] = []
 	var healthy: Array[Dictionary] = []
 	for st in candidates:
-		if not bool(st["damaged"]):
-			healthy.append(st)
-	var pool: Array[Dictionary] = healthy if not healthy.is_empty() else candidates
+		if not bool(st.get("broken", false)):
+			non_broken.append(st)
+			if not bool(st["damaged"]):
+				healthy.append(st)
+	var pool: Array[Dictionary] = healthy if (not healthy.is_empty() and randf() < 0.65) else (non_broken if not non_broken.is_empty() else candidates)
 	var pick: Dictionary = pool[randi() % pool.size()]
-	pick["hp"] = maxf(0.0, float(pick["hp"]) - dmg)
-	if float(pick["hp"]) < 65.0 and not bool(pick["damaged"]):
-		pick["damaged"] = true
-		pick["repair_progress"] = 0.0
-		if pick["kind"] == "keel":
-			pick["breach"] = true
-		elif pick["kind"] == "engine" or pick["kind"] == "manifold":
-			pick["fire"] = true
-		push_notification("BELLY ENGINE ROOM ALERT (%s): %s damaged! Enter rear Helm door to repair!" % [reason, String(pick["name"])], "danger")
-		emit_event("ui_sound", {"kind": "warn"})
+	damage_engine_station(pick, dmg, reason)
 	return pick
+
+func start_or_toggle_engine_repair(sid: String) -> bool:
+	var st: Dictionary = get_engine_station_by_id(sid)
+	if st.is_empty():
+		return false
+	if active_repair_station_id == sid:
+		active_repair_station_id = ""
+		push_notification("Paused repairing %s (progress saved)." % String(st["name"]), "info")
+		return true
+	if not bool(st["damaged"]) and not bool(st.get("broken", false)):
+		push_notification("%s operating normally at 100%% integrity." % String(st["name"]), "good")
+		return false
+	if bool(st.get("broken", false)):
+		var cost: Dictionary = st.get("overhaul_cost", {"scrap": 16, "alloy": 5})
+		if not bool(st.get("parts_committed", false)):
+			if not can_afford(cost):
+				push_notification("BROKEN %s (0 HP) requires %s for Major Overhaul!" % [String(st["name"]), format_cost_short(cost)], "warn")
+				emit_event("ui_sound", {"kind": "warn"})
+				return false
+			spend_cost(cost)
+			st["parts_committed"] = true
+			st["repair_time"] = float(st.get("overhaul_time", 9.0))
+			push_notification("Fitted spare parts (%s) — overhauling broken %s (%ds)..." % [format_cost_short(cost), String(st["name"]), int(round(float(st["repair_time"])))], "info")
+		else:
+			st["repair_time"] = float(st.get("overhaul_time", 9.0))
+			push_notification("Resuming Major Overhaul on %s..." % String(st["name"]), "info")
+	else:
+		st["repair_time"] = get_engine_station_repair_time(st)
+		push_notification("Wrench-repairing %s (%d%% HP · Free · %.1fs)..." % [String(st["name"]), int(round(float(st["hp"]))), float(st["repair_time"])], "info")
+	active_repair_station_id = sid
+	active_repair_module_id = ""
+	active_build_module_id = ""
+	_repair_tick_timer = 0.0
+	return true
+
+static func get_module_overhaul_cost(mtype: String) -> Dictionary:
+	var def: Dictionary = GameData.MODULE_DEFS.get(mtype, {})
+	var base_cost: Dictionary = def.get("cost", {"scrap": 30})
+	var out: Dictionary = {}
+	for k in base_cost.keys():
+		out[k] = maxi(4, int(ceil(float(base_cost[k]) * 0.35)))
+	return out
+
+func get_module_repair_time(mod: Dictionary) -> float:
+	if bool(mod.get("broken", false)):
+		return clampf(round(float(mod.get("build_duration", 60.0)) * 0.22), 10.0, 16.0)
+	var missing: float = 1.0 - clampf(float(mod["hp"]) / maxf(1.0, float(mod["max_hp"])), 0.0, 1.0)
+	return clampf(1.4 + missing * 2.2, 1.4, 3.6)
+
+func is_module_operational(mod: Dictionary) -> bool:
+	return (not mod.is_empty()) and bool(mod.get("completed", false)) and (not bool(mod.get("broken", false)))
+
+func is_module_damaged(mod: Dictionary) -> bool:
+	return (not mod.is_empty()) and bool(mod.get("completed", false)) and (bool(mod.get("broken", false)) or float(mod["hp"]) < float(mod["max_hp"]) - 0.5)
+
+func count_damaged_modules() -> int:
+	var n: int = 0
+	for mod in modules:
+		if is_module_damaged(mod):
+			n += 1
+	return n
+
+func count_broken_modules() -> int:
+	var n: int = 0
+	for mod in modules:
+		if bool(mod.get("completed", false)) and bool(mod.get("broken", false)):
+			n += 1
+	return n
+
+func apply_damage_to_module(mod: Dictionary, dmg: float, reason: String = "Enemy Fire") -> void:
+	if mod.is_empty() or not bool(mod.get("completed", false)) or dmg <= 0.0:
+		return
+	var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
+	var prev_hp: float = float(mod["hp"])
+	var was_broken: bool = bool(mod.get("broken", false))
+	mod["hp"] = maxf(0.0, prev_hp - dmg)
+	if float(mod["hp"]) <= 0.0:
+		mod["hp"] = 0.0
+		if not was_broken:
+			mod["broken"] = true
+			mod["repair_progress"] = 0.0
+			mod["parts_committed"] = false
+			mod["repair_time"] = get_module_repair_time(mod)
+			if active_repair_module_id == String(mod["id"]):
+				active_repair_module_id = ""
+			if mode == "cannon" and active_cannon_module_id == String(mod["id"]):
+				mode = "foot"
+				active_cannon_module_id = ""
+				push_notification("Blue Siege Cannon hit 0 HP — ejected from turret!", "danger")
+			var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), int(crawler["cols"]), int(crawler["rows"]))
+			var wp: Vector3 = get_deck_world_pos(tc.x, 3.2, tc.y)
+			emit_event("explosion", {"pos": wp, "scale": 0.9})
+			emit_event("debris_burst", {"pos": wp, "count": 6, "force": 9.5, "kind": "metal"})
+			emit_event("ui_sound", {"kind": "warn"})
+			var ocost: Dictionary = get_module_overhaul_cost(String(mod["type"]))
+			push_notification("DECK NODE BROKEN (0 HP · %s): %s OFFLINE! Overhaul needs %s + %ds!" % [reason, String(def["name"]), format_cost_short(ocost), int(round(float(mod["repair_time"])))], "danger")
+	elif prev_hp >= float(mod["max_hp"]) - 0.5 and float(mod["hp"]) < float(mod["max_hp"]) - 0.5:
+		mod["repair_time"] = get_module_repair_time(mod)
+		push_notification("%s damaged (%d%% HP) — quick free Wrench Repair before it hits 0 HP!" % [String(def["name"]), int(round(100.0 * float(mod["hp"]) / maxf(1.0, float(mod["max_hp"]))))], "warn")
+
+func start_or_toggle_module_repair(mid: String) -> bool:
+	var mod: Dictionary = get_module_by_id(mid)
+	if mod.is_empty() or not bool(mod.get("completed", false)):
+		return false
+	var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
+	if active_repair_module_id == mid:
+		active_repair_module_id = ""
+		push_notification("Paused repairing %s (progress saved)." % String(def["name"]), "info")
+		return true
+	if not is_module_damaged(mod):
+		push_notification("%s is already at 100%% integrity." % String(def["name"]), "good")
+		return false
+	if bool(mod.get("broken", false)):
+		var cost: Dictionary = get_module_overhaul_cost(String(mod["type"]))
+		if not bool(mod.get("parts_committed", false)):
+			if not can_afford(cost):
+				push_notification("BROKEN %s (0 HP) needs %s for Major Overhaul!" % [String(def["name"]), format_cost_short(cost)], "warn")
+				emit_event("ui_sound", {"kind": "warn"})
+				return false
+			spend_cost(cost)
+			mod["parts_committed"] = true
+			mod["repair_time"] = get_module_repair_time(mod)
+			push_notification("Fitted spare parts (%s) — overhauling broken %s (%ds)..." % [format_cost_short(cost), String(def["name"]), int(round(float(mod["repair_time"])))], "info")
+		else:
+			mod["repair_time"] = get_module_repair_time(mod)
+			push_notification("Resuming Major Overhaul on %s..." % String(def["name"]), "info")
+	else:
+		mod["repair_time"] = get_module_repair_time(mod)
+		var pct: int = int(round(100.0 * float(mod["hp"]) / maxf(1.0, float(mod["max_hp"]))))
+		push_notification("Wrench-repairing %s (%d%% HP · Free · %.1fs)..." % [String(def["name"]), pct, float(mod["repair_time"])], "info")
+	active_repair_module_id = mid
+	active_repair_station_id = ""
+	active_build_module_id = ""
+	_repair_tick_timer = 0.0
+	return true
 
 func init_articulated_suspension() -> void:
 	var cols: int = int(crawler["cols"])
@@ -1011,7 +1209,7 @@ func get_module_by_id(mid: String) -> Dictionary:
 func count_completed_modules(mtype: String) -> int:
 	var n: int = 0
 	for mod in modules:
-		if mod["type"] == mtype and bool(mod["completed"]):
+		if mod["type"] == mtype and is_module_operational(mod):
 			n += 1
 	return n
 
@@ -1102,6 +1300,8 @@ func get_exhaust_plume_strength() -> float:
 	return 0.45
 
 func get_max_throttle_for_mode() -> int:
+	if float(crawler["hull"]) <= 0.0 or are_both_engines_broken():
+		return 0
 	match String(crawler["fuel_mode"]):
 		"gasoline", "fusion":
 			return 3
@@ -1218,9 +1418,10 @@ func step(dt: float, wants_sprint: bool = false, is_moving: bool = false) -> Dic
 	# 2. Update Crawler movement, fuel, underbelly boulder impacts & passive modules
 	delta = _update_crawler(safe_dt)
 
-	# 3. Update active timed scaffolding construction & Sea-of-Thieves Belly Engine Room repairs
+	# 3. Update active timed scaffolding construction, Belly Engine Room repairs & Deck Node repairs
 	_update_construction(safe_dt)
 	_update_engine_room(safe_dt)
+	_update_module_repairs(safe_dt)
 
 	# 4. Update deployed backpacks riding the moving flexing Crawler deck
 	for dp in deployed_backpacks:
@@ -1245,16 +1446,28 @@ func step(dt: float, wants_sprint: bool = false, is_moving: bool = false) -> Dic
 	# 8. Sync quest progress
 	_sync_quests()
 
-	# 9. Check Game Over
+	# 9. Check Crawler Crippled State (Crawler chassis CANNOT be permanently destroyed!) & Player Game Over
+	if float(crawler["hull"]) <= 0.0:
+		crawler["hull"] = 0.0
+		crawler["throttle"] = 0
+		if not bool(crawler.get("crippled", false)):
+			crawler["crippled"] = true
+			push_notification("CRAWLER HULL AT 0 HP — IMMOBILIZED! Frame intact: weld hull [T] or repair Belly Keel Bulkheads to restore drive!", "danger")
+			banner_alert = {
+				"title": "CRAWLER CRIPPLED (0 HULL)",
+				"subtitle": "Chassis cannot be lost — weld hull plating [T] or repair Belly Keel Bulkheads to get rolling again.",
+				"color": Color(1.0, 0.36, 0.18),
+				"timer": 5.5,
+			}
+			emit_event("ui_sound", {"kind": "warn"})
+	elif bool(crawler.get("crippled", false)):
+		crawler["crippled"] = false
+		push_notification("Crawler hull restored above 0 HP — main drive back online!", "good")
+
 	if float(player["health"]) <= 0.0:
 		player["health"] = 0.0
 		mode = "gameover"
 		game_over_reason = "Succumbed to the Scorched Basin."
-		emit_event("ui_sound", {"kind": "warn"})
-	elif float(crawler["hull"]) <= 0.0:
-		crawler["hull"] = 0.0
-		mode = "gameover"
-		game_over_reason = "Your Crawler hull was breached and lost to the dunes."
 		emit_event("ui_sound", {"kind": "warn"})
 
 	return delta
@@ -1310,7 +1523,7 @@ func _update_crawler(dt: float) -> Dictionary:
 		var live_solar: float = float(solar_panels) * 2.2 * sunlight
 		crawler["solar_charge"] = minf(float(crawler["max_solar_charge"]), float(crawler["solar_charge"]) + live_solar * dt)
 
-	# Passive module outputs
+	# Passive module outputs (only operational, non-broken nodes!)
 	var condensers: int = count_completed_modules("condenser")
 	if condensers > 0:
 		var w_mult: float = 2.0 if weather["phase"] == "storm" else 1.0
@@ -1324,12 +1537,15 @@ func _update_crawler(dt: float) -> Dictionary:
 	if smithies > 0 and float(crawler["hull"]) < float(crawler["max_hull"]):
 		crawler["hull"] = minf(float(crawler["max_hull"]), float(crawler["hull"]) + float(smithies) * (18.0 / 60.0) * dt)
 
-	# Clamp throttle to active fuel mode capability
+	# Clamp throttle to active fuel mode & crippled/engine capability (0 Hull or 2x Broken V16 Engines immobilizes drive!)
+	var drive_locked: bool = (float(crawler["hull"]) <= 0.0) or are_both_engines_broken()
 	var max_th: int = get_max_throttle_for_mode()
-	if int(crawler["throttle"]) > max_th:
+	if drive_locked:
+		crawler["throttle"] = 0
+	elif int(crawler["throttle"]) > max_th:
 		crawler["throttle"] = max_th
 
-	var powered: bool = has_active_fuel_power()
+	var powered: bool = has_active_fuel_power() and (not drive_locked)
 	var th: int = int(crawler["throttle"])
 	var th_spec: Dictionary = GameData.THROTTLE_SPECS[th]
 
@@ -1372,16 +1588,21 @@ func _update_crawler(dt: float) -> Dictionary:
 	var active_th: int = int(crawler["throttle"])
 	var active_th_spec: Dictionary = GameData.THROTTLE_SPECS[active_th]
 
-	# Sea-of-Thieves Engine Room health penalties (damaged V16 engines slow/stall, damaged gearbox slows steering!)
+	# Two-tier Engine Room penalties: damaged (>0 HP) hurts output; broken (0 HP) cripples it!
 	var engine_spd_mult: float = 1.0
 	var gearbox_mult: float = 1.0
 	for st in engine_stations:
-		if bool(st["damaged"]):
+		if bool(st.get("broken", false)):
 			if st["kind"] == "engine":
-				engine_spd_mult -= 0.35
+				engine_spd_mult -= 0.48
 			elif st["kind"] == "gearbox":
-				gearbox_mult *= 0.52
-	engine_spd_mult = maxf(0.18, engine_spd_mult)
+				gearbox_mult *= 0.35
+		elif bool(st["damaged"]):
+			if st["kind"] == "engine":
+				engine_spd_mult -= 0.22
+			elif st["kind"] == "gearbox":
+				gearbox_mult *= 0.68
+	engine_spd_mult = 0.0 if drive_locked else maxf(0.18, engine_spd_mult)
 	var target_speed: float = float(active_th_spec["speed"]) * float(ch["speed_bonus"]) * storm_mult * engine_spd_mult
 
 	# Ground-contact traction & gravitational slope resistance (climbing slows heavy iron, descents add momentum)
@@ -1409,7 +1630,7 @@ func _update_crawler(dt: float) -> Dictionary:
 	# Differential Track Steering (scaled by grounded track traction & gearbox health)
 	var turn_in: float = float(crawler["turn_input"])
 	var yaw_rate: float = 0.0
-	if abs(turn_in) > 0.01 and has_active_fuel_power():
+	if abs(turn_in) > 0.01 and powered:
 		yaw_rate = turn_in * 0.24 * (0.45 + 0.55 * traction)
 		crawler["yaw"] = float(crawler["yaw"]) + yaw_rate * dt
 		if active_th == 0:
@@ -1467,11 +1688,15 @@ func _update_crawler(dt: float) -> Dictionary:
 	# Large Desert Rock Underbelly Collision Check (6.0m balanced clearance!)
 	_check_underbelly_rock_collisions(dt, half_w, half_l)
 
-	# Storm hull abrasion (mitigated by Bulwark Walls)
+	# Storm hull & deck-node abrasion (mitigated by operational Bulwark Walls)
 	if weather["phase"] == "storm":
 		var walls: int = count_completed_modules("wall")
 		var wall_mult: float = maxf(0.15, 1.0 - float(walls) * 0.25)
 		crawler["hull"] = maxf(0.0, float(crawler["hull"]) - 1.35 * float(weather["intensity"]) * wall_mult * dt)
+		for mod in modules:
+			if is_module_operational(mod):
+				var mod_wear: float = (0.35 if mod["type"] == "wall" else 0.65 * wall_mult) * float(weather["intensity"]) * dt
+				apply_damage_to_module(mod, mod_wear, "Haboob Storm")
 
 	return {
 		"crawler_dx": float(crawler["x"]) - prev_x,
@@ -1531,34 +1756,38 @@ func _check_underbelly_rock_collisions(dt: float, half_w: float, half_l: float) 
 				push_notification("UNDERBELLY IMPACT! Struck desert boulder (-%.0f Hull)! Steer clear using Lower Helm View [C]!" % dmg, "danger")
 
 func _update_engine_room(dt: float) -> void:
-	# Ongoing Sea-of-Thieves damage penalties from unrepaired Belly Engine Room faults!
+	# Ongoing Sea-of-Thieves damage penalties & unchecked fire/breach decay toward 0 HP (broken)!
 	for st in engine_stations:
-		if not bool(st["damaged"]):
+		if not bool(st["damaged"]) and not bool(st.get("broken", false)):
 			continue
+		var is_brk: bool = bool(st.get("broken", false))
 		if bool(st["breach"]):
-			crawler["hull"] = maxf(0.0, float(crawler["hull"]) - 1.15 * dt)
+			crawler["hull"] = maxf(0.0, float(crawler["hull"]) - (1.80 if is_brk else 0.75) * dt)
 		if st["kind"] == "manifold" and bool(st["fire"]):
+			var drain: float = (0.90 if is_brk else 0.35) * dt
 			if String(crawler["fuel_mode"]) == "gasoline":
-				crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - 0.55 * dt)
+				crawler["fuel"] = maxf(0.0, float(crawler["fuel"]) - drain)
 			elif String(crawler["fuel_mode"]) == "biofuel":
-				crawler["biofuel"] = maxf(0.0, float(crawler["biofuel"]) - 0.55 * dt)
+				crawler["biofuel"] = maxf(0.0, float(crawler["biofuel"]) - drain)
+		# If a fire/breach fault is ignored (not currently being wrenched), HP degrades toward 0 HP -> Major Overhaul!
+		if (not is_brk) and (bool(st["fire"]) or bool(st["breach"])) and active_repair_station_id != String(st["id"]):
+			damage_engine_station(st, 1.6 * dt, "Unchecked Fault")
 
-	# Active hands-on player wrench/weld repair inside the Belly Engine Room
+	# Active hands-on player wrenching (>0 HP, free & fast) OR Major Overhaul (0 HP, parts committed + longer time)
 	if active_repair_station_id == "":
 		return
 	var st: Dictionary = get_engine_station_by_id(active_repair_station_id)
-	if st.is_empty() or not bool(st["damaged"]) or mode != "foot" or not bool(player["on_crawler"]):
+	if st.is_empty() or (not bool(st["damaged"]) and not bool(st.get("broken", false))) or mode != "foot" or not bool(player["on_crawler"]):
 		active_repair_station_id = ""
 		return
 	var p_loc: Vector3 = world_to_local(float(player["x"]), float(player["y"]), float(player["z"]))
 	if Vector2(p_loc.x - float(st["lx"]), p_loc.z - float(st["lz"])).length() > 7.5:
 		active_repair_station_id = ""
-		push_notification("Stepped away from %s — repair paused." % String(st["name"]), "info")
+		push_notification("Stepped away from %s — repair progress saved." % String(st["name"]), "info")
 		return
 
-	var has_scrap: bool = float(crawler["scrap"]) >= 4.0
-	var rate: float = 1.0 if has_scrap else 0.55
-	st["repair_progress"] = minf(float(st["repair_time"]), float(st["repair_progress"]) + dt * rate)
+	var r_dur: float = maxf(0.5, float(st["repair_time"]))
+	st["repair_progress"] = minf(r_dur, float(st["repair_progress"]) + dt)
 	_repair_tick_timer -= dt
 	if _repair_tick_timer <= 0.0:
 		_repair_tick_timer = 0.42
@@ -1566,22 +1795,68 @@ func _update_engine_room(dt: float) -> void:
 		emit_event("weld_spark", {"pos": wp})
 		emit_event("construct_tick", {})
 
-	if float(st["repair_progress"]) >= float(st["repair_time"]):
-		if float(crawler["scrap"]) >= 4.0:
-			crawler["scrap"] = float(crawler["scrap"]) - 4.0
+	if float(st["repair_progress"]) >= r_dur:
+		var was_broken: bool = bool(st.get("broken", false))
 		st["damaged"] = false
+		st["broken"] = false
+		st["parts_committed"] = false
 		st["fire"] = false
 		st["breach"] = false
 		st["hp"] = float(st["max_hp"])
 		st["repair_progress"] = 0.0
+		st["repair_time"] = float(st.get("wrench_time", 2.4))
 		active_repair_station_id = ""
 		stats["engine_repairs"] = int(stats.get("engine_repairs", 0)) + 1
+		if was_broken:
+			stats["major_overhauls"] = int(stats.get("major_overhauls", 0)) + 1
 		if st["kind"] == "keel":
-			crawler["hull"] = minf(float(crawler["max_hull"]), float(crawler["hull"]) + 42.0)
-			push_notification("SEALED %s (+42 Hull Integrity)!" % String(st["name"]), "good")
+			var hull_gain: float = 55.0 if was_broken else 42.0
+			crawler["hull"] = minf(float(crawler["max_hull"]), float(crawler["hull"]) + hull_gain)
+			push_notification("%s %s (+%.0f Hull Integrity)!" % ["OVERHAULED" if was_broken else "WRENCH-SEALED", String(st["name"]), hull_gain], "good")
 		else:
-			push_notification("REPAIRED %s — back to 100%% output!" % String(st["name"]), "good")
+			push_notification("%s %s — back to 100%% output!" % ["OVERHAULED" if was_broken else "WRENCH-REPAIRED", String(st["name"])], "good")
 		emit_event("ui_sound", {"kind": "build"})
+
+func _update_module_repairs(dt: float) -> void:
+	# Active hands-on player two-tier repair on a completed Deck Building Node!
+	if active_repair_module_id == "":
+		return
+	var mod: Dictionary = get_module_by_id(active_repair_module_id)
+	if mod.is_empty() or not is_module_damaged(mod) or mode != "foot" or not bool(player["on_crawler"]):
+		active_repair_module_id = ""
+		return
+	var tc: Vector2 = GameData.get_tile_center(int(mod["col"]), int(mod["row"]), int(crawler["cols"]), int(crawler["rows"]))
+	var p_loc: Vector3 = world_to_local(float(player["x"]), float(player["y"]), float(player["z"]))
+	if Vector2(p_loc.x, p_loc.z).distance_to(tc) > 22.5:
+		active_repair_module_id = ""
+		var def_a: Dictionary = GameData.MODULE_DEFS[mod["type"]]
+		push_notification("Stepped away from %s — repair progress saved." % String(def_a["name"]), "info")
+		return
+
+	var r_dur: float = maxf(0.5, float(mod.get("repair_time", get_module_repair_time(mod))))
+	mod["repair_progress"] = minf(r_dur, float(mod.get("repair_progress", 0.0)) + dt)
+	_repair_tick_timer -= dt
+	if _repair_tick_timer <= 0.0:
+		_repair_tick_timer = 0.42
+		var wp: Vector3 = get_deck_world_pos(tc.x, 2.4, tc.y)
+		emit_event("weld_spark", {"pos": wp})
+		emit_event("construct_tick", {})
+
+	if float(mod["repair_progress"]) >= r_dur:
+		var was_broken: bool = bool(mod.get("broken", false))
+		var def: Dictionary = GameData.MODULE_DEFS[mod["type"]]
+		mod["hp"] = float(mod["max_hp"])
+		mod["broken"] = false
+		mod["parts_committed"] = false
+		mod["repair_progress"] = 0.0
+		mod["repair_time"] = 2.4
+		active_repair_module_id = ""
+		stats["module_repairs"] = int(stats.get("module_repairs", 0)) + 1
+		if was_broken:
+			stats["major_overhauls"] = int(stats.get("major_overhauls", 0)) + 1
+		push_notification("%s %s — back ONLINE at 100%% HP!" % ["OVERHAULED" if was_broken else "WRENCH-REPAIRED", String(def["name"])], "good")
+		emit_event("ui_sound", {"kind": "build"})
+
 
 func _update_construction(dt: float) -> void:
 	if active_build_module_id == "":
@@ -1795,7 +2070,7 @@ func _update_auto_cannons(dt: float) -> void:
 	var cols: int = int(crawler["cols"])
 	var rows: int = int(crawler["rows"])
 	for mod in modules:
-		if mod["type"] != "cannon" or not bool(mod["completed"]):
+		if mod["type"] != "cannon" or not is_module_operational(mod):
 			continue
 		if mode == "cannon" and mod["id"] == active_cannon_module_id:
 			continue
@@ -1973,6 +2248,13 @@ func _update_enemies(dt: float) -> void:
 							crawler["hull"] = maxf(0.0, float(crawler["hull"]) - c_dmg)
 							crawler["shake_trauma"] = minf(1.0, float(crawler.get("shake_trauma", 0.0)) + 0.45)
 							damage_random_engine_station(c_dmg * 1.4, e["kind"] == "wurm", String(spec["name"]) + " Ram")
+							# Shockwave from heavy rams can also rattle & damage a built deck node!
+							var op_mods: Array[Dictionary] = []
+							for m in modules:
+								if is_module_operational(m):
+									op_mods.append(m)
+							if not op_mods.is_empty() and randf() < 0.45:
+								apply_damage_to_module(op_mods[randi() % op_mods.size()], c_dmg * 0.85, String(spec["name"]) + " Ram")
 							emit_event("ui_sound", {"kind": "warn"})
 							emit_event("explosion", {"pos": Vector3(ex, float(e["y"]) + 1.5, ez), "scale": 0.7})
 							emit_event("debris_burst", {"pos": Vector3(ex, float(e["y"]) + 2.0, ez), "count": 5, "force": 9.0, "kind": "metal"})
@@ -2088,7 +2370,7 @@ func _update_projectiles(dt: float) -> void:
 						if mid != "":
 							var mod: Dictionary = get_module_by_id(mid)
 							if not mod.is_empty():
-								mod["hp"] = maxf(0.0, float(mod["hp"]) - float(p["damage"]))
+								apply_damage_to_module(mod, float(p["damage"]), "Enemy Fire")
 							stats["shots_blocked"] = int(stats["shots_blocked"]) + 1
 							emit_event("ui_sound", {"kind": "hit"})
 						else:
@@ -2149,7 +2431,7 @@ func _update_projectiles(dt: float) -> void:
 								if rx >= float(box["min_x"]) - 0.2 and rx <= float(box["max_x"]) + 0.2 \
 									and rz >= float(box["min_z"]) - 0.2 and rz <= float(box["max_z"]) + 0.2 \
 									and rel_y >= float(box["min_y"]) - 0.2 and rel_y <= float(box["max_y"]) + 0.35:
-									mod["hp"] = maxf(0.0, float(mod["hp"]) - float(p["damage"]))
+									apply_damage_to_module(mod, float(p["damage"]), "Enemy Fire")
 									stats["shots_blocked"] = int(stats["shots_blocked"]) + 1
 									emit_event("spark_hit", {"pos": pos})
 									emit_event("ui_sound", {"kind": "hit"})
@@ -2345,6 +2627,8 @@ func dismantle_module(col: int, row: int) -> bool:
 			"cloth": crawler["cloth"] = float(crawler["cloth"]) + amt
 	if active_build_module_id == mod["id"]:
 		active_build_module_id = ""
+	if active_repair_module_id == mod["id"]:
+		active_repair_module_id = ""
 	modules.erase(mod)
 	recompute_crawler_caps()
 	push_notification("%s %s (%.0f%% refunded)." % ["Dismantled" if bool(mod["completed"]) else "Canceled", String(def["name"]), refund_rate * 100.0], "info")
@@ -2353,22 +2637,29 @@ func dismantle_module(col: int, row: int) -> bool:
 	return true
 
 func repair_all_modules() -> bool:
-	var missing: float = 0.0
+	# Quick-patches damaged (>0 HP) nodes for free; broken (0 HP) nodes require hands-on Overhaul with spare parts & time!
+	var patched: int = 0
+	var broken_left: int = 0
 	for mod in modules:
-		if bool(mod["completed"]):
-			missing += maxf(0.0, float(mod["max_hp"]) - float(mod["hp"]))
-	if missing < 1.0:
+		if not bool(mod["completed"]):
+			continue
+		if bool(mod.get("broken", false)):
+			broken_left += 1
+		elif float(mod["hp"]) < float(mod["max_hp"]) - 0.5:
+			mod["hp"] = float(mod["max_hp"])
+			mod["repair_progress"] = 0.0
+			if active_repair_module_id == String(mod["id"]):
+				active_repair_module_id = ""
+			patched += 1
+	if patched == 0 and broken_left == 0:
 		push_notification("All deck structures are already at 100% integrity.", "info")
 		return false
-	var cost_scrap: float = maxf(5.0, ceil(missing / 18.0))
-	if float(crawler["scrap"]) < cost_scrap:
-		push_notification("Need %d Scrap to repair all deck structures." % int(cost_scrap), "warn")
+	if patched == 0 and broken_left > 0:
+		push_notification("%d BROKEN (0 HP) node%s require hands-on Overhaul at the plot (spare parts + time)!" % [broken_left, "s" if broken_left > 1 else ""], "warn")
+		emit_event("ui_sound", {"kind": "warn"})
 		return false
-	crawler["scrap"] = float(crawler["scrap"]) - cost_scrap
-	for mod in modules:
-		if bool(mod["completed"]):
-			mod["hp"] = float(mod["max_hp"])
-	push_notification("Repaired all deck walls & structures (-%d Scrap)." % int(cost_scrap), "good")
+	var extra: String = (" (%d broken 0-HP node%s still need hands-on Overhaul!)" % [broken_left, "s" if broken_left > 1 else ""]) if broken_left > 0 else ""
+	push_notification("Wrench-patched %d damaged deck structure%s (Free).%s" % [patched, "s" if patched > 1 else "", extra], "good")
 	emit_event("ui_sound", {"kind": "build"})
 	return true
 
@@ -2383,14 +2674,19 @@ func weld_hull_field() -> bool:
 		return false
 	crawler["scrap"] = float(crawler["scrap"]) - 12.0
 	crawler["hull"] = minf(float(crawler["max_hull"]), float(crawler["hull"]) + 40.0)
+	if float(crawler["hull"]) > 0.0 and bool(crawler.get("crippled", false)):
+		crawler["crippled"] = false
 	for mod in modules:
-		if bool(mod["completed"]):
+		if is_module_operational(mod):
 			mod["hp"] = minf(float(mod["max_hp"]), float(mod["hp"]) + 35.0)
-	push_notification("Welded hull & deck armor (+40 Hull, +35 Module HP).", "good")
+	push_notification("Welded Crawler hull plating (+40 Hull, +35 HP to non-broken nodes).", "good")
 	emit_event("ui_sound", {"kind": "build"})
 	return true
 
 func interact_with_module(mod: Dictionary) -> void:
+	if bool(mod.get("broken", false)):
+		start_or_toggle_module_repair(String(mod["id"]))
+		return
 	match String(mod["type"]):
 		"house":
 			player["health"] = minf(float(player["max_health"]), float(player["health"]) + 50.0)
@@ -3016,7 +3312,7 @@ func claim_quest(qid: String) -> bool:
 
 func save_to_disk() -> bool:
 	var payload := {
-		"version": "2.0.0",
+		"version": "2.5.0",
 		"time_of_day": time_of_day,
 		"days_elapsed": days_elapsed,
 		"crawler": crawler,
@@ -3053,13 +3349,23 @@ func load_from_disk() -> bool:
 	time_of_day = float(parsed.get("time_of_day", 0.28))
 	days_elapsed = int(parsed.get("days_elapsed", 1))
 	crawler.merge(parsed.get("crawler", {}), true)
+	crawler["crippled"] = float(crawler.get("hull", 0.0)) <= 0.0
 	player.merge(parsed.get("player", {}), true)
 	weather.merge(parsed.get("weather", {}), true)
 	stats.merge(parsed.get("stats", {}), true)
 	if parsed.has("modules"):
 		modules.clear()
 		for m in parsed["modules"]:
-			modules.append(m)
+			if typeof(m) == TYPE_DICTIONARY:
+				if not m.has("broken"):
+					m["broken"] = bool(m.get("completed", false)) and float(m.get("hp", 1.0)) <= 0.0
+				if not m.has("repair_progress"):
+					m["repair_progress"] = 0.0
+				if not m.has("repair_time"):
+					m["repair_time"] = get_module_repair_time(m)
+				if not m.has("parts_committed"):
+					m["parts_committed"] = false
+				modules.append(m)
 	if parsed.has("pockets"):
 		pockets = parsed["pockets"]
 	if parsed.has("worn_backpack"):
@@ -3087,9 +3393,12 @@ func load_from_disk() -> bool:
 				if String(st["id"]) == String(saved_st.get("id", "")):
 					st["hp"] = float(saved_st.get("hp", st["max_hp"]))
 					st["damaged"] = bool(saved_st.get("damaged", false))
+					st["broken"] = bool(saved_st.get("broken", float(st["hp"]) <= 0.0))
+					st["parts_committed"] = bool(saved_st.get("parts_committed", false))
 					st["fire"] = bool(saved_st.get("fire", false))
 					st["breach"] = bool(saved_st.get("breach", false))
 					st["repair_progress"] = float(saved_st.get("repair_progress", 0.0))
+					st["repair_time"] = float(saved_st.get("repair_time", get_engine_station_repair_time(st)))
 	init_articulated_suspension()
 	emit_event("chassis_upgraded", {})
 	emit_event("modules_changed", {})
